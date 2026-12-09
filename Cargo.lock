@@ -936,6 +936,12 @@ dependencies = [
 [[package]]
 name = "editor-plugins"
 version = "0.1.0"
+dependencies = [
+ "editor-plugin-api",
+ "naga",
+ "serde",
+ "thiserror 2.0.21",
+]
 
 [[package]]
 name = "editor-render"

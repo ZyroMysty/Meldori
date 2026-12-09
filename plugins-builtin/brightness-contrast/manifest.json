@@ -1,0 +1,44 @@
+{
+  "id": "meldori.brightness-contrast",
+  "name": {
+    "de": "Helligkeit/Kontrast",
+    "en": "Brightness/Contrast"
+  },
+  "version": "1.0.0",
+  "apiVersion": 1,
+  "kind": "video-effect",
+  "author": {
+    "name": "Meldori"
+  },
+  "license": "MIT",
+  "category": "color",
+  "tags": [],
+  "entry": {
+    "shader": "shader.wgsl"
+  },
+  "passes": 1,
+  "params": [
+    {
+      "id": "brightness",
+      "type": "float",
+      "min": -1,
+      "max": 1,
+      "default": 0,
+      "label": {
+        "de": "Helligkeit",
+        "en": "Brightness"
+      }
+    },
+    {
+      "id": "contrast",
+      "type": "float",
+      "min": 0,
+      "max": 3,
+      "default": 1,
+      "label": {
+        "de": "Kontrast",
+        "en": "Contrast"
+      }
+    }
+  ]
+}

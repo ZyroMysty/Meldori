@@ -1,0 +1,33 @@
+{
+  "id": "meldori.gaussian-blur",
+  "name": {
+    "de": "Weichzeichnen",
+    "en": "Gaussian blur"
+  },
+  "version": "1.0.0",
+  "apiVersion": 1,
+  "kind": "video-effect",
+  "author": {
+    "name": "Meldori"
+  },
+  "license": "MIT",
+  "category": "blur",
+  "tags": [],
+  "entry": {
+    "shader": "shader.wgsl"
+  },
+  "passes": 2,
+  "params": [
+    {
+      "id": "radius",
+      "type": "float",
+      "min": 0,
+      "max": 60,
+      "default": 8,
+      "label": {
+        "de": "Radius",
+        "en": "Radius"
+      }
+    }
+  ]
+}

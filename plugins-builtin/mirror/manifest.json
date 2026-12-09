@@ -1,0 +1,51 @@
+{
+  "id": "meldori.mirror",
+  "name": {
+    "de": "Spiegeln",
+    "en": "Mirror"
+  },
+  "version": "1.0.0",
+  "apiVersion": 1,
+  "kind": "video-effect",
+  "author": {
+    "name": "Meldori"
+  },
+  "license": "MIT",
+  "category": "distort",
+  "tags": [],
+  "entry": {
+    "shader": "shader.wgsl"
+  },
+  "passes": 1,
+  "params": [
+    {
+      "id": "mode",
+      "type": "enum",
+      "default": 0,
+      "options": [
+        {
+          "label": {
+            "de": "Waagrecht",
+            "en": "Horizontal"
+          }
+        },
+        {
+          "label": {
+            "de": "Senkrecht",
+            "en": "Vertical"
+          }
+        },
+        {
+          "label": {
+            "de": "Beides",
+            "en": "Both"
+          }
+        }
+      ],
+      "label": {
+        "de": "Richtung",
+        "en": "Direction"
+      }
+    }
+  ]
+}

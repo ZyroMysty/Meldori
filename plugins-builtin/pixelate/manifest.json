@@ -1,0 +1,33 @@
+{
+  "id": "meldori.pixelate",
+  "name": {
+    "de": "Verpixeln",
+    "en": "Pixelate"
+  },
+  "version": "1.0.0",
+  "apiVersion": 1,
+  "kind": "video-effect",
+  "author": {
+    "name": "Meldori"
+  },
+  "license": "MIT",
+  "category": "stylize",
+  "tags": [],
+  "entry": {
+    "shader": "shader.wgsl"
+  },
+  "passes": 1,
+  "params": [
+    {
+      "id": "size",
+      "type": "int",
+      "min": 1,
+      "max": 200,
+      "default": 16,
+      "label": {
+        "de": "Pixelgröße",
+        "en": "Pixel size"
+      }
+    }
+  ]
+}

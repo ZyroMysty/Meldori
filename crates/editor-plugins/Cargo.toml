@@ -5,3 +5,7 @@ edition.workspace = true
 publish.workspace = true
 
 [dependencies]
+editor-plugin-api.workspace = true
+naga = { version = "31.0.1", features = ["wgsl-in"] }
+serde.workspace = true
+thiserror.workspace = true

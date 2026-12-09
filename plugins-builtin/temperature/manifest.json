@@ -1,0 +1,44 @@
+{
+  "id": "meldori.temperature",
+  "name": {
+    "de": "Farbtemperatur",
+    "en": "Temperature"
+  },
+  "version": "1.0.0",
+  "apiVersion": 1,
+  "kind": "video-effect",
+  "author": {
+    "name": "Meldori"
+  },
+  "license": "MIT",
+  "category": "color",
+  "tags": [],
+  "entry": {
+    "shader": "shader.wgsl"
+  },
+  "passes": 1,
+  "params": [
+    {
+      "id": "temperature",
+      "type": "float",
+      "min": -1,
+      "max": 1,
+      "default": 0,
+      "label": {
+        "de": "Temperatur",
+        "en": "Temperature"
+      }
+    },
+    {
+      "id": "tint",
+      "type": "float",
+      "min": -1,
+      "max": 1,
+      "default": 0,
+      "label": {
+        "de": "Tönung",
+        "en": "Tint"
+      }
+    }
+  ]
+}

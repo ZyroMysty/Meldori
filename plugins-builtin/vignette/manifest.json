@@ -1,0 +1,53 @@
+{
+  "id": "meldori.vignette",
+  "name": {
+    "de": "Vignette",
+    "en": "Vignette"
+  },
+  "version": "1.0.0",
+  "apiVersion": 1,
+  "kind": "video-effect",
+  "author": {
+    "name": "Meldori"
+  },
+  "license": "MIT",
+  "category": "stylize",
+  "tags": [],
+  "entry": {
+    "shader": "shader.wgsl"
+  },
+  "passes": 1,
+  "params": [
+    {
+      "id": "amount",
+      "type": "float",
+      "min": 0,
+      "max": 1,
+      "default": 0.5,
+      "label": {
+        "de": "Stärke",
+        "en": "Amount"
+      }
+    },
+    {
+      "id": "softness",
+      "type": "float",
+      "min": 0.01,
+      "max": 1,
+      "default": 0.4,
+      "label": {
+        "de": "Weichheit",
+        "en": "Softness"
+      }
+    },
+    {
+      "id": "color",
+      "type": "color",
+      "default": "#000000",
+      "label": {
+        "de": "Farbe",
+        "en": "Color"
+      }
+    }
+  ]
+}

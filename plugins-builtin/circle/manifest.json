@@ -1,0 +1,33 @@
+{
+  "id": "meldori.circle",
+  "name": {
+    "de": "Kreis",
+    "en": "Circle"
+  },
+  "version": "1.0.0",
+  "apiVersion": 1,
+  "kind": "transition",
+  "author": {
+    "name": "Meldori"
+  },
+  "license": "MIT",
+  "category": "basic",
+  "tags": [],
+  "entry": {
+    "shader": "shader.wgsl"
+  },
+  "passes": 1,
+  "params": [
+    {
+      "id": "softness",
+      "type": "float",
+      "min": 0,
+      "max": 0.5,
+      "default": 0.03,
+      "label": {
+        "de": "Weichheit",
+        "en": "Softness"
+      }
+    }
+  ]
+}

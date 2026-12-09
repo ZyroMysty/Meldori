@@ -1,0 +1,42 @@
+{
+  "id": "meldori.saturation-hue",
+  "name": {
+    "de": "Sättigung/Farbton",
+    "en": "Saturation/Hue"
+  },
+  "version": "1.0.0",
+  "apiVersion": 1,
+  "kind": "video-effect",
+  "author": {
+    "name": "Meldori"
+  },
+  "license": "MIT",
+  "category": "color",
+  "tags": [],
+  "entry": {
+    "shader": "shader.wgsl"
+  },
+  "passes": 1,
+  "params": [
+    {
+      "id": "saturation",
+      "type": "float",
+      "min": 0,
+      "max": 3,
+      "default": 1,
+      "label": {
+        "de": "Sättigung",
+        "en": "Saturation"
+      }
+    },
+    {
+      "id": "hue",
+      "type": "angle",
+      "default": 0,
+      "label": {
+        "de": "Farbton",
+        "en": "Hue"
+      }
+    }
+  ]
+}

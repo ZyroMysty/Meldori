@@ -1,0 +1,57 @@
+{
+  "id": "meldori.slide",
+  "name": {
+    "de": "Schieben",
+    "en": "Slide"
+  },
+  "version": "1.0.0",
+  "apiVersion": 1,
+  "kind": "transition",
+  "author": {
+    "name": "Meldori"
+  },
+  "license": "MIT",
+  "category": "motion",
+  "tags": [],
+  "entry": {
+    "shader": "shader.wgsl"
+  },
+  "passes": 1,
+  "params": [
+    {
+      "id": "direction",
+      "type": "enum",
+      "default": 1,
+      "options": [
+        {
+          "label": {
+            "de": "Nach rechts",
+            "en": "To the right"
+          }
+        },
+        {
+          "label": {
+            "de": "Nach links",
+            "en": "To the left"
+          }
+        },
+        {
+          "label": {
+            "de": "Nach unten",
+            "en": "Down"
+          }
+        },
+        {
+          "label": {
+            "de": "Nach oben",
+            "en": "Up"
+          }
+        }
+      ],
+      "label": {
+        "de": "Richtung",
+        "en": "Direction"
+      }
+    }
+  ]
+}
