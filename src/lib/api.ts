@@ -41,7 +41,34 @@ export interface Clip {
   sourceOut: number;
   speed: number;
   props: Record<ParamName, Param>;
+  effects?: EffectInstance[];
+  transitionIn?: Transition | null;
 }
+
+export interface EffectInstance { id: string; pluginId: string; pluginVersion: string; enabled: boolean; params: Record<string, Param[]> }
+export interface Transition { pluginId: string; pluginVersion: string; duration: number; params: Record<string, Param[]> }
+
+export type Localized = Record<string, string>;
+export type ParamSpec = { id: string; label: Localized; animatable?: boolean } & (
+  | { type: 'float'; min: number; max: number; default: number; step?: number | null }
+  | { type: 'int'; min: number; max: number; default: number }
+  | { type: 'bool'; default: boolean }
+  | { type: 'enum'; options: { label: Localized }[]; default: number }
+  | { type: 'angle'; default: number }
+  | { type: 'color'; default: string }
+  | { type: 'point'; default: [number, number] }
+);
+export interface PluginInfo {
+  id: string;
+  version: string;
+  kind: 'video-effect' | 'transition';
+  name: Localized;
+  category: string | null;
+  origin: 'builtin' | 'user';
+  params: ParamSpec[];
+  defaults: Record<string, number[]>;
+}
+export interface PluginList { plugins: PluginInfo[]; errors: { dir: string; id: string | null; message: string }[]; safeMode: boolean }
 
 export interface Track {
   id: string;
@@ -76,6 +103,16 @@ export type Edit =
   | { type: 'setSpeed'; clipId: string; speed: number }
   | { type: 'addTrack'; kind: TrackKind }
   | { type: 'removeTrack'; trackId: string }
+  | { type: 'addEffect'; clipId: string; pluginId: string; pluginVersion: string; params: Record<string, number[]>; index?: number | null }
+  | { type: 'removeEffect'; clipId: string; effectId: string }
+  | { type: 'moveEffect'; clipId: string; effectId: string; index: number }
+  | { type: 'setEffectEnabled'; clipId: string; effectId: string; enabled: boolean }
+  | { type: 'setEffectParam'; clipId: string; effectId: string; name: string; component: number; value: number; at: number }
+  | { type: 'addEffectKeyframe'; clipId: string; effectId: string; name: string; at: number }
+  | { type: 'removeEffectKeyframe'; clipId: string; effectId: string; name: string; at: number }
+  | { type: 'setTransition'; clipId: string; pluginId: string; pluginVersion: string; duration: number; params: Record<string, number[]> }
+  | { type: 'setTransitionParam'; clipId: string; name: string; component: number; value: number }
+  | { type: 'removeTransition'; clipId: string }
   | { type: 'batch'; edits: Edit[] };
 
 export interface ImportResult {
@@ -96,6 +133,8 @@ export const projectSave = (path: string | null) => invoke<ProjectView>('project
 export const recoveryAvailable = () => invoke<boolean>('recovery_available');
 export const recoveryRestore = () => invoke<ProjectView>('recovery_restore');
 export const recoveryDiscard = () => invoke<void>('recovery_discard');
+export const pluginsList = () => invoke<PluginList>('plugins_list');
+export const appReady = () => invoke<void>('app_ready');
 export const mediaThumbnail = (id: string) => invoke<ArrayBuffer>('media_thumbnail', { id });
 
 export const playerPlay = () => invoke<void>('player_play');

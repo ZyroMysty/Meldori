@@ -3,6 +3,9 @@
   // animiert, setzt jede Änderung dort einen Keyframe.
   import { TICKS_PER_SECOND, clipEnd, paramAt, sourceTime, type Clip, type ParamName } from './api';
   import { edit, editLive, editor, playhead, selection } from './store.svelte';
+  import ParamField from './ParamField.svelte';
+  import { label, pluginById, pluginName } from './plugins.svelte';
+  import type { EffectInstance, ParamSpec } from './api';
   import { t } from './i18n/index.svelte';
 
   type Row = { name: ParamName; label: string; min: number; max: number; step: number; unit: string; factor: number };
@@ -58,6 +61,57 @@
   }
 
   const round = (v: number) => Math.round(v * 10) / 10;
+
+  // ---- Effekte
+  const fxValues = (c: Clip, fx: EffectInstance, spec: ParamSpec, defaults: number[]) =>
+    defaults.map((d, i) => { const p = fx.params[spec.id]?.[i]; return p ? paramAt(p, sourceTime(c, at)) : d; });
+  const fxAnimated = (fx: EffectInstance, id: string) => (fx.params[id] ?? []).some((p) => p.keyframes?.length);
+  const fxKeyHere = (c: Clip, fx: EffectInstance, id: string) =>
+    (fx.params[id] ?? []).some((p) => (p.keyframes ?? []).some((k) => Math.abs(k.time - sourceTime(c, at)) <= frameTicks / 2));
+
+  function clampSpec(spec: ParamSpec, v: number) {
+    if (spec.type === 'float' || spec.type === 'int') return Math.min(spec.max, Math.max(spec.min, spec.type === 'int' ? Math.round(v) : v));
+    if (spec.type === 'color') return Math.min(1, Math.max(0, v));
+    return v;
+  }
+
+  function setFx(c: Clip, fx: EffectInstance, spec: ParamSpec, component: number, v: number, live: boolean, g: number) {
+    const e = { type: 'setEffectParam' as const, clipId: c.id, effectId: fx.id, name: spec.id, component, value: clampSpec(spec, v), at };
+    if (live) editLive(e, `${c.id}-${fx.id}-${spec.id}-${g}`);
+    else edit(e);
+  }
+
+  function fxKeyframe(c: Clip, fx: EffectInstance, spec: ParamSpec) {
+    // Ohne gespeicherte Werte zuerst die Standardwerte festschreiben
+    const plugin = pluginById(fx.pluginId);
+    const edits = [];
+    if (!fx.params[spec.id] && plugin) {
+      plugin.defaults[spec.id]?.forEach((v, i) => edits.push({ type: 'setEffectParam' as const, clipId: c.id, effectId: fx.id, name: spec.id, component: i, value: v, at }));
+    }
+    edits.push({ type: fxKeyHere(c, fx, spec.id) ? ('removeEffectKeyframe' as const) : ('addEffectKeyframe' as const), clipId: c.id, effectId: fx.id, name: spec.id, at });
+    edit({ type: 'batch', edits });
+  }
+
+  // ---- Übergang
+  const prevClip = $derived.by(() => {
+    if (!clip || !project) return null;
+    for (const tr of project.timeline.tracks) {
+      const i = tr.clips.findIndex((c) => c.id === clip.id);
+      if (i > 0 && Math.abs(clipEnd(tr.clips[i - 1]) - clip.start) <= 1) return tr.clips[i - 1];
+    }
+    return null;
+  });
+
+  function trValues(spec: ParamSpec, defaults: number[]) {
+    return defaults.map((d, i) => clip?.transitionIn?.params[spec.id]?.[i]?.value ?? d);
+  }
+
+  function setTrDuration(seconds: number) {
+    const tr = clip?.transitionIn;
+    if (!clip || !tr || !Number.isFinite(seconds)) return;
+    const params = Object.fromEntries(Object.entries(tr.params).map(([k, v]) => [k, v.map((p) => p.value)]));
+    edit({ type: 'setTransition', clipId: clip.id, pluginId: tr.pluginId, pluginVersion: tr.pluginVersion, duration: Math.round(seconds * TICKS_PER_SECOND), params });
+  }
 </script>
 
 <aside>
@@ -109,6 +163,57 @@
         {/each}
       </div>
     </div>
+
+    <h3>{t('inspector.effects')}</h3>
+    {#if !clip.effects?.length}<p class="muted small">{t('inspector.noEffects')}</p>{/if}
+    {#each clip.effects ?? [] as fx, i (fx.id)}
+      {@const plugin = pluginById(fx.pluginId)}
+      <section class="fx" class:off={!fx.enabled}>
+        <header>
+          <input type="checkbox" checked={fx.enabled} title={t('inspector.enabled')}
+            onchange={(e) => edit({ type: 'setEffectEnabled', clipId: clip.id, effectId: fx.id, enabled: (e.target as HTMLInputElement).checked })} />
+          <strong>{pluginName(fx.pluginId)}</strong>
+          <button disabled={i === 0} onclick={() => edit({ type: 'moveEffect', clipId: clip.id, effectId: fx.id, index: i - 1 })} aria-label="↑">↑</button>
+          <button disabled={i === (clip.effects?.length ?? 0) - 1} onclick={() => edit({ type: 'moveEffect', clipId: clip.id, effectId: fx.id, index: i + 1 })} aria-label="↓">↓</button>
+          <button onclick={() => edit({ type: 'removeEffect', clipId: clip.id, effectId: fx.id })} aria-label={t('inspector.remove')}>✕</button>
+        </header>
+        {#if !plugin}
+          <p class="warn small">{t('inspector.pluginMissing')}</p>
+        {:else}
+          {#each plugin.params as spec (spec.id)}
+            <ParamField {spec}
+              values={fxValues(clip, fx, spec, plugin.defaults[spec.id] ?? [0])}
+              animated={fxAnimated(fx, spec.id)} keyframeHere={fxKeyHere(clip, fx, spec.id)}
+              onchange={(comp, v, live, g) => setFx(clip, fx, spec, comp, v, live, g)}
+              onkeyframe={() => fxKeyframe(clip, fx, spec)} />
+          {/each}
+        {/if}
+      </section>
+    {/each}
+
+    <h3>{t('inspector.transition')}</h3>
+    {#if clip.transitionIn}
+      {@const tr = clip.transitionIn}
+      {@const plugin = pluginById(tr.pluginId)}
+      <section class="fx">
+        <header>
+          <strong>{pluginName(tr.pluginId)}</strong>
+          <button onclick={() => edit({ type: 'removeTransition', clipId: clip.id })} aria-label={t('inspector.remove')}>✕</button>
+        </header>
+        <div class="label">
+          <span class="kf-space"></span><span>{t('inspector.duration')}</span>
+          <input type="number" step="0.1" min="0.1" value={round(tr.duration / TICKS_PER_SECOND)}
+            onchange={(e) => setTrDuration(Number((e.target as HTMLInputElement).value))} />
+          <span class="unit">s</span>
+        </div>
+        {#each plugin?.params ?? [] as spec (spec.id)}
+          <ParamField {spec} keyframes={false} values={trValues(spec, plugin?.defaults[spec.id] ?? [0])}
+            onchange={(comp, v) => edit({ type: 'setTransitionParam', clipId: clip.id, name: spec.id, component: comp, value: clampSpec(spec, v) })} />
+        {/each}
+      </section>
+    {:else}
+      <p class="muted small">{prevClip ? t('inspector.transitionHint') : t('inspector.transitionNone')}</p>
+    {/if}
   {/if}
 </aside>
 
@@ -131,4 +236,11 @@
   .presets { display: flex; gap: 4px; }
   .presets button { flex: 1; padding: 2px 0; font-size: 12px; }
   .presets button.active { border-color: var(--accent); }
+  h3 { margin: 8px 0 0; font-size: 13px; font-weight: 600; border-top: 1px solid var(--border); padding-top: 10px; }
+  .fx { display: flex; flex-direction: column; gap: 6px; padding: 8px; border-radius: 8px; background: #1d1830; }
+  .fx.off { opacity: 0.55; }
+  .fx header { display: flex; align-items: center; gap: 4px; font-size: 13px; }
+  .fx header strong { flex: 1; font-weight: 600; }
+  .fx header button { padding: 0 6px; font-size: 12px; }
+  .warn { color: var(--bad); margin: 0; }
 </style>

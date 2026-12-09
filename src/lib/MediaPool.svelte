@@ -67,7 +67,7 @@
 
 <aside class:drag={dragOver}>
   <div class="head">
-    <h2>{t('media.title')}</h2>
+    <span></span>
     <button onclick={pickFiles} disabled={busy}>{busy ? t('media.importing') : t('media.import')}</button>
   </div>
 
@@ -109,7 +109,6 @@
   aside { display: flex; flex-direction: column; gap: 12px; padding: 16px; background: var(--panel); border-right: 1px solid var(--border); overflow-y: auto; transition: background 0.15s; }
   aside.drag { background: #2d2550; outline: 2px dashed var(--accent); outline-offset: -8px; }
   .head { display: flex; justify-content: space-between; align-items: center; }
-  h2 { margin: 0; font-size: 15px; font-weight: 600; }
   .empty { color: var(--muted); font-size: 13px; line-height: 1.5; }
   ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
   .card { display: flex; gap: 10px; align-items: center; padding: 6px; border-radius: 10px; border: 1px solid transparent; cursor: grab; user-select: none; }

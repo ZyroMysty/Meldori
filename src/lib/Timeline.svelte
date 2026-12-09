@@ -3,6 +3,8 @@
   // angezeigt; erst beim Loslassen geht eine Bearbeitung an Rust.
   import { TICKS_PER_SECOND, clipDuration, clipEnd, formatTime, playerSeek, type Clip, type Track } from './api';
   import { edit, editor, playhead, selection, toast } from './store.svelte';
+  import { addEffect, setTransition } from './plugins.svelte';
+  import type { PluginInfo } from './api';
   import { t } from './i18n/index.svelte';
 
   const HEADER_W = 56;
@@ -144,6 +146,23 @@
         g.fillStyle = 'rgba(244,240,255,0.6)';
         g.fillText(formatTime(clipDuration(c) / TICKS_PER_SECOND) + (c.speed !== 1 ? `  ${c.speed}×` : ''), x + 8, y + 35);
         g.restore();
+        // Effekte: kleiner Stern oben rechts
+        if (c.effects?.length) {
+          g.fillStyle = '#ffe5bd';
+          g.font = '11px "Segoe UI", sans-serif';
+          g.fillText(`✦${c.effects.length}`, x + w - 24, y + 14);
+        }
+        // Übergang: Band über dem Schnitt
+        if (c.transitionIn) {
+          const tw = (c.transitionIn.duration / TICKS_PER_SECOND) * pxPerSec;
+          g.fillStyle = 'rgba(255,229,189,0.35)';
+          g.fillRect(x - tw / 2, y, tw, h);
+          g.strokeStyle = '#ffe5bd';
+          g.beginPath();
+          g.moveTo(x - tw / 2, y + h);
+          g.lineTo(x + tw / 2, y);
+          g.stroke();
+        }
         // Keyframe-Rauten (alle Eigenschaften)
         const times = new Set(Object.values(c.props ?? {}).flatMap((p) => (p.keyframes ?? []).map((k) => k.time)));
         g.fillStyle = '#ffe5bd';
@@ -342,7 +361,45 @@
     dragMediaId = id;
   }
 
+  let dragPlugin: PluginInfo | null = null;
+  export function setDraggedPlugin(p: PluginInfo | null) {
+    dragPlugin = p;
+  }
+
+  /** Clip unter dem Mauszeiger und sein direkter Vorgänger. */
+  function clipAt(x: number, y: number) {
+    const h = hit(x, y);
+    if (!h) return null;
+    const tr = tracks[h.ti];
+    const i = tr.clips.findIndex((c) => c.id === h.clip.id);
+    const prev = i > 0 && Math.abs(clipEnd(tr.clips[i - 1]) - h.clip.start) <= 1 ? tr.clips[i - 1] : null;
+    return { clip: h.clip, prev, ti: h.ti };
+  }
+
+  /** Effekt auf einen Clip, Übergang auf den Clip, an dessen Anfang er liegen soll. */
+  export async function applyPlugin(p: PluginInfo, target?: { clip: Clip; prev: Clip | null }) {
+    const sel = target ?? (() => {
+      for (const tr of tracks) {
+        const i = tr.clips.findIndex((c) => c.id === selection.clips[0]);
+        if (i >= 0) return { clip: tr.clips[i], prev: i > 0 && Math.abs(clipEnd(tr.clips[i - 1]) - tr.clips[i].start) <= 1 ? tr.clips[i - 1] : null };
+      }
+      return null;
+    })();
+    if (!sel) return toast(t('plugins.selectClip'));
+    if (p.kind === 'video-effect') await addEffect(sel.clip.id, p.id);
+    else if (!sel.prev) toast(t('inspector.transitionNone'));
+    else await setTransition(sel.clip, p.id, clipDuration(sel.prev));
+    selection.clips = [sel.clip.id];
+  }
+
   function ondragover(e: DragEvent) {
+    if (dragPlugin) {
+      e.preventDefault();
+      const { x, y } = pos(e);
+      const target = clipAt(x, y);
+      dropHint = target ? { trackIndex: target.ti, start: target.clip.start, len: clipDuration(target.clip) } : null;
+      return;
+    }
     if (!dragMediaId) return;
     e.preventDefault();
     const { x, y } = pos(e);
@@ -355,6 +412,14 @@
     e.preventDefault();
     const hint = dropHint;
     dropHint = null;
+    if (dragPlugin) {
+      const { x, y } = pos(e);
+      const target = clipAt(x, y);
+      const p = dragPlugin;
+      dragPlugin = null;
+      if (target) await applyPlugin(p, target);
+      return;
+    }
     if (!dragMediaId || !hint) return;
     await addToTrack(dragMediaId, hint.trackIndex, hint.start);
     dragMediaId = null;

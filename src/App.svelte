@@ -1,11 +1,12 @@
 <script lang="ts">
   import { getCurrentWindow } from '@tauri-apps/api/window';
   import logo from '../assets/logo.svg';
-  import MediaPool from './lib/MediaPool.svelte';
+  import Sidebar from './lib/Sidebar.svelte';
+  import { loadPlugins } from './lib/plugins.svelte';
   import Preview from './lib/Preview.svelte';
   import Timeline from './lib/Timeline.svelte';
   import Inspector from './lib/Inspector.svelte';
-  import { ffmpegInfo, seconds, timelineDuration } from './lib/api';
+  import { appReady, ffmpegInfo, seconds, timelineDuration } from './lib/api';
   import * as store from './lib/store.svelte';
   import { editor } from './lib/store.svelte';
   import { i18n, setLocale, t } from './lib/i18n/index.svelte';
@@ -22,7 +23,11 @@
   ffmpegInfo().then((i) => (gplWarning = /GPL/i.test(i.license) && !/LGPL/i.test(i.license)));
 
   $effect(() => {
-    store.refresh().then(store.checkRecovery);
+    store.refresh().then(() => {
+      appReady(); // Start erfolgreich → kein abgesicherter Modus beim nächsten Mal
+      return store.checkRecovery();
+    });
+    loadPlugins();
     const win = getCurrentWindow();
     const unlisten = win.onCloseRequested(async (e) => {
       if (!editor.view?.history.dirty) return;
@@ -89,7 +94,12 @@
     <button onclick={() => setLocale(i18n.locale === 'de' ? 'en' : 'de')}>{t('lang.switch')}</button>
   </header>
   <main>
-    <MediaPool ondragmedia={(id) => timeline.setDraggedMedia(id)} onappend={(id) => timeline.append(id)} />
+    <Sidebar
+      ondragmedia={(id) => timeline.setDraggedMedia(id)}
+      onappend={(id) => timeline.append(id)}
+      ondragplugin={(p) => timeline.setDraggedPlugin(p)}
+      onapplyplugin={(p) => timeline.applyPlugin(p)}
+    />
     <Preview bind:this={preview} {duration} />
     <Inspector />
   </main>
