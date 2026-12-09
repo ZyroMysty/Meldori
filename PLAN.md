@@ -1,8 +1,7 @@
-# Projektplan: Modularer Video-Editor (Arbeitstitel „Lumacut“)
+# Projektplan: Meldori – modularer Video-Editor
 
-> Dieses Dokument ist die Arbeitsgrundlage für die Umsetzung. Es beschreibt Ziel, Architektur,
-> Plugin-System, Plugin-Katalog und die Reihenfolge der Umsetzung. Der Name „Lumacut“ ist nur ein
-> Arbeitstitel und kann später überall ersetzt werden (Bezeichner im Code daher zentral halten).
+> Arbeitsgrundlage für die Umsetzung: Ziel, Architektur, Plugin-System, Plugin-Katalog, Phasen.
+> Name und Logo: „Meldori“ (Logo `assets/logo.svg`, Farben #19152A, #AA8BFF, #FFE5BD, #FF8EA8).
 
 ---
 
@@ -13,7 +12,7 @@
 - **Commits ohne Co-Author-Zeile.** Die Userin ist alleinige Autorin aller Commits.
 - Die Userin kennt den Stack bereits aus einem anderen Projekt (Tauri 2 + Svelte 5 + Rust,
   Tauri-Updater mit GitHub Releases). Gleiche Konventionen bevorzugen.
-- **Beim Testen** die App mit eigenem Identifier bauen (z. B. `--config {"identifier":"com.lumacut.test"}`),
+- **Beim Testen** die App mit eigenem Identifier bauen (z. B. `--config {"identifier":"com.meldori.test"}`),
   damit eine laufende echte Instanz nicht stört, und Testprozesse nur über ihren Pfad beenden.
 - Bei Grundsatzentscheidungen, die hier nicht festgelegt sind: nachfragen statt raten.
 - UI-Sprache: Deutsch und Englisch von Anfang an über i18n-Dateien (kein fest eingebauter Text).
@@ -98,7 +97,7 @@ Zusammenarbeit in Echtzeit. Die Architektur darf das später aber nicht verhinde
 
 ### Cargo-Workspace
 ```
-lumacut/
+meldori/
   Cargo.toml              (workspace)
   crates/                 (namensneutral, damit ein Umbenennen der App nichts ändert)
     editor-core/
@@ -153,7 +152,7 @@ Project
 - Die Oberfläche ändert das Modell **nur über Commands** im Rust-Kern, nie direkt.
 
 ### Projektdatei
-- Endung `.lcproj` (JSON), Feld `schemaVersion`, Migrationsfunktionen pro Version.
+- Endung `.meld` (JSON), Feld `schemaVersion`, Migrationsfunktionen pro Version.
 - Medienpfade absolut **und** relativ zur Projektdatei speichern (Projekt verschiebbar).
 - Fehlt ein Plugin beim Öffnen: Effekt bleibt erhalten (Parameter gespeichert), wird als
   „fehlt“ markiert und beim Rendern übersprungen; Button „Aus Katalog installieren“.
@@ -211,7 +210,7 @@ Thumbnails, Wellenformen, gerenderte Vorschau-Abschnitte (optional), Proxies (sp
 Später denkbar: `analyzer` (z. B. Szenenerkennung), `exporter-preset`. **Keine** Plugins mit
 eigener HTML-Oberfläche in 1.0 (Sicherheitsrisiko) – die Oberfläche wird aus dem Parameter-Schema erzeugt.
 
-### 6.3 Paketformat `.lcplug`
+### 6.3 Paketformat `.meldpack`
 Eine ZIP-Datei:
 ```
 manifest.json
@@ -281,14 +280,14 @@ fn effect(uv: vec2<f32>) -> vec4<f32> {
   Start ohne Dritt-Plugins, wenn der letzte Start abgestürzt ist).
 
 ### 6.6 WASM-Schnittstelle (API v1, ab Phase 8)
-- Laufzeit **wasmtime** mit **Component Model**; Schnittstelle als WIT-Datei in `lumacut-plugin-api`.
+- Laufzeit **wasmtime** mit **Component Model**; Schnittstelle als WIT-Datei in `meldori-plugin-api`.
 - Grenzen: Speicherlimit (z. B. 256 MB), **Epoch-Interruption** als Zeitlimit, keine WASI-Dateisystem-
   und Netzwerkzugriffe. Zugriff nur auf das, was der Host übergibt.
 - `capabilities` im Manifest (z. B. `"network"` für spätere KI-Plugins) müssen beim Installieren
   angezeigt und von der Nutzerin bestätigt werden; in 1.0 wird keine Capability vergeben.
 - Skizze:
 ```wit
-package lumacut:plugin@1.0.0;
+package meldori:plugin@1.0.0;
 
 interface audio-effect {
   record audio-context { sample-rate: u32, channels: u32 }
@@ -318,7 +317,7 @@ interface param-logic {
   fehlende → Standardwert).
 
 ### 6.8 Speicherorte
-- Installierte Plugins: `%APPDATA%\Lumacut\plugins\<id>\<version>\` (entpackt, schreibgeschützt behandelt)
+- Installierte Plugins: `%APPDATA%\Meldori\plugins\<id>\<version>\` (entpackt, schreibgeschützt behandelt)
 - Mitgelieferte Plugins: im Installationsordner, können nicht deinstalliert, aber durch neuere
   Katalog-Versionen überlagert werden.
 - Entwickler-Ordner: in den Einstellungen wählbar; Plugins darin werden **live neu geladen**,
@@ -337,7 +336,7 @@ Audio (ab WASM-Phase): Equalizer, Kompressor, Hall, Rauschunterdrückung (einfac
 
 ### 7.1 Empfohlener Weg: zweistufig
 **Stufe 1 – Registry als GitHub-Repository (kostenlos, Prüfung eingebaut):**
-- Öffentliches Repo `lumacut-plugins` mit einer Datei pro Plugin (`plugins/<id>.json`, enthält
+- Öffentliches Repo `meldori-plugins` mit einer Datei pro Plugin (`plugins/<id>.json`, enthält
   Metadaten, Versionen, Download-URL, SHA-256, Signaturen).
 - Entwickler reichen per **Pull Request** ein (Paket hängt an einem Release in ihrem eigenen Repo
   oder wird im PR hochgeladen).
@@ -366,7 +365,7 @@ daher ist der Umstieg später ohne App-Änderung möglich.
     "latest": "1.2.0",
     "versions": [{
       "version": "1.2.0", "apiVersion": 1, "minAppVersion": "1.0.0",
-      "url": "https://…/dev.beispiel.vignette-1.2.0.lcplug",
+      "url": "https://…/dev.beispiel.vignette-1.2.0.meldpack",
       "sha256": "…", "size": 48213, "published": "2026-12-01"
     }],
     "icon": "https://…", "preview": "https://…", "downloads": 0
@@ -382,7 +381,7 @@ daher ist der Umstieg später ohne App-Änderung möglich.
 - „Updates verfügbar“-Hinweis; automatische Plugin-Updates optional (Einstellung).
 - Seite „Installierte Plugins“: aktivieren/deaktivieren, entfernen, Version, Herkunft
   (mitgeliefert / Katalog / manuell / Entwickler-Ordner).
-- Manuelle Installation per Doppelklick auf `.lcplug` oder Drag & Drop (Dateizuordnung registrieren).
+- Manuelle Installation per Doppelklick auf `.meldpack` oder Drag & Drop (Dateizuordnung registrieren).
 - Projekt nutzt fehlendes Plugin → Hinweis mit „Installieren“-Knopf.
 
 ### 7.4 Sicherheit und Vertrauen
@@ -401,8 +400,8 @@ daher ist der Umstieg später ohne App-Änderung möglich.
 
 ### 7.5 Plugin-SDK für Entwickler
 - Repo/Ordner `sdk/` mit:
-  - CLI `lumacut-plugin`: `new` (Vorlage wählen), `validate`, `preview` (rendert Testbild/-video),
-    `pack` (erstellt `.lcplug`), `sign` (Entwickler-Schlüssel erzeugen/signieren), `submit`
+  - CLI `meldori-plugin`: `new` (Vorlage wählen), `validate`, `preview` (rendert Testbild/-video),
+    `pack` (erstellt `.meldpack`), `sign` (Entwickler-Schlüssel erzeugen/signieren), `submit`
     (öffnet vorbereiteten PR).
   - Vorlagen: Shader-Effekt, Übergang, Generator, WASM-Audio-Effekt (Rust), WASM-Generator (Rust),
     optional AssemblyScript.
@@ -460,7 +459,7 @@ daher ist der Umstieg später ohne App-Änderung möglich.
 | **4 Plugin-Host (Shader)** | Manifest, Laden aus Ordnern, naga-Validierung, auto-generierter Inspektor, Effektketten, Übergänge, Watchdog, abgesicherter Modus | Alle mitgelieferten Shader-Effekte/Übergänge laufen als Plugins; kaputtes Plugin crasht die App nicht |
 | **5 Text & Generatoren** | Host-Textrendering, Text-Generator-Plugin mit Animationen, Farbfläche, Formen | Titel mit Ein-Animation in Vorschau und Export |
 | **6 Export** | Encoder, Voreinstellungen, Hintergrund-Export | Export eines 3-Min-Projekts, Ergebnis = Vorschau |
-| **7 SDK & manuelle Installation** | `.lcplug`-Format, CLI (`new/validate/pack/sign/preview`), Installation per Datei, Entwickler-Ordner mit Live-Reload, Doku | Neues Effekt-Plugin per CLI erstellt, gepackt, installiert – ohne App-Neustart nutzbar |
+| **7 SDK & manuelle Installation** | `.meldpack`-Format, CLI (`new/validate/pack/sign/preview`), Installation per Datei, Entwickler-Ordner mit Live-Reload, Doku | Neues Effekt-Plugin per CLI erstellt, gepackt, installiert – ohne App-Neustart nutzbar |
 | **8 WASM-Plugins** | wasmtime, WIT v1, Limits, Audio-Effekte, WASM-Generatoren | Audio-Hall als WASM-Plugin; Endlosschleife im Plugin wird abgebrochen |
 | **9 Katalog** | Registry-Repo + Actions, Signaturen, `index.json`, Katalog-Ansicht, Updates, Sperrliste | Plugin per PR eingereicht → nach Merge in der App installierbar; gesperrtes Plugin wird deaktiviert |
 | **10 Feinschliff & 1.0** | App-Auto-Update (Tauri-Updater wie bei Wavely), Absturz-Wiederherstellung, Einstellungen, Barrierefreiheit, Leistung, Installer | Saubere Installation auf frischem Windows, Update funktioniert |
@@ -512,4 +511,4 @@ daher ist der Umstieg später ohne App-Änderung möglich.
 - **Plugins in 1.0:** nur kostenlos.
 
 ### Noch offen
-1. Endgültiger Name und Logo (Arbeitstitel „Lumacut“; Kandidaten: Splyce, Reelo, Montra).
+1. ~~Name und Logo~~ → **Meldori** (Pocket Creature). Ökosystem-Namen: Meldori Hub (Katalog), Meldori Forge (Entwicklerportal), Meldori SDK, Meldori Packs; Dateien `.meld` (Projekt), `.meldpack` (Plugin).

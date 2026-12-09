@@ -17,7 +17,7 @@
 <main>
   <header>
     <div>
-      <h1>Lumacut</h1>
+      <h1>Meldori</h1>
       <p class="muted">{t('app.subtitle')}</p>
     </div>
     <button onclick={() => setLocale(i18n.locale === 'de' ? 'en' : 'de')}>{t('lang.switch')}</button>

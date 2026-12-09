@@ -1,4 +1,4 @@
-# Lumacut (Arbeitstitel)
+# Meldori
 
 Einfacher, modularer Video-Editor. Effekte, Übergänge und Textstile sind Plugins und können
 ohne App-Update nachinstalliert werden. Ziel, Architektur und Phasen stehen in [PLAN.md](PLAN.md).
@@ -17,7 +17,7 @@ npm run build        # Installer (NSIS)
 ```
 
 Zum Testen neben einer installierten Version:
-`npx tauri dev --config '{"identifier":"com.lumacut.test"}'`
+`npx tauri dev --config '{"identifier":"com.meldori.test"}'`
 
 ## Aufbau
 - `crates/editor-*` – Kern-Bibliotheken, unabhängig von Tauri
