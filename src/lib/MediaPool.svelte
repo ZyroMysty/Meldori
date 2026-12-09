@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { isPack, requestInstall } from './plugins.svelte';
   import { open } from '@tauri-apps/plugin-dialog';
   import { getCurrentWebview } from '@tauri-apps/api/webview';
   import { formatTime, mediaThumbnail, seconds, type MediaAsset } from './api';
@@ -50,7 +51,11 @@
       else if (e.payload.type === 'leave') dragOver = false;
       else if (e.payload.type === 'drop') {
         dragOver = false;
-        doImport(e.payload.paths);
+        // Plugin-Pakete installieren, alles andere als Medien importieren
+        const packs = e.payload.paths.filter(isPack);
+        if (packs[0]) requestInstall(packs[0]);
+        const media = e.payload.paths.filter((p) => !isPack(p));
+        if (media.length) doImport(media);
       }
     });
     return () => void unlisten.then((f) => f());

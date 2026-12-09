@@ -32,7 +32,7 @@
       >
         <span class="icon">{kind === 'transition' ? '⇄' : '✦'}</span>
         <span>{label(p.name)}</span>
-        {#if p.origin === 'user'}<span class="tag">{t('plugins.user')}</span>{/if}
+        {#if p.origin !== 'builtin'}<span class="tag">{p.origin === 'dev' ? 'dev' : t('plugins.user')}</span>{/if}
       </li>
     {/each}
   </ul>

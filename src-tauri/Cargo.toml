@@ -24,3 +24,4 @@ editor-plugin-api.workspace = true
 editor-render.workspace = true
 editor-export.workspace = true
 tauri-plugin-opener = "2.7.3"
+tauri-plugin-single-instance = "2.5.5"

@@ -15,11 +15,25 @@ fn ffmpeg_info() -> Result<FfmpegInfo, String> {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    let args: Vec<String> = std::env::args().collect();
     tauri::Builder::default()
+        // Zweiter Start (z. B. Doppelklick auf ein .meldpack): Datei an das laufende Fenster geben.
+        .plugin(tauri_plugin_single_instance::init(|app, argv, _cwd| {
+            use tauri::{Emitter, Manager};
+            let packs = plugins::packs_in_args(&argv);
+            if !packs.is_empty() {
+                let _ = app.emit("open-packs", packs);
+            }
+            if let Some(w) = app.get_webview_window("main") {
+                let _ = w.unminimize();
+                let _ = w.set_focus();
+            }
+        }))
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
         .manage(editor::Editor::default())
         .manage(export::Exports::default())
+        .manage(plugins::PendingOpen(std::sync::Mutex::new(plugins::packs_in_args(&args))))
         .setup(|app| {
             let handle = app.handle().clone();
             let plugins = plugins::Plugins::load(&handle);
@@ -27,6 +41,7 @@ pub fn run() {
             app.manage(playback::Playback::new(plugins.registry.clone()));
             app.manage(plugins);
             app.state::<playback::Playback>().reload(app.state::<editor::Editor>().project());
+            plugins::watch_dev_folder(handle.clone());
             editor::start_autosave(handle);
             Ok(())
         })
@@ -47,6 +62,11 @@ pub fn run() {
             plugins::plugins_list,
             plugins::app_ready,
             plugins::fonts_list,
+            plugins::plugin_inspect,
+            plugins::plugin_install,
+            plugins::plugin_uninstall,
+            plugins::dev_folder_set,
+            plugins::pending_packs,
             export::export_start,
             export::export_cancel,
             export::export_frame_png,

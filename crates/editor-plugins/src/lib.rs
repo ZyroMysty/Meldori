@@ -74,6 +74,10 @@ impl Registry {
             let hidden = |p: &PathBuf| p.file_name().is_some_and(|n| n.to_string_lossy().starts_with('.'));
             let mut dirs: Vec<PathBuf> = entries.flatten().map(|e| e.path()).filter(|p| p.is_dir() && !hidden(p)).collect();
             dirs.sort();
+            // Der Ordner ist selbst ein Plugin (z. B. Entwickler-Ordner direkt auf ein Plugin gesetzt)
+            if root.join("manifest.json").is_file() {
+                dirs = vec![root.clone()];
+            }
             for dir in dirs {
                 // Auch ein unerwarteter Fehler in einem Plugin darf das Laden der anderen nicht stoppen.
                 let result = std::panic::catch_unwind(|| load_plugin(&dir, *origin)).unwrap_or_else(|_| Err((None, "Interner Fehler beim Prüfen".into())));
@@ -88,7 +92,8 @@ impl Registry {
 
     fn insert(&mut self, p: Plugin) {
         let newer = |old: &Plugin| parse_version(&p.manifest.version) >= parse_version(&old.manifest.version);
-        if self.plugins.get(p.id()).is_none_or(newer) {
+        // Entwickler-Ordner gewinnt immer: dort wird gerade am Plugin gearbeitet.
+        if p.origin == Origin::Dev || self.plugins.get(p.id()).is_none_or(|old| old.origin != Origin::Dev && newer(old)) {
             self.plugins.insert(p.id().to_string(), p);
         }
     }

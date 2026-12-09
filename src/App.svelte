@@ -2,7 +2,9 @@
   import { getCurrentWindow } from '@tauri-apps/api/window';
   import logo from '../assets/logo.svg';
   import Sidebar from './lib/Sidebar.svelte';
-  import { loadPlugins } from './lib/plugins.svelte';
+  import { installing, loadPlugins, manager } from './lib/plugins.svelte';
+  import PluginManager from './lib/PluginManager.svelte';
+  import InstallDialog from './lib/InstallDialog.svelte';
   import Preview from './lib/Preview.svelte';
   import Timeline from './lib/Timeline.svelte';
   import Inspector from './lib/Inspector.svelte';
@@ -96,6 +98,7 @@
     {#if gplWarning}<span class="warn">{t('status.gpl')}</span>{/if}
     <span class="spacer"></span>
     <ProjectFormat />
+    <button onclick={() => (manager.open = true)}>{t('plugins.button')}</button>
     <button class="export" onclick={() => (exporting.dialogOpen = true)}>
       {exporting.running && exporting.progress ? `${t('export.title')} ${Math.floor((exporting.progress.done / Math.max(1, exporting.progress.total)) * 100)} %` : t('export.button')}
     </button>
@@ -114,6 +117,8 @@
   </main>
   <Timeline bind:this={timeline} />
   {#if exporting.dialogOpen}<ExportDialog />{/if}
+  {#if manager.open}<PluginManager />{/if}
+  {#if installing.path}<InstallDialog />{/if}
   {#if editor.toast}<div class="toast" role="status">{editor.toast}</div>{/if}
 </div>
 

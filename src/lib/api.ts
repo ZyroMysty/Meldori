@@ -85,11 +85,23 @@ export interface PluginInfo {
   kind: 'video-effect' | 'transition' | 'generator';
   name: Localized;
   category: string | null;
-  origin: 'builtin' | 'user';
+  origin: PluginOrigin;
+  trust: Trust;
+  author: string;
   params: ParamSpec[];
   defaults: Record<string, number[]>;
 }
-export interface PluginList { plugins: PluginInfo[]; errors: { dir: string; id: string | null; message: string }[]; safeMode: boolean }
+export type PluginOrigin = 'builtin' | 'user' | 'dev';
+export type Trust = { level: 'builtin' } | { level: 'unsigned' } | { level: 'developer'; fingerprint: string } | { level: 'dev' };
+export interface PluginList {
+  plugins: PluginInfo[];
+  errors: { dir: string; id: string | null; message: string }[];
+  safeMode: boolean;
+  devFolder: string | null;
+}
+export interface Manifest { id: string; name: Localized; version: string; kind: PluginInfo['kind']; author: { name: string; url?: string | null }; license?: string | null }
+export interface PackInfo { manifest: Manifest; trust: Trust; files: number; size: number }
+export interface InstallPreview extends PackInfo { installed: string | null; installedOrigin: PluginOrigin | null }
 
 export interface Track {
   id: string;
@@ -158,6 +170,11 @@ export const recoveryAvailable = () => invoke<boolean>('recovery_available');
 export const recoveryRestore = () => invoke<ProjectView>('recovery_restore');
 export const recoveryDiscard = () => invoke<void>('recovery_discard');
 export const pluginsList = () => invoke<PluginList>('plugins_list');
+export const pluginInspect = (path: string) => invoke<InstallPreview>('plugin_inspect', { path });
+export const pluginInstall = (path: string) => invoke<PackInfo>('plugin_install', { path });
+export const pluginUninstall = (id: string) => invoke<void>('plugin_uninstall', { id });
+export const devFolderSet = (path: string | null) => invoke<void>('dev_folder_set', { path });
+export const pendingPacks = () => invoke<string[]>('pending_packs');
 export const appReady = () => invoke<void>('app_ready');
 export const fontsList = () => invoke<string[]>('fonts_list');
 
