@@ -5,6 +5,7 @@
 //! - Videospuren nehmen Medien mit Bild, Audiospuren Medien mit Ton.
 //! - Jede Änderung läuft über [`Edit`] und [`Project::apply`]; schlägt sie fehl, bleibt alles unverändert.
 
+use crate::anim::Param;
 use crate::media::MediaInfo;
 use crate::time::{FrameRate, TICKS_PER_SECOND, Time};
 use serde::{Deserialize, Serialize};
@@ -52,7 +53,7 @@ pub enum TrackKind {
     Audio,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Clip {
     pub id: String,
@@ -62,22 +63,116 @@ pub struct Clip {
     /// Ausschnitt aus der Quelle.
     pub source_in: Time,
     pub source_out: Time,
+    /// Abspielgeschwindigkeit (1 = normal, 2 = doppelt so schnell).
+    #[serde(default = "one")]
+    pub speed: f64,
+    #[serde(default)]
+    pub props: ClipProps,
 }
 
+fn one() -> f64 {
+    1.0
+}
+
+/// Animierbare Eigenschaften eines Clips.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct ClipProps {
+    /// Verschiebung in Projektpixeln (0/0 = Mitte).
+    pub x: Param,
+    pub y: Param,
+    /// 1 = Bild passt genau ins Projektformat.
+    pub scale: Param,
+    /// Grad, im Uhrzeigersinn.
+    pub rotation: Param,
+    /// 0–1
+    pub opacity: Param,
+    /// 0–2 (1 = Originallautstärke)
+    pub volume: Param,
+}
+
+impl Default for ClipProps {
+    fn default() -> Self {
+        Self {
+            x: Param::constant(0.0),
+            y: Param::constant(0.0),
+            scale: Param::constant(1.0),
+            rotation: Param::constant(0.0),
+            opacity: Param::constant(1.0),
+            volume: Param::constant(1.0),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum ParamName {
+    X,
+    Y,
+    Scale,
+    Rotation,
+    Opacity,
+    Volume,
+}
+
+impl ParamName {
+    fn range(self) -> (f64, f64) {
+        match self {
+            ParamName::X | ParamName::Y => (-100_000.0, 100_000.0),
+            ParamName::Scale => (0.01, 20.0),
+            ParamName::Rotation => (-36_000.0, 36_000.0),
+            ParamName::Opacity => (0.0, 1.0),
+            ParamName::Volume => (0.0, 2.0),
+        }
+    }
+}
+
+impl ClipProps {
+    pub fn get(&self, name: ParamName) -> &Param {
+        match name {
+            ParamName::X => &self.x,
+            ParamName::Y => &self.y,
+            ParamName::Scale => &self.scale,
+            ParamName::Rotation => &self.rotation,
+            ParamName::Opacity => &self.opacity,
+            ParamName::Volume => &self.volume,
+        }
+    }
+    pub fn get_mut(&mut self, name: ParamName) -> &mut Param {
+        match name {
+            ParamName::X => &mut self.x,
+            ParamName::Y => &mut self.y,
+            ParamName::Scale => &mut self.scale,
+            ParamName::Rotation => &mut self.rotation,
+            ParamName::Opacity => &mut self.opacity,
+            ParamName::Volume => &mut self.volume,
+        }
+    }
+}
+
+pub const MIN_SPEED: f64 = 0.1;
+pub const MAX_SPEED: f64 = 10.0;
+
 impl Clip {
+    /// Länge auf der Timeline (Quellausschnitt geteilt durch Geschwindigkeit).
     pub fn duration(&self) -> Time {
-        self.source_out - self.source_in
+        Time(((self.source_out - self.source_in).0 as f64 / self.speed).round() as i64)
     }
     pub fn end(&self) -> Time {
         self.start + self.duration()
     }
     /// Quellzeit für einen Timeline-Zeitpunkt.
     pub fn source_time(&self, t: Time) -> Time {
-        self.source_in + (t - self.start)
+        self.source_in + Time(((t - self.start).0 as f64 * self.speed).round() as i64)
+    }
+
+    /// Wert einer Eigenschaft zum Timeline-Zeitpunkt `t`.
+    pub fn prop_at(&self, name: ParamName, t: Time) -> f64 {
+        self.props.get(name).at(self.source_time(t))
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Track {
     pub id: String,
@@ -102,7 +197,7 @@ impl Track {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct Timeline {
     pub tracks: Vec<Track>,
@@ -126,7 +221,7 @@ impl Timeline {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Project {
     pub schema_version: u32,
@@ -143,7 +238,7 @@ impl Default for Project {
 }
 
 /// Eine Bearbeitung der Timeline. Wird so auch von der Oberfläche als JSON geschickt.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "camelCase", rename_all_fields = "camelCase")]
 pub enum Edit {
     /// Medium auf eine Spur legen. Ohne Ausschnitt wird das ganze Medium verwendet.
@@ -156,6 +251,17 @@ pub enum Edit {
     SplitClip { clip_id: String, at: Time },
     /// Clips löschen; mit `ripple` rücken spätere Clips derselben Spur nach.
     DeleteClips { clip_ids: Vec<String>, ripple: bool },
+    /// Eigenschaft setzen. Ist sie animiert, wird am Timeline-Zeitpunkt `at` ein Keyframe gesetzt.
+    SetParam { clip_id: String, param: ParamName, value: f64, at: Time },
+    /// Keyframe mit dem aktuellen Wert am Zeitpunkt `at` anlegen.
+    AddKeyframe { clip_id: String, param: ParamName, at: Time },
+    RemoveKeyframe { clip_id: String, param: ParamName, at: Time },
+    /// Geschwindigkeit ändern (Clip wird länger/kürzer, Start bleibt).
+    SetSpeed { clip_id: String, speed: f64 },
+    /// Neue Spur: Videospuren kommen oben dazu, Audiospuren unten.
+    AddTrack { kind: TrackKind },
+    /// Nur leere Spuren, und nicht die letzte ihrer Art.
+    RemoveTrack { track_id: String },
     /// Mehrere Bearbeitungen als ein Schritt (z. B. alle Clips am Abspielkopf teilen).
     Batch { edits: Vec<Edit> },
 }
@@ -169,6 +275,12 @@ impl Edit {
             Edit::TrimClip { .. } => "Clip trimmen",
             Edit::SplitClip { .. } => "Clip teilen",
             Edit::DeleteClips { .. } => "Clips löschen",
+            Edit::SetParam { .. } => "Eigenschaft ändern",
+            Edit::AddKeyframe { .. } => "Keyframe setzen",
+            Edit::RemoveKeyframe { .. } => "Keyframe entfernen",
+            Edit::SetSpeed { .. } => "Geschwindigkeit ändern",
+            Edit::AddTrack { .. } => "Spur hinzufügen",
+            Edit::RemoveTrack { .. } => "Spur entfernen",
             Edit::Batch { edits } => edits.first().map_or("Bearbeiten", Edit::label),
         }
     }
@@ -188,6 +300,10 @@ pub enum EditError {
     Overlap,
     #[error("Ungültiger Ausschnitt")]
     InvalidRange,
+    #[error("Ungültiger Wert")]
+    InvalidValue,
+    #[error("Spur kann nicht entfernt werden")]
+    TrackNotRemovable,
 }
 
 impl Project {
@@ -234,6 +350,11 @@ impl Project {
         Ok(())
     }
 
+    fn clip_mut(&mut self, id: &str) -> Result<&mut Clip, EditError> {
+        let (t, c) = self.timeline.find_clip(id).ok_or_else(|| EditError::UnknownClip(id.into()))?;
+        Ok(&mut self.timeline.tracks[t].clips[c])
+    }
+
     /// Kürzeste erlaubte Cliplänge: ein Bild.
     fn min_len(&self) -> Time {
         self.settings.frame_rate.frame_duration().unwrap_or(Time(TICKS_PER_SECOND / 30))
@@ -277,7 +398,15 @@ impl Project {
                 }
                 let id = self.new_id("c");
                 let track = &mut self.timeline.tracks[ti];
-                track.clips.push(Clip { id, media_id: media_id.clone(), start, source_in: sin, source_out: sout });
+                track.clips.push(Clip {
+                    id,
+                    media_id: media_id.clone(),
+                    start,
+                    source_in: sin,
+                    source_out: sout,
+                    speed: 1.0,
+                    props: ClipProps::default(),
+                });
                 track.sort();
             }
             Edit::MoveClip { clip_id, track_id, start } => {
@@ -300,8 +429,12 @@ impl Project {
                 if *start < Time::ZERO {
                     return Err(EditError::InvalidRange);
                 }
-                let end = *start + (*source_out - *source_in);
-                if self.timeline.tracks[ti].overlaps(*start, end, Some(clip_id)) {
+                let mut probe = self.timeline.tracks[ti].clips[ci].clone();
+                (probe.start, probe.source_in, probe.source_out) = (*start, *source_in, *source_out);
+                if probe.duration() < self.min_len() {
+                    return Err(EditError::InvalidRange);
+                }
+                if self.timeline.tracks[ti].overlaps(*start, probe.end(), Some(clip_id)) {
                     return Err(EditError::Overlap);
                 }
                 let track = &mut self.timeline.tracks[ti];
@@ -320,7 +453,71 @@ impl Project {
                 let id = self.new_id("c");
                 let track = &mut self.timeline.tracks[ti];
                 track.clips[ci].source_out = cut;
-                track.clips.insert(ci + 1, Clip { id, media_id: c.media_id, start: *at, source_in: cut, source_out: c.source_out });
+                track.clips.insert(ci + 1, Clip { id, start: *at, source_in: cut, ..c });
+            }
+            Edit::SetParam { clip_id, param, value, at } => {
+                let (lo, hi) = param.range();
+                if !value.is_finite() {
+                    return Err(EditError::InvalidValue);
+                }
+                let tol = self.min_len();
+                let c = self.clip_mut(clip_id)?;
+                let src = c.source_time(*at);
+                let p = c.props.get_mut(*param);
+                let v = value.clamp(lo, hi);
+                if p.is_animated() {
+                    p.set_keyframe(src, v, Time(tol.0 / 2));
+                } else {
+                    p.value = v;
+                }
+            }
+            Edit::AddKeyframe { clip_id, param, at } => {
+                let tol = self.min_len();
+                let c = self.clip_mut(clip_id)?;
+                let src = c.source_time(*at);
+                let p = c.props.get_mut(*param);
+                let v = p.at(src);
+                p.set_keyframe(src, v, Time(tol.0 / 2));
+            }
+            Edit::RemoveKeyframe { clip_id, param, at } => {
+                let tol = self.min_len();
+                let c = self.clip_mut(clip_id)?;
+                let src = c.source_time(*at);
+                if !c.props.get_mut(*param).remove_keyframe(src, Time(tol.0 / 2)) {
+                    return Err(EditError::InvalidValue);
+                }
+            }
+            Edit::SetSpeed { clip_id, speed } => {
+                if !(MIN_SPEED..=MAX_SPEED).contains(speed) {
+                    return Err(EditError::InvalidValue);
+                }
+                let (ti, ci) = self.timeline.find_clip(clip_id).ok_or_else(|| EditError::UnknownClip(clip_id.clone()))?;
+                let mut c = self.timeline.tracks[ti].clips[ci].clone();
+                c.speed = *speed;
+                if c.duration() < self.min_len() {
+                    return Err(EditError::InvalidRange);
+                }
+                if self.timeline.tracks[ti].overlaps(c.start, c.end(), Some(clip_id)) {
+                    return Err(EditError::Overlap);
+                }
+                self.timeline.tracks[ti].clips[ci] = c;
+            }
+            Edit::AddTrack { kind } => {
+                let id = self.new_id("t");
+                let track = Track { id, kind: *kind, muted: false, clips: vec![] };
+                match kind {
+                    TrackKind::Video => self.timeline.tracks.insert(0, track),
+                    TrackKind::Audio => self.timeline.tracks.push(track),
+                }
+            }
+            Edit::RemoveTrack { track_id } => {
+                let ti = self.timeline.track_index(track_id)?;
+                let kind = self.timeline.tracks[ti].kind;
+                let same_kind = self.timeline.tracks.iter().filter(|t| t.kind == kind).count();
+                if !self.timeline.tracks[ti].clips.is_empty() || same_kind <= 1 {
+                    return Err(EditError::TrackNotRemovable);
+                }
+                self.timeline.tracks.remove(ti);
             }
             Edit::DeleteClips { clip_ids, ripple } => {
                 for id in clip_ids {
@@ -493,6 +690,69 @@ mod tests {
         p.apply(&good).unwrap();
         assert_eq!(good.label(), "Clip teilen");
         assert_eq!(p.timeline.tracks.iter().map(|t| t.clips.len()).sum::<usize>(), 4);
+    }
+
+    #[test]
+    fn speed_changes_length_and_source_mapping() {
+        let (mut p, v, _) = setup();
+        let c = add(&mut p, &v, "m3", 0.0).unwrap();
+        let blocker = add(&mut p, &v, "m3", 15.0).unwrap();
+        p.apply(&Edit::SetSpeed { clip_id: c.clone(), speed: 2.0 }).unwrap();
+        let clip = p.timeline.clip(&c).unwrap();
+        assert_eq!(clip.end(), secs(5.0));
+        assert_eq!(clip.source_time(secs(1.0)), secs(2.0));
+        // Halbe Geschwindigkeit → 20 s, überlappt den Clip bei 15 s
+        assert_eq!(p.apply(&Edit::SetSpeed { clip_id: c.clone(), speed: 0.5 }), Err(EditError::Overlap));
+        assert_eq!(p.apply(&Edit::SetSpeed { clip_id: c.clone(), speed: 50.0 }), Err(EditError::InvalidValue));
+        // Teilen bei 2 s (= Quelle 4 s): beide Teile behalten Tempo 2
+        p.apply(&Edit::SplitClip { clip_id: c, at: secs(2.0) }).unwrap();
+        let parts = &p.timeline.tracks[0].clips;
+        assert_eq!((parts[0].source_out, parts[1].source_in, parts[1].speed), (secs(4.0), secs(4.0), 2.0));
+        assert_eq!(parts[1].end(), secs(5.0));
+        let _ = blocker;
+    }
+
+    #[test]
+    fn params_constant_and_keyframed() {
+        let (mut p, v, _) = setup();
+        let c = add(&mut p, &v, "m3", 2.0).unwrap();
+        let set = |p: &mut Project, value: f64, at: f64| {
+            p.apply(&Edit::SetParam { clip_id: c.clone(), param: ParamName::X, value, at: secs(at) }).unwrap()
+        };
+        set(&mut p, 100.0, 3.0);
+        assert_eq!(p.timeline.clip(&c).unwrap().prop_at(ParamName::X, secs(8.0)), 100.0);
+        // Keyframes: bei 2 s (Quelle 0 s) Wert 100, bei 6 s Wert 500
+        p.apply(&Edit::AddKeyframe { clip_id: c.clone(), param: ParamName::X, at: secs(2.0) }).unwrap();
+        set(&mut p, 500.0, 6.0);
+        let clip = p.timeline.clip(&c).unwrap();
+        assert_eq!(clip.props.x.keyframes.len(), 2);
+        assert_eq!(clip.prop_at(ParamName::X, secs(4.0)), 300.0);
+        // Deckkraft wird begrenzt
+        p.apply(&Edit::SetParam { clip_id: c.clone(), param: ParamName::Opacity, value: 3.0, at: Time::ZERO }).unwrap();
+        assert_eq!(p.timeline.clip(&c).unwrap().props.opacity.value, 1.0);
+        p.apply(&Edit::RemoveKeyframe { clip_id: c.clone(), param: ParamName::X, at: secs(6.0) }).unwrap();
+        assert!(p.apply(&Edit::RemoveKeyframe { clip_id: c, param: ParamName::X, at: secs(6.0) }).is_err());
+    }
+
+    #[test]
+    fn tracks_can_be_added_and_removed() {
+        let (mut p, v, _) = setup();
+        p.apply(&Edit::AddTrack { kind: TrackKind::Video }).unwrap();
+        assert_eq!(p.timeline.tracks[0].kind, TrackKind::Video);
+        assert_ne!(p.timeline.tracks[0].id, v, "neue Videospur liegt oben");
+        let new = p.timeline.tracks[0].id.clone();
+        add(&mut p, &v, "m3", 0.0).unwrap();
+        assert_eq!(p.apply(&Edit::RemoveTrack { track_id: v.clone() }), Err(EditError::TrackNotRemovable));
+        p.apply(&Edit::RemoveTrack { track_id: new }).unwrap();
+        let a = p.timeline.tracks[1].id.clone();
+        assert_eq!(p.apply(&Edit::RemoveTrack { track_id: a }), Err(EditError::TrackNotRemovable), "letzte Audiospur");
+    }
+
+    #[test]
+    fn old_files_without_props_still_load() {
+        let json = r#"{"id":"c1","mediaId":"m1","start":0,"sourceIn":0,"sourceOut":10}"#;
+        let c: Clip = serde_json::from_str(json).unwrap();
+        assert_eq!((c.speed, c.props.scale.value), (1.0, 1.0));
     }
 
     #[test]
