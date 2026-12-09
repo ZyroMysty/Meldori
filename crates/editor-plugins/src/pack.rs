@@ -50,11 +50,11 @@ pub fn allowed_path(path: &str) -> bool {
     }
 }
 
-fn hex(bytes: &[u8]) -> String {
+pub fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|b| format!("{b:02x}")).collect()
 }
 
-fn unhex<const N: usize>(s: &str) -> Option<[u8; N]> {
+pub fn unhex<const N: usize>(s: &str) -> Option<[u8; N]> {
     if s.len() != N * 2 {
         return None;
     }
@@ -133,6 +133,8 @@ pub enum Trust {
     Unsigned,
     /// Vom Entwickler signiert; `fingerprint` = Kurzform des Schlüssels
     Developer { fingerprint: String },
+    /// Vom Entwickler signiert und vom Meldori-Katalog nach Prüfung gegengezeichnet
+    Catalog { fingerprint: String },
     /// Plugin aus dem Entwickler-Ordner (wird nicht geprüft)
     Dev,
 }
@@ -148,17 +150,53 @@ fn verify_entry(entry: &SignatureEntry, msg: &[u8]) -> Result<(), PackError> {
     key.verify_strict(msg, &sig).map_err(|_| PackError::BadSignature)
 }
 
+/// Öffentliche Schlüssel (hex) der Kataloge, denen die App vertraut.
+static CATALOG_KEYS: std::sync::RwLock<Vec<String>> = std::sync::RwLock::new(Vec::new());
+
+pub fn set_catalog_keys(keys: Vec<String>) {
+    *CATALOG_KEYS.write().unwrap() = keys;
+}
+
+pub fn catalog_keys() -> Vec<String> {
+    CATALOG_KEYS.read().unwrap().clone()
+}
+
+/// Was der Katalog unterschreibt: Inhalt des Pakets **und** den Entwickler-Schlüssel.
+fn catalog_message(files: &BTreeMap<String, Vec<u8>>, developer_key: &str) -> Vec<u8> {
+    let mut msg = format!("meldori-catalog-v1\n{developer_key}\n").into_bytes();
+    msg.extend(digest_message(files));
+    msg
+}
+
 fn trust_of(files: &BTreeMap<String, Vec<u8>>, sigs: Option<&[u8]>) -> Result<Trust, PackError> {
     let Some(raw) = sigs else { return Ok(Trust::Unsigned) };
     let sigs: Signatures = serde_json::from_slice(raw).map_err(|e| invalid(format!("{SIGNATURES}: {e}")))?;
     let msg = digest_message(files);
-    match &sigs.developer {
-        None => Ok(Trust::Unsigned),
-        Some(d) => {
-            verify_entry(d, &msg)?;
-            Ok(Trust::Developer { fingerprint: fingerprint(&d.key) })
-        }
+    let Some(d) = &sigs.developer else { return Ok(Trust::Unsigned) };
+    verify_entry(d, &msg)?;
+    let fingerprint = fingerprint(&d.key);
+    // Gegenzeichnung nur von einem bekannten Katalog-Schlüssel zählen; ist sie da, muss sie stimmen.
+    if let Some(c) = sigs.catalog.as_ref().filter(|c| CATALOG_KEYS.read().unwrap().contains(&c.key)) {
+        verify_entry(c, &catalog_message(files, &d.key))?;
+        return Ok(Trust::Catalog { fingerprint });
     }
+    Ok(Trust::Developer { fingerprint })
+}
+
+/// Katalog: ein vom Entwickler signiertes Paket gegenzeichnen (nach der Prüfung).
+pub fn countersign(path: &Path, catalog_key: &DeveloperKey) -> Result<Trust, PackError> {
+    let (files, sigs) = read_zip(path)?;
+    let mut sigs: Signatures = sigs.and_then(|s| serde_json::from_slice(&s).ok()).ok_or_else(|| invalid("Paket ist nicht vom Entwickler signiert"))?;
+    let dev = sigs.developer.clone().ok_or_else(|| invalid("Paket ist nicht vom Entwickler signiert"))?;
+    verify_entry(&dev, &digest_message(&files))?;
+    sigs.catalog = Some(SignatureEntry { key: catalog_key.public_hex(), signature: catalog_key.sign_bytes(&catalog_message(&files, &dev.key)) });
+    write_zip(path, &files, Some(&sigs))?;
+    Ok(Trust::Catalog { fingerprint: fingerprint(&dev.key) })
+}
+
+/// Prüft eine Signatur (hex) über beliebige Daten, z. B. `index.json`.
+pub fn verify_bytes(key_hex: &str, msg: &[u8], signature_hex: &str) -> bool {
+    verify_entry(&SignatureEntry { key: key_hex.into(), signature: signature_hex.trim().into() }, msg).is_ok()
 }
 
 /// Prüft die Signatur eines entpackten Plugin-Ordners.
@@ -213,6 +251,11 @@ impl DeveloperKey {
             return Err(invalid("Schlüsseldatei beschädigt"));
         }
         Ok(key)
+    }
+
+    /// Signatur (hex) über beliebige Daten.
+    pub fn sign_bytes(&self, msg: &[u8]) -> String {
+        hex(&self.0.sign(msg).to_bytes())
     }
 
     fn sign(&self, files: &BTreeMap<String, Vec<u8>>) -> SignatureEntry {
@@ -459,6 +502,35 @@ mod tests {
             z.write_all(data).unwrap();
         }
         z.finish().unwrap();
+    }
+
+    #[test]
+    fn catalog_countersignature() {
+        let t = temp("catalog");
+        let (dev, cat, other) = (DeveloperKey::generate(), DeveloperKey::generate(), DeveloperKey::generate());
+        let unsigned = t.join("u.meldpack");
+        pack_dir(&vignette(), &unsigned, None).unwrap();
+        assert!(countersign(&unsigned, &cat).is_err(), "nur entwicklersignierte Pakete");
+
+        let p = t.join("p.meldpack");
+        pack_dir(&vignette(), &p, Some(&dev)).unwrap();
+        countersign(&p, &cat).unwrap();
+        set_catalog_keys(vec![]);
+        assert!(matches!(inspect(&p, &t).unwrap().trust, Trust::Developer { .. }), "unbekannter Katalog zählt nicht");
+        set_catalog_keys(vec![other.public_hex(), cat.public_hex()]);
+        assert_eq!(inspect(&p, &t).unwrap().trust, Trust::Catalog { fingerprint: dev.fingerprint() });
+
+        // Gegenzeichnung eines anderen Entwicklers darf nicht übertragbar sein
+        let (files, sigs) = read_zip(&p).unwrap();
+        let mut sigs: Signatures = serde_json::from_slice(&sigs.unwrap()).unwrap();
+        sigs.developer = Some(other.sign(&files));
+        let forged = t.join("f.meldpack");
+        write_zip(&forged, &files, Some(&sigs)).unwrap();
+        assert!(matches!(inspect(&forged, &t), Err(PackError::BadSignature)));
+
+        assert!(verify_bytes(&cat.public_hex(), b"index", &cat.sign_bytes(b"index")));
+        assert!(!verify_bytes(&cat.public_hex(), b"index!", &cat.sign_bytes(b"index")));
+        set_catalog_keys(vec![]);
     }
 
     #[test]

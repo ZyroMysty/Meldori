@@ -5,3 +5,10 @@ edition.workspace = true
 publish.workspace = true
 
 [dependencies]
+sha2 = "0.11"
+ureq = { version = "3.6.0", default-features = false, features = ["native-tls", "gzip"] }
+editor-plugins.workspace = true
+editor-plugin-api.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
