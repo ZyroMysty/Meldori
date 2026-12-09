@@ -6,6 +6,9 @@
   import Preview from './lib/Preview.svelte';
   import Timeline from './lib/Timeline.svelte';
   import Inspector from './lib/Inspector.svelte';
+  import ExportDialog from './lib/ExportDialog.svelte';
+  import ProjectFormat from './lib/ProjectFormat.svelte';
+  import { exporting, listenExport } from './lib/export.svelte';
   import { appReady, ffmpegInfo, seconds, timelineDuration } from './lib/api';
   import * as store from './lib/store.svelte';
   import { editor } from './lib/store.svelte';
@@ -28,6 +31,7 @@
       return store.checkRecovery();
     });
     loadPlugins();
+    listenExport();
     const win = getCurrentWindow();
     const unlisten = win.onCloseRequested(async (e) => {
       if (!editor.view?.history.dirty) return;
@@ -91,6 +95,10 @@
     </nav>
     {#if gplWarning}<span class="warn">{t('status.gpl')}</span>{/if}
     <span class="spacer"></span>
+    <ProjectFormat />
+    <button class="export" onclick={() => (exporting.dialogOpen = true)}>
+      {exporting.running && exporting.progress ? `${t('export.title')} ${Math.floor((exporting.progress.done / Math.max(1, exporting.progress.total)) * 100)} %` : t('export.button')}
+    </button>
     <button onclick={() => setLocale(i18n.locale === 'de' ? 'en' : 'de')}>{t('lang.switch')}</button>
   </header>
   <main>
@@ -105,6 +113,7 @@
     <Inspector />
   </main>
   <Timeline bind:this={timeline} />
+  {#if exporting.dialogOpen}<ExportDialog />{/if}
   {#if editor.toast}<div class="toast" role="status">{editor.toast}</div>{/if}
 </div>
 
@@ -119,5 +128,6 @@
   .spacer { flex: 1; }
   .warn { color: var(--bad); font-size: 13px; }
   main { display: grid; grid-template-columns: 280px 1fr 280px; min-height: 0; }
+  .export { background: var(--accent); color: var(--bg); border-color: var(--accent); font-weight: 600; }
   .toast { position: absolute; left: 50%; bottom: 24px; transform: translateX(-50%); background: #2d2650; border: 1px solid var(--accent); padding: 8px 16px; border-radius: 10px; font-size: 13px; z-index: 10; }
 </style>

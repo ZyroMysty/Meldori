@@ -17,6 +17,7 @@ fn ffmpeg_info() -> Result<FfmpegInfo, String> {
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_opener::init())
         .manage(editor::Editor::default())
         .manage(export::Exports::default())
         .setup(|app| {

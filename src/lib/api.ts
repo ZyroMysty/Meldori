@@ -160,6 +160,34 @@ export const recoveryDiscard = () => invoke<void>('recovery_discard');
 export const pluginsList = () => invoke<PluginList>('plugins_list');
 export const appReady = () => invoke<void>('app_ready');
 export const fontsList = () => invoke<string[]>('fonts_list');
+
+export type Container = 'mp4' | 'mov' | 'webm' | 'mp3' | 'wav';
+export type VideoCodec = 'h264' | 'hevc' | 'av1' | 'vp9';
+export type Quality = 'low' | 'medium' | 'high';
+export interface ExportSettings {
+  path: string;
+  container: Container;
+  videoCodec: VideoCodec;
+  width: number;
+  height: number;
+  quality: Quality;
+  hardware: boolean;
+  range: [number, number] | null;
+}
+export interface ExportProgress { done: number; total: number; elapsedSecs: number; etaSecs: number; encoder: string }
+export interface ExportReport { path: string; videoEncoder: string | null; audioEncoder: string | null; seconds: number; elapsedSecs: number }
+export const exportStart = (settings: ExportSettings) => invoke<void>('export_start', { settings });
+export const exportCancel = () => invoke<void>('export_cancel');
+export const exportFramePng = (path: string, seconds: number, shortSide: number) => invoke<void>('export_frame_png', { path, seconds, shortSide });
+export const projectSetFormat = (width: number, height: number, fpsNum: number, fpsDen: number) =>
+  invoke<ProjectView>('project_set_format', { width, height, fpsNum, fpsDen });
+
+/** Ausgabegröße für eine kurze Seite im Projektformat (wie editor-export::size_for). */
+export function sizeFor(p: Project, short: number): [number, number] {
+  const { width: w, height: h } = p.settings;
+  const k = short / Math.min(w, h);
+  return [Math.round(w * k) & ~1, Math.round(h * k) & ~1];
+}
 export const mediaThumbnail = (id: string) => invoke<ArrayBuffer>('media_thumbnail', { id });
 
 export const playerPlay = () => invoke<void>('player_play');
