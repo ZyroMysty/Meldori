@@ -5,6 +5,8 @@
 //! Übergänge setzen zwei Ebenen zuerst einzeln auf leinwandgroße Zwischenbilder und mischen
 //! diese dann mit dem Übergangs-Shader. Das Ergebnis wird zurückgelesen (Vorschau, später Export).
 
+pub mod text;
+
 use bytemuck::{Pod, Zeroable};
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -59,6 +61,18 @@ pub fn place(canvas_w: f32, canvas_h: f32, src_w: f32, src_h: f32, x: f32, y: f3
     let (sin, cos) = rotation_deg.to_radians().sin_cos();
     let (cx, cy) = (canvas_w / 2.0 + x, canvas_h / 2.0 + y);
     [[-hw, -hh], [hw, -hh], [hw, hh], [-hw, hh]].map(|[px, py]| [cx + px * cos - py * sin, cy + px * sin + py * cos])
+}
+
+/// Wie [`place`], aber ohne Einpassen: das Bild behält seine Pixelgröße (Text, Formen).
+pub fn place_exact(canvas_w: f32, canvas_h: f32, w: f32, h: f32, x: f32, y: f32, scale: f32, rotation_deg: f32) -> [[f32; 2]; 4] {
+    // place() passt ein; mit einer Leinwand, in die das Bild genau passt, bleibt die Größe erhalten
+    let mut c = place(w, h, w, h, 0.0, 0.0, scale, rotation_deg);
+    let (dx, dy) = (canvas_w / 2.0 + x - w / 2.0, canvas_h / 2.0 + y - h / 2.0);
+    for p in &mut c {
+        p[0] += dx;
+        p[1] += dy;
+    }
+    c
 }
 
 #[repr(C)]
@@ -591,6 +605,12 @@ mod tests {
         // 90° gedreht: obere linke Ecke wandert nach oben rechts
         let r = place(100.0, 100.0, 10.0, 10.0, 0.0, 0.0, 1.0, 90.0);
         assert!((r[0][0] - 100.0).abs() < 1e-3 && r[0][1].abs() < 1e-3, "{r:?}");
+    }
+
+    #[test]
+    fn place_exact_keeps_pixel_size() {
+        assert_eq!(place_exact(100.0, 50.0, 20.0, 10.0, 0.0, 0.0, 1.0, 0.0), [[40.0, 20.0], [60.0, 20.0], [60.0, 30.0], [40.0, 30.0]]);
+        assert_eq!(place_exact(100.0, 50.0, 20.0, 10.0, 10.0, -5.0, 2.0, 0.0)[0], [40.0, 10.0]);
     }
 
     #[test]
