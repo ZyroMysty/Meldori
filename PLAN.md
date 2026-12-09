@@ -518,6 +518,10 @@ daher ist der Umstieg später ohne App-Änderung möglich.
   jede Sprache mit `wasm32`-Ziel nutzbar, keine Zusatzwerkzeuge (wit-bindgen/cargo-component).
   Für Rust gibt es `sdk/rust/meldori-plugin-sdk`. Beschreibung: `sdk/docs/wasm.md`.
   Grenzen: 64 MB (Audio) bzw. 256 MB (Generator) Speicher, 250 ms pro Audio-Block, 1 s pro Bild.
+- **Katalog (Phase 9):** zuerst komplett lokal (Katalog = Ordner oder Web-Adresse mit signiertem
+  `index.json`), **ohne** GitHub-Repo und Actions – die kommen erst auf ausdrücklichen Wunsch.
+  Katalog-Schlüssel liegt in `%USERPROFILE%\.meldori\catalog-key.json`, der öffentliche Teil in
+  `crates/editor-catalog/catalog-keys.txt`. Pflege mit `meldori-catalog`, Doku `sdk/docs/katalog.md`.
 
 ### Noch offen
 1. ~~Name und Logo~~ → **Meldori** (Pocket Creature). Ökosystem-Namen: Meldori Hub (Katalog), Meldori Forge (Entwicklerportal), Meldori SDK, Meldori Packs; Dateien `.meld` (Projekt), `.meldpack` (Plugin).

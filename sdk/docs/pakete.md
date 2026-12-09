@@ -44,7 +44,7 @@ Wird nach dem Signieren auch nur ein Zeichen geändert, lehnt Meldori das Paket 
 }
 ```
 
-`catalog` füllt später der Meldori-Katalog, nachdem er ein Plugin geprüft hat. Ein neues Signieren
+`catalog` füllt der Meldori-Katalog, nachdem er ein Plugin geprüft hat (siehe [Katalog](katalog.md)). Ein neues Signieren
 mit `sign` entfernt eine vorhandene Katalog-Signatur, weil sich der Inhalt geändert haben könnte.
 
 ## Installation in der App

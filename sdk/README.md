@@ -10,6 +10,7 @@ keinen nativen Code: ein Plugin kann weder auf Dateien noch aufs Internet zugrei
 - [Parameter](docs/parameter.md): Regler, Farben, Punkte und Auswahllisten
 - [WebAssembly-Plugins](docs/wasm.md): Audio-Effekte und Generatoren in Rust oder anderen Sprachen
 - [Pakete und Signaturen](docs/pakete.md): `.meldpack`, Entwickler-Schlüssel, Installation
+- [Katalog](docs/katalog.md): wie Plugins geprüft in den Katalog kommen
 - Beispiele: alle mitgelieferten Plugins in [`plugins-builtin/`](../plugins-builtin)
 
 ## Werkzeug `meldori-plugin`
