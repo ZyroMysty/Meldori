@@ -5,6 +5,7 @@ import { t } from './i18n/index.svelte';
 
 export const editor = $state<{ view: api.ProjectView | null; toast: string | null }>({ view: null, toast: null });
 export const playhead = $state({ position: 0, playing: false });
+export const selection = $state<{ clips: string[] }>({ clips: [] });
 
 let toastTimer: ReturnType<typeof setTimeout> | undefined;
 export function toast(msg: string) {
@@ -24,7 +25,26 @@ async function run(p: Promise<api.ProjectView>): Promise<boolean> {
 }
 
 export const refresh = () => run(api.projectGet());
-export const edit = (e: api.Edit) => run(api.applyEdit(e));
+export const edit = (e: api.Edit, group: string | null = null) => run(api.applyEdit(e, group));
+
+/** Für Regler: höchstens eine Anfrage gleichzeitig, die neueste gewinnt; alles ein Rückgängig-Schritt. */
+let liveBusy = false;
+let liveNext: [api.Edit, string] | null = null;
+export async function editLive(e: api.Edit, group: string) {
+  liveNext = [e, group];
+  if (liveBusy) return;
+  liveBusy = true;
+  while (liveNext) {
+    const [next, g] = liveNext;
+    liveNext = null;
+    try {
+      editor.view = await api.applyEdit(next, g);
+    } catch (err) {
+      toast(String(err));
+    }
+  }
+  liveBusy = false;
+}
 export const undo = () => run(api.undo());
 export const redo = () => run(api.redo());
 

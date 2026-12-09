@@ -28,12 +28,19 @@ export interface MediaAsset {
 
 export type TrackKind = 'video' | 'audio';
 
+export type Easing = 'linear' | 'easeIn' | 'easeOut' | 'easeInOut' | 'hold';
+export interface Keyframe { time: number; value: number; easing: Easing }
+export interface Param { value: number; keyframes?: Keyframe[] }
+export type ParamName = 'x' | 'y' | 'scale' | 'rotation' | 'opacity' | 'volume';
+
 export interface Clip {
   id: string;
   mediaId: string;
   start: number;
   sourceIn: number;
   sourceOut: number;
+  speed: number;
+  props: Record<ParamName, Param>;
 }
 
 export interface Track {
@@ -63,6 +70,12 @@ export type Edit =
   | { type: 'trimClip'; clipId: string; start: number; sourceIn: number; sourceOut: number }
   | { type: 'splitClip'; clipId: string; at: number }
   | { type: 'deleteClips'; clipIds: string[]; ripple: boolean }
+  | { type: 'setParam'; clipId: string; param: ParamName; value: number; at: number }
+  | { type: 'addKeyframe'; clipId: string; param: ParamName; at: number }
+  | { type: 'removeKeyframe'; clipId: string; param: ParamName; at: number }
+  | { type: 'setSpeed'; clipId: string; speed: number }
+  | { type: 'addTrack'; kind: TrackKind }
+  | { type: 'removeTrack'; trackId: string }
   | { type: 'batch'; edits: Edit[] };
 
 export interface ImportResult {
@@ -74,7 +87,7 @@ export interface ImportResult {
 export const ffmpegInfo = () => invoke<FfmpegInfo>('ffmpeg_info');
 export const projectGet = () => invoke<ProjectView>('project_get');
 export const importMedia = (paths: string[]) => invoke<ImportResult>('import_media', { paths });
-export const applyEdit = (edit: Edit) => invoke<ProjectView>('edit', { edit });
+export const applyEdit = (edit: Edit, group: string | null = null) => invoke<ProjectView>('edit', { edit, group });
 export const undo = () => invoke<ProjectView>('undo');
 export const redo = () => invoke<ProjectView>('redo');
 export const projectNew = () => invoke<ProjectView>('project_new');
@@ -89,7 +102,30 @@ export const playerPlay = () => invoke<void>('player_play');
 export const playerPause = () => invoke<void>('player_pause');
 export const playerSeek = (seconds: number) => invoke<void>('player_seek', { seconds });
 
-export const clipDuration = (c: Clip) => c.sourceOut - c.sourceIn;
+/** Länge auf der Timeline (Quellausschnitt geteilt durch Tempo), wie editor-core. */
+export const clipDuration = (c: Clip) => Math.round((c.sourceOut - c.sourceIn) / (c.speed ?? 1));
+/** Quellzeit zu einem Timeline-Zeitpunkt. */
+export const sourceTime = (c: Clip, t: number) => c.sourceIn + Math.round((t - c.start) * (c.speed ?? 1));
+
+const ease: Record<Easing, (x: number) => number> = {
+  linear: (x) => x,
+  easeIn: (x) => x * x * x,
+  easeOut: (x) => 1 - (1 - x) ** 3,
+  easeInOut: (x) => (x < 0.5 ? 4 * x * x * x : 1 - (-2 * x + 2) ** 3 / 2),
+  hold: () => 0,
+};
+
+/** Wert eines Parameters zur Quellzeit `t` (gleiche Regeln wie editor-core/anim.rs). */
+export function paramAt(p: Param, t: number): number {
+  const k = p.keyframes ?? [];
+  if (!k.length) return p.value;
+  const i = k.findIndex((kf) => kf.time > t);
+  if (i === -1) return k[k.length - 1].value;
+  if (i === 0) return k[0].value;
+  const [a, b] = [k[i - 1], k[i]];
+  const x = Math.min(1, Math.max(0, (t - a.time) / (b.time - a.time)));
+  return a.value + (b.value - a.value) * ease[a.easing ?? 'linear'](x);
+}
 export const clipEnd = (c: Clip) => c.start + clipDuration(c);
 export const timelineDuration = (p: Project) =>
   Math.max(0, ...p.timeline.tracks.flatMap((t) => t.clips.map(clipEnd)));

@@ -1,8 +1,8 @@
 <script lang="ts">
   // Timeline als Canvas (schnell auch bei vielen Clips). Ziehen/Trimmen wird hier nur
   // angezeigt; erst beim Loslassen geht eine Bearbeitung an Rust.
-  import { TICKS_PER_SECOND, clipEnd, formatTime, playerSeek, type Clip, type Project, type Track } from './api';
-  import { edit, editor, playhead, toast } from './store.svelte';
+  import { TICKS_PER_SECOND, clipDuration, clipEnd, formatTime, playerSeek, type Clip, type Track } from './api';
+  import { edit, editor, playhead, selection, toast } from './store.svelte';
   import { t } from './i18n/index.svelte';
 
   const HEADER_W = 56;
@@ -16,7 +16,6 @@
   let width = $state(800);
   let pxPerSec = $state(60);
   let scrollSec = $state(0);
-  let selected = $state<string[]>([]);
   let dropHint = $state<{ trackIndex: number; start: number; len: number } | null>(null);
 
   type Drag =
@@ -122,14 +121,14 @@
         const { clip: c, ti } = clipView(c0, ti0);
         const m = media(c.mediaId);
         const x = xOf(c.start);
-        const w = Math.max(2, ((c.sourceOut - c.sourceIn) / TICKS_PER_SECOND) * pxPerSec);
+        const w = Math.max(2, (clipDuration(c) / TICKS_PER_SECOND) * pxPerSec);
         const y = RULER_H + ti * TRACK_H + 4;
         const h = TRACK_H - 8;
         g.fillStyle = m?.missing ? '#5a2433' : tr.kind === 'video' ? '#6b55b8' : '#2f7a63';
         g.beginPath();
         g.roundRect(x, y, w, h, 6);
         g.fill();
-        if (selected.includes(c.id)) {
+        if (selection.clips.includes(c.id)) {
           g.strokeStyle = '#ffe5bd';
           g.lineWidth = 2;
           g.stroke();
@@ -143,8 +142,21 @@
         g.clip();
         g.fillText((m?.missing ? '⚠ ' : '') + (m?.name ?? '?'), x + 8, y + 18);
         g.fillStyle = 'rgba(244,240,255,0.6)';
-        g.fillText(formatTime((c.sourceOut - c.sourceIn) / TICKS_PER_SECOND), x + 8, y + 35);
+        g.fillText(formatTime(clipDuration(c) / TICKS_PER_SECOND) + (c.speed !== 1 ? `  ${c.speed}×` : ''), x + 8, y + 35);
         g.restore();
+        // Keyframe-Rauten (alle Eigenschaften)
+        const times = new Set(Object.values(c.props ?? {}).flatMap((p) => (p.keyframes ?? []).map((k) => k.time)));
+        g.fillStyle = '#ffe5bd';
+        for (const kt of times) {
+          const kx = xOf(c.start + (kt - c.sourceIn) / (c.speed ?? 1));
+          if (kx < x - 1 || kx > x + w + 1) continue;
+          g.beginPath();
+          g.moveTo(kx, y + h - 10);
+          g.lineTo(kx + 4, y + h - 6);
+          g.lineTo(kx, y + h - 2);
+          g.lineTo(kx - 4, y + h - 6);
+          g.fill();
+        }
       }),
     );
     g.restore();
@@ -156,7 +168,8 @@
       g.fillRect(0, y, HEADER_W, TRACK_H);
       g.fillStyle = '#c9c3e6';
       g.font = '600 12px "Segoe UI", sans-serif';
-      const n = tracks.slice(0, ti + 1).filter((x) => x.kind === tr.kind).length;
+      // Videospuren von unten zählen (V2 liegt über V1), Audiospuren von oben
+      const n = tr.kind === 'video' ? tracks.slice(ti).filter((x) => x.kind === 'video').length : tracks.slice(0, ti + 1).filter((x) => x.kind === 'audio').length;
       g.fillText(`${tr.kind === 'video' ? 'V' : 'A'}${n}`, 18, y + TRACK_H / 2 + 4);
     });
 
@@ -180,7 +193,7 @@
 
   $effect(() => {
     // Abhängigkeiten für das Neuzeichnen
-    void [project, width, height, pxPerSec, scrollSec, selected, drag, dropHint, playhead.position];
+    void [project, width, height, pxPerSec, scrollSec, selection.clips, drag, dropHint, playhead.position];
     draw();
   });
 
@@ -234,13 +247,13 @@
     }
     const h = hit(x, y);
     if (!h) {
-      selected = [];
+      selection.clips = [];
       return;
     }
     if (e.shiftKey || e.ctrlKey) {
-      selected = selected.includes(h.clip.id) ? selected.filter((s) => s !== h.clip.id) : [...selected, h.clip.id];
-    } else if (!selected.includes(h.clip.id)) {
-      selected = [h.clip.id];
+      selection.clips = selection.clips.includes(h.clip.id) ? selection.clips.filter((s) => s !== h.clip.id) : [...selection.clips, h.clip.id];
+    } else if (!selection.clips.includes(h.clip.id)) {
+      selection.clips = [h.clip.id];
     }
     const c = h.clip;
     if (h.edge) {
@@ -261,7 +274,7 @@
     if (drag.kind === 'scrub') {
       seekTo(at);
     } else if (drag.kind === 'move') {
-      const len = drag.clip.sourceOut - drag.clip.sourceIn;
+      const len = clipDuration(drag.clip);
       const kind = tracks[drag.trackIndex].kind;
       const ti = trackAt(y);
       if (tracks[ti]?.kind === kind) drag.trackIndex = ti;
@@ -269,17 +282,19 @@
       drag.moved = true;
     } else {
       const c = drag.clip;
+      const sp = c.speed ?? 1;
       const maxOut = isStill(c) ? Infinity : (media(c.mediaId)?.info.duration ?? c.sourceOut);
       const v = snap(at, c.id);
       if (drag.kind === 'trim-l') {
-        // Start und Quell-In verschieben sich gemeinsam; Grenzen: Quellanfang, Clipende − 1 Bild, 0
-        const minStart = Math.max(0, c.start - c.sourceIn);
+        // Start und Quell-In verschieben sich gemeinsam (Quellzeit läuft mit dem Tempo);
+        // Grenzen: Quellanfang, Clipende − 1 Bild, 0
+        const minStart = Math.max(0, c.start - c.sourceIn / sp);
         const s = Math.min(Math.max(v, minStart), clipEnd(c) - frameTicks);
         drag.start = s;
-        drag.sourceIn = c.sourceIn + (s - c.start);
+        drag.sourceIn = c.sourceIn + (s - c.start) * sp;
       } else {
-        const end = Math.max(Math.min(v, c.start + (maxOut - c.sourceIn)), c.start + frameTicks);
-        drag.sourceOut = c.sourceIn + (end - c.start);
+        const end = Math.max(Math.min(v, c.start + (maxOut - c.sourceIn) / sp), c.start + frameTicks);
+        drag.sourceOut = c.sourceIn + (end - c.start) * sp;
       }
     }
   }
@@ -366,7 +381,7 @@
 
   function clipsAtPlayhead(): Clip[] {
     const at = playhead.position * TICKS_PER_SECOND;
-    const sel = tracks.flatMap((tr) => tr.clips).filter((c) => selected.includes(c.id));
+    const sel = tracks.flatMap((tr) => tr.clips).filter((c) => selection.clips.includes(c.id));
     const pool = sel.length ? sel : tracks.flatMap((tr) => tr.clips);
     return pool.filter((c) => c.start < at && at < clipEnd(c));
   }
@@ -379,8 +394,8 @@
   }
 
   export async function remove(ripple: boolean) {
-    if (!selected.length) return;
-    if (await edit({ type: 'deleteClips', clipIds: selected, ripple })) selected = [];
+    if (!selection.clips.length) return;
+    if (await edit({ type: 'deleteClips', clipIds: selection.clips, ripple })) selection.clips = [];
   }
 
   export function step(frames: number) {
@@ -394,14 +409,37 @@
   // Ausgewählte Clips, die es nach Rückgängig nicht mehr gibt, abwählen
   $effect(() => {
     const ids = new Set(tracks.flatMap((tr) => tr.clips.map((c) => c.id)));
-    if (selected.some((s) => !ids.has(s))) selected = selected.filter((s) => ids.has(s));
+    if (selection.clips.some((s) => !ids.has(s))) selection.clips = selection.clips.filter((s) => ids.has(s));
   });
 
-  export function getSelected() {
-    return selected;
+  export function addTrack(kind: Track['kind']) {
+    return edit({ type: 'addTrack', kind });
+  }
+
+  /** Entfernt alle leeren Spuren (je Art bleibt mindestens eine). */
+  export function removeEmptyTracks() {
+    const edits = [];
+    for (const kind of ['video', 'audio'] as const) {
+      const ofKind = tracks.filter((tr) => tr.kind === kind);
+      let left = ofKind.length;
+      for (const tr of ofKind) if (!tr.clips.length && left > 1) {
+        edits.push({ type: 'removeTrack' as const, trackId: tr.id });
+        left--;
+      }
+    }
+    if (edits.length) return edit({ type: 'batch', edits });
   }
 </script>
 
+<div class="tl">
+<div class="bar">
+  <button onclick={() => addTrack('video')}>{t('timeline.addVideo')}</button>
+  <button onclick={() => addTrack('audio')}>{t('timeline.addAudio')}</button>
+  <button onclick={removeEmptyTracks}>{t('timeline.removeEmpty')}</button>
+  <span class="spacer"></span>
+  <button onclick={() => zoom(0.8)} aria-label="Zoom −">−</button>
+  <button onclick={() => zoom(1.25)} aria-label="Zoom +">+</button>
+</div>
 <div class="timeline" bind:this={wrap}>
   <canvas
     bind:this={canvas}
@@ -418,9 +456,13 @@
     <p class="hint">{t('timeline.empty')}</p>
   {/if}
 </div>
+</div>
 
 <style>
-  .timeline { position: relative; border-top: 1px solid var(--border); overflow: hidden; background: #16121f; }
+  .bar { display: flex; gap: 6px; padding: 6px 10px; border-top: 1px solid var(--border); background: var(--panel); }
+  .bar button { padding: 3px 10px; font-size: 12px; }
+  .spacer { flex: 1; }
+  .timeline { position: relative; max-height: 40vh; overflow-y: auto !important; border-top: 1px solid var(--border); overflow: hidden; background: #16121f; }
   canvas { display: block; touch-action: none; }
   .hint { position: absolute; left: 72px; top: 52px; margin: 0; color: var(--muted); font-size: 13px; pointer-events: none; }
 </style>

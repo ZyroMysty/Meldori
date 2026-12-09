@@ -4,6 +4,7 @@
   import MediaPool from './lib/MediaPool.svelte';
   import Preview from './lib/Preview.svelte';
   import Timeline from './lib/Timeline.svelte';
+  import Inspector from './lib/Inspector.svelte';
   import { ffmpegInfo, seconds, timelineDuration } from './lib/api';
   import * as store from './lib/store.svelte';
   import { editor } from './lib/store.svelte';
@@ -90,6 +91,7 @@
   <main>
     <MediaPool ondragmedia={(id) => timeline.setDraggedMedia(id)} onappend={(id) => timeline.append(id)} />
     <Preview bind:this={preview} {duration} />
+    <Inspector />
   </main>
   <Timeline bind:this={timeline} />
   {#if editor.toast}<div class="toast" role="status">{editor.toast}</div>{/if}
@@ -105,6 +107,6 @@
   .sep { width: 1px; height: 20px; background: var(--border); margin: 0 4px; }
   .spacer { flex: 1; }
   .warn { color: var(--bad); font-size: 13px; }
-  main { display: grid; grid-template-columns: 300px 1fr; min-height: 0; }
+  main { display: grid; grid-template-columns: 280px 1fr 280px; min-height: 0; }
   .toast { position: absolute; left: 50%; bottom: 24px; transform: translateX(-50%); background: #2d2650; border: 1px solid var(--accent); padding: 8px 16px; border-radius: 10px; font-size: 13px; z-index: 10; }
 </style>

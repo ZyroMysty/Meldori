@@ -26,5 +26,21 @@
   "edit.split": "Teilen",
   "timeline.empty": "Medien hierher ziehen (oder im Medienpool doppelklicken)",
   "timeline.noTrack": "Keine passende Spur",
-  "timeline.nothingToSplit": "Am Abspielkopf liegt kein Clip"
+  "timeline.nothingToSplit": "Am Abspielkopf liegt kein Clip",
+  "inspector.title": "Eigenschaften",
+  "inspector.none": "Wähle einen Clip auf der Timeline aus.",
+  "inspector.multi": "Mehrere Clips ausgewählt.",
+  "inspector.outside": "Abspielkopf liegt außerhalb des Clips – Werte gelten am Clip-Rand.",
+  "inspector.x": "Position X",
+  "inspector.y": "Position Y",
+  "inspector.scale": "Größe",
+  "inspector.rotation": "Drehung",
+  "inspector.opacity": "Deckkraft",
+  "inspector.volume": "Lautstärke",
+  "inspector.speed": "Geschwindigkeit",
+  "inspector.addKey": "Keyframe am Abspielkopf setzen",
+  "inspector.removeKey": "Keyframe entfernen",
+  "timeline.addVideo": "+ Videospur",
+  "timeline.addAudio": "+ Audiospur",
+  "timeline.removeEmpty": "Leere Spuren entfernen"
 }
