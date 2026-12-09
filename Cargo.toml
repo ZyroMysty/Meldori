@@ -29,6 +29,10 @@ ffmpeg-next = { version = "9.1", default-features = false, features = ["codec", 
 [profile.dev.build-override]
 opt-level = 3
 
+# Gleiches für Release: sonst läuft bindgen (ffmpeg-sys) in einen Stapelüberlauf
+[profile.release.build-override]
+opt-level = 3
+
 # Fremde Bibliotheken ohne Debug-Symbole: sonst wird die PDB-Datei für den Windows-Linker zu groß (LNK1318).
 [profile.dev.package."*"]
 debug = false
