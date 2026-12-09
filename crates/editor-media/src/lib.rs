@@ -1,5 +1,6 @@
 //! Medienzugriff über FFmpeg: Decoding, Frame-Cache, Thumbnails, Wellenformen.
 
+pub mod decode;
 pub mod probe;
 
 use ffmpeg_next as ffmpeg;
