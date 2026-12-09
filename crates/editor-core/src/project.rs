@@ -75,6 +75,82 @@ pub struct Clip {
     /// Übergang vom vorherigen Clip derselben Spur (nur wirksam, wenn dieser direkt anschließt).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub transition_in: Option<Transition>,
+    /// Erzeugter Inhalt (Text, Farbfläche …) statt einer Mediendatei; `media_id` ist dann leer.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub generator: Option<Generator>,
+}
+
+/// Inhalt, der nicht aus einer Datei kommt.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "camelCase", rename_all_fields = "camelCase")]
+pub enum Generator {
+    /// Text, vom Host gesetzt und gerendert.
+    Text(TextSpec),
+    /// WGSL-Generator-Plugin (Farbfläche, Verlauf, Form …).
+    Plugin { plugin_id: String, plugin_version: String, #[serde(default)] params: PluginParams },
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum TextAlign {
+    Left,
+    #[default]
+    Center,
+    Right,
+}
+
+/// Ein-/Ausblend-Animationen für Text.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum TextAnimation {
+    #[default]
+    None,
+    Fade,
+    SlideUp,
+    SlideLeft,
+    Pop,
+    Typewriter,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct TextSpec {
+    pub text: String,
+    pub font: String,
+    /// Schriftgröße in Projektpixeln
+    pub size: f64,
+    pub color: [f64; 4],
+    pub bold: bool,
+    pub italic: bool,
+    pub align: TextAlign,
+    pub outline_color: [f64; 4],
+    /// Umrissbreite in Projektpixeln (0 = keiner)
+    pub outline_width: f64,
+    /// Hintergrundkasten (Alpha 0 = keiner)
+    pub box_color: [f64; 4],
+    pub animation_in: TextAnimation,
+    pub animation_out: TextAnimation,
+    pub animation_duration: Time,
+}
+
+impl Default for TextSpec {
+    fn default() -> Self {
+        Self {
+            text: "Titel".into(),
+            font: "Segoe UI".into(),
+            size: 96.0,
+            color: [1.0, 1.0, 1.0, 1.0],
+            bold: true,
+            italic: false,
+            align: TextAlign::Center,
+            outline_color: [0.0, 0.0, 0.0, 1.0],
+            outline_width: 0.0,
+            box_color: [0.0, 0.0, 0.0, 0.0],
+            animation_in: TextAnimation::Fade,
+            animation_out: TextAnimation::Fade,
+            animation_duration: Time(TICKS_PER_SECOND / 2),
+        }
+    }
 }
 
 fn one() -> f64 {
@@ -344,6 +420,12 @@ pub enum Edit {
     SetTransition { clip_id: String, plugin_id: String, plugin_version: String, duration: Time, params: BTreeMap<String, Vec<f64>> },
     SetTransitionParam { clip_id: String, name: String, component: usize, value: f64 },
     RemoveTransition { clip_id: String },
+    /// Generator-Clip (Text, Farbfläche …) anlegen. Ohne `track_id` kommt eine neue Videospur oben dazu.
+    AddGenerator { track_id: Option<String>, start: Time, duration: Time, generator: Generator },
+    /// Text eines Textclips ersetzen (komplette Beschreibung).
+    SetText { clip_id: String, text: TextSpec },
+    /// Parameter eines Generator-Plugins setzen.
+    SetGeneratorParam { clip_id: String, name: String, component: usize, value: f64 },
     /// Mehrere Bearbeitungen als ein Schritt (z. B. alle Clips am Abspielkopf teilen).
     Batch { edits: Vec<Edit> },
 }
@@ -373,6 +455,10 @@ impl Edit {
             Edit::SetTransition { .. } => "Übergang setzen",
             Edit::SetTransitionParam { .. } => "Übergang einstellen",
             Edit::RemoveTransition { .. } => "Übergang entfernen",
+            Edit::AddGenerator { generator: Generator::Text(_), .. } => "Text hinzufügen",
+            Edit::AddGenerator { .. } => "Element hinzufügen",
+            Edit::SetText { .. } => "Text ändern",
+            Edit::SetGeneratorParam { .. } => "Element einstellen",
             Edit::Batch { edits } => edits.first().map_or("Bearbeiten", Edit::label),
         }
     }
@@ -400,6 +486,8 @@ pub enum EditError {
     UnknownEffect(String),
     #[error("Ein Übergang braucht einen direkt vorangehenden Clip")]
     NoPreviousClip,
+    #[error("Kein Textclip")]
+    NotText,
 }
 
 impl Project {
@@ -457,6 +545,10 @@ impl Project {
     }
 
     fn check_range(&self, media_id: &str, source_in: Time, source_out: Time) -> Result<(), EditError> {
+        if media_id.is_empty() {
+            // Generator: beliebig lang
+            return (source_in >= Time::ZERO && source_out - source_in >= self.min_len()).then_some(()).ok_or(EditError::InvalidRange);
+        }
         let m = self.media(media_id).ok_or_else(|| EditError::UnknownMedia(media_id.into()))?;
         let limit = if m.info.is_still() { Time(i64::MAX / 4) } else { m.info.duration };
         if source_in < Time::ZERO || source_out > limit || source_out - source_in < self.min_len() {
@@ -466,6 +558,9 @@ impl Project {
     }
 
     fn check_kind(&self, media_id: &str, kind: TrackKind) -> Result<(), EditError> {
+        if media_id.is_empty() {
+            return (kind == TrackKind::Video).then_some(()).ok_or(EditError::WrongTrackKind);
+        }
         let m = self.media(media_id).ok_or_else(|| EditError::UnknownMedia(media_id.into()))?;
         let ok = match kind {
             TrackKind::Video => m.info.video.is_some(),
@@ -504,6 +599,7 @@ impl Project {
                     props: ClipProps::default(),
                     effects: vec![],
                     transition_in: None,
+                    generator: None,
                 });
                 track.sort();
             }
@@ -710,6 +806,60 @@ impl Project {
                 if c.transition_in.take().is_none() {
                     return Err(EditError::InvalidValue);
                 }
+            }
+            Edit::AddGenerator { track_id, start, duration, generator } => {
+                if *duration < self.min_len() {
+                    return Err(EditError::InvalidRange);
+                }
+                let ti = match track_id {
+                    Some(id) => self.timeline.track_index(id)?,
+                    None => {
+                        let id = self.new_id("t");
+                        self.timeline.tracks.insert(0, Track { id, kind: TrackKind::Video, muted: false, clips: vec![] });
+                        0
+                    }
+                };
+                if self.timeline.tracks[ti].kind != TrackKind::Video {
+                    return Err(EditError::WrongTrackKind);
+                }
+                let start = (*start).max(Time::ZERO);
+                if self.timeline.tracks[ti].overlaps(start, start + *duration, None) {
+                    return Err(EditError::Overlap);
+                }
+                let id = self.new_id("c");
+                let track = &mut self.timeline.tracks[ti];
+                track.clips.push(Clip {
+                    id,
+                    media_id: String::new(),
+                    start,
+                    source_in: Time::ZERO,
+                    source_out: *duration,
+                    speed: 1.0,
+                    props: ClipProps::default(),
+                    effects: vec![],
+                    transition_in: None,
+                    generator: Some(generator.clone()),
+                });
+                track.sort();
+            }
+            Edit::SetText { clip_id, text } => {
+                let c = self.clip_mut(clip_id)?;
+                match &mut c.generator {
+                    Some(Generator::Text(t)) => *t = text.clone(),
+                    _ => return Err(EditError::NotText),
+                }
+            }
+            Edit::SetGeneratorParam { clip_id, name, component, value } => {
+                if !value.is_finite() || *component > 3 {
+                    return Err(EditError::InvalidValue);
+                }
+                let c = self.clip_mut(clip_id)?;
+                let Some(Generator::Plugin { params, .. }) = &mut c.generator else { return Err(EditError::InvalidValue) };
+                let comps = params.entry(name.clone()).or_default();
+                while comps.len() <= *component {
+                    comps.push(Param::constant(0.0));
+                }
+                comps[*component].value = *value;
             }
             Edit::DeleteClips { clip_ids, ripple } => {
                 for id in clip_ids {
@@ -1012,6 +1162,29 @@ mod tests {
         p.apply(&Edit::SplitClip { clip_id: b.clone(), at: secs(15.0) }).unwrap();
         assert!(p.timeline.tracks[0].clips[2].transition_in.is_none());
         p.apply(&Edit::RemoveTransition { clip_id: b }).unwrap();
+    }
+
+    #[test]
+    fn generator_clips_text_and_plugin() {
+        let (mut p, v, a) = setup();
+        let text = Generator::Text(TextSpec { text: "Hallo".into(), ..Default::default() });
+        p.apply(&Edit::AddGenerator { track_id: Some(v.clone()), start: secs(1.0), duration: secs(4.0), generator: text.clone() }).unwrap();
+        let c = p.timeline.tracks[0].clips[0].id.clone();
+        assert_eq!(p.timeline.clip(&c).unwrap().end(), secs(5.0));
+        // Generatoren nur auf Videospuren, beliebig verlängerbar
+        assert_eq!(p.apply(&Edit::AddGenerator { track_id: Some(a), start: Time::ZERO, duration: secs(1.0), generator: text.clone() }), Err(EditError::WrongTrackKind));
+        p.apply(&Edit::TrimClip { clip_id: c.clone(), start: secs(1.0), source_in: Time::ZERO, source_out: secs(600.0) }).unwrap();
+        // Text ändern
+        p.apply(&Edit::SetText { clip_id: c.clone(), text: TextSpec { text: "Neu".into(), size: 40.0, ..Default::default() } }).unwrap();
+        assert!(matches!(&p.timeline.clip(&c).unwrap().generator, Some(Generator::Text(t)) if t.text == "Neu"));
+        // Ohne Spur: neue Videospur oben
+        let tracks = p.timeline.tracks.len();
+        let solid = Generator::Plugin { plugin_id: "meldori.solid".into(), plugin_version: "1.0.0".into(), params: Default::default() };
+        p.apply(&Edit::AddGenerator { track_id: None, start: Time::ZERO, duration: secs(2.0), generator: solid }).unwrap();
+        assert_eq!(p.timeline.tracks.len(), tracks + 1);
+        let s = p.timeline.tracks[0].clips[0].id.clone();
+        p.apply(&Edit::SetGeneratorParam { clip_id: s.clone(), name: "color".into(), component: 2, value: 1.0 }).unwrap();
+        assert_eq!(p.apply(&Edit::SetText { clip_id: s, text: TextSpec::default() }), Err(EditError::NotText));
     }
 
     #[test]
