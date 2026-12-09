@@ -156,6 +156,8 @@ pub enum Edit {
     SplitClip { clip_id: String, at: Time },
     /// Clips löschen; mit `ripple` rücken spätere Clips derselben Spur nach.
     DeleteClips { clip_ids: Vec<String>, ripple: bool },
+    /// Mehrere Bearbeitungen als ein Schritt (z. B. alle Clips am Abspielkopf teilen).
+    Batch { edits: Vec<Edit> },
 }
 
 impl Edit {
@@ -167,6 +169,7 @@ impl Edit {
             Edit::TrimClip { .. } => "Clip trimmen",
             Edit::SplitClip { .. } => "Clip teilen",
             Edit::DeleteClips { .. } => "Clips löschen",
+            Edit::Batch { edits } => edits.first().map_or("Bearbeiten", Edit::label),
         }
     }
 }
@@ -256,6 +259,11 @@ impl Project {
 
     fn apply_inner(&mut self, edit: &Edit) -> Result<(), EditError> {
         match edit {
+            Edit::Batch { edits } => {
+                for e in edits {
+                    self.apply_inner(e)?;
+                }
+            }
             Edit::AddClip { track_id, media_id, start, source_in, source_out } => {
                 let ti = self.timeline.track_index(track_id)?;
                 self.check_kind(media_id, self.timeline.tracks[ti].kind)?;
@@ -464,6 +472,27 @@ mod tests {
         let c = add(&mut p, &v, &m, 0.0).unwrap();
         assert_eq!(p.timeline.clip(&c).unwrap().duration(), STILL_DURATION);
         p.apply(&Edit::TrimClip { clip_id: c, start: Time::ZERO, source_in: Time::ZERO, source_out: secs(60.0) }).unwrap();
+    }
+
+    #[test]
+    fn batch_is_all_or_nothing() {
+        let (mut p, v, a) = setup();
+        let cv = add(&mut p, &v, "m3", 0.0).unwrap();
+        let ca = add(&mut p, &a, "m4", 0.0).unwrap();
+        let before = p.clone();
+        let bad = Edit::Batch { edits: vec![
+            Edit::SplitClip { clip_id: cv.clone(), at: secs(2.0) },
+            Edit::SplitClip { clip_id: ca.clone(), at: secs(9.0) }, // außerhalb des 4-s-Clips
+        ] };
+        assert!(p.apply(&bad).is_err());
+        assert_eq!(p, before);
+        let good = Edit::Batch { edits: vec![
+            Edit::SplitClip { clip_id: cv, at: secs(2.0) },
+            Edit::SplitClip { clip_id: ca, at: secs(2.0) },
+        ] };
+        p.apply(&good).unwrap();
+        assert_eq!(good.label(), "Clip teilen");
+        assert_eq!(p.timeline.tracks.iter().map(|t| t.clips.len()).sum::<usize>(), 4);
     }
 
     #[test]

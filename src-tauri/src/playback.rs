@@ -1,12 +1,11 @@
 //! Vorschau-Wiedergabe (Phase 1: ein Medium; Stufe A = Bilder über IPC an ein Canvas).
 
-use crate::media::MediaPool;
 use editor_audio::AudioOutput;
+use editor_core::project::Project;
 use editor_core::time::Time;
 use editor_media::player::Player;
-use editor_media::probe::MediaInfo;
+use editor_media::timeline::timeline_player;
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
 use tauri::State;
 use tauri::ipc::Response;
 
@@ -33,29 +32,26 @@ impl Playback {
         Self { audio, player: Mutex::new(None) }
     }
 
+    /// Baut den Player für eine geänderte Timeline neu (Position und Abspielzustand bleiben).
+    pub fn reload(&self, project: Project) {
+        let mut guard = self.player.lock().unwrap();
+        let (pos, playing) = guard.as_ref().map_or((Time::ZERO, false), |p| (p.position(), p.is_playing()));
+        guard.take(); // erst alten Player beenden (gibt die Audio-Ausgabe frei)
+        let pos = pos.min(project.timeline.duration());
+        match timeline_player(Arc::new(project), self.audio.clone(), PREVIEW_W, PREVIEW_H, pos) {
+            Ok(p) => {
+                if playing {
+                    p.play();
+                }
+                *guard = Some(p);
+            }
+            Err(e) => eprintln!("Vorschau konnte nicht starten: {e}"),
+        }
+    }
+
     fn with<T>(&self, f: impl FnOnce(&Player) -> T) -> Result<T, String> {
         self.player.lock().unwrap().as_ref().map(f).ok_or_else(|| "Kein Medium geladen".into())
     }
-}
-
-#[tauri::command]
-pub async fn player_load(id: String, pool: State<'_, MediaPool>, pb: State<'_, Playback>) -> Result<MediaInfo, String> {
-    let asset = pool.get(&id).ok_or("Unbekanntes Medium")?;
-    // Alten Player zuerst beenden (gibt die Audio-Ausgabe frei).
-    pb.player.lock().unwrap().take();
-    let audio = pb.audio.clone();
-    let path = asset.path.clone();
-    let player = tauri::async_runtime::spawn_blocking(move || {
-        let p = Player::open(&path, audio, PREVIEW_W, PREVIEW_H)?;
-        p.wait_frame_ready(Duration::from_secs(2));
-        Ok::<_, editor_media::player::PlayerError>(p)
-    })
-    .await
-    .map_err(|e| e.to_string())?
-    .map_err(|e| e.to_string())?;
-    let info = asset.info.clone();
-    *pb.player.lock().unwrap() = Some(player);
-    Ok(info)
 }
 
 #[tauri::command]
