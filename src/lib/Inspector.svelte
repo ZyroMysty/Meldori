@@ -6,6 +6,7 @@
   import ParamField from './ParamField.svelte';
   import TextEditor from './TextEditor.svelte';
   import { label, pluginById, pluginName } from './plugins.svelte';
+  import { catalog, catalogEntry, installFromCatalog } from './catalog.svelte';
   import type { EffectInstance, ParamSpec } from './api';
   import { t } from './i18n/index.svelte';
 
@@ -196,6 +197,11 @@
         </header>
         {#if !plugin}
           <p class="warn small">{t('inspector.pluginMissing')}</p>
+          {#if catalogEntry(fx.pluginId)}
+            <button class="small" disabled={catalog.busy !== null} onclick={() => installFromCatalog(fx.pluginId)}>
+              {catalog.busy === fx.pluginId ? t('plugins.installing') : t('catalog.installMissing')}
+            </button>
+          {/if}
         {:else}
           {#each plugin.params as spec (spec.id)}
             <ParamField {spec}

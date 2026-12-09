@@ -26,6 +26,8 @@ pub struct Plugins {
     settings_file: Option<PathBuf>,
     /// Entwickler-Ordner (wird beobachtet und bei Änderungen neu geladen)
     dev: Mutex<Option<PathBuf>>,
+    /// Vom Katalog gesperrt: (ID, Versionen oder „*“, Grund) – wird bei jedem Laden angewendet
+    pub blocked: Mutex<Vec<(String, Vec<String>, String)>>,
 }
 
 fn builtin_dir(app: &AppHandle) -> PathBuf {
@@ -71,6 +73,7 @@ impl Plugins {
             user: user_dir(app),
             settings_file,
             dev: Mutex::new(settings.dev_folder),
+            blocked: Mutex::new(vec![]),
         };
         p.reload();
         p
@@ -88,7 +91,13 @@ impl Plugins {
 
     /// Alle Plugins neu einlesen (nach Installieren/Entfernen/Änderungen im Entwickler-Ordner).
     pub fn reload(&self) {
-        let registry = Registry::load(&self.roots());
+        let mut registry = Registry::load(&self.roots());
+        for (id, versions, reason) in self.blocked.lock().unwrap().iter() {
+            let hit = registry.get(id).is_some_and(|p| p.origin != Origin::Builtin && versions.iter().any(|v| v == "*" || *v == p.manifest.version));
+            if hit {
+                registry.disable(id, &format!("Vom Katalog gesperrt: {reason}"));
+            }
+        }
         for e in registry.errors() {
             eprintln!("Plugin {:?} nicht geladen: {}", e.dir, e.message);
         }
@@ -110,7 +119,7 @@ impl Plugins {
 }
 
 /// Nach jeder Änderung an den Plugins: Vorschau neu zeichnen und Oberfläche informieren.
-fn changed(app: &AppHandle) {
+pub fn changed(app: &AppHandle) {
     let editor = app.state::<Editor>();
     app.state::<Playback>().update(editor.project());
     let _ = app.emit("plugins-changed", ());

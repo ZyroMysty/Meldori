@@ -26,7 +26,9 @@
         <code>{p.manifest.id}</code>
       </div>
 
-      {#if p.trust.level === 'developer'}
+      {#if p.trust.level === 'catalog'}
+        <p class="trust signed">✔ {t('catalog.trustCatalog')} <code>{p.trust.fingerprint}</code></p>
+      {:else if p.trust.level === 'developer'}
         <p class="trust signed">✔ {t('plugins.trustDeveloper')} <code>{p.trust.fingerprint}</code></p>
         <p class="note">{t('plugins.notReviewed')}</p>
       {:else}

@@ -92,7 +92,37 @@ export interface PluginInfo {
   defaults: Record<string, number[]>;
 }
 export type PluginOrigin = 'builtin' | 'user' | 'dev';
-export type Trust = { level: 'builtin' } | { level: 'unsigned' } | { level: 'developer'; fingerprint: string } | { level: 'dev' };
+export type Trust =
+  | { level: 'builtin' }
+  | { level: 'unsigned' }
+  | { level: 'developer'; fingerprint: string }
+  | { level: 'catalog'; fingerprint: string }
+  | { level: 'dev' };
+export interface CatalogVersion { version: string; apiVersion: number; url: string; sha256: string; size: number; published: string }
+export interface CatalogEntry {
+  id: string;
+  name: Localized;
+  kind: PluginInfo['kind'];
+  category: string | null;
+  author: string;
+  developer: string;
+  verifiedAuthor: boolean;
+  description: Localized | null;
+  tags: string[];
+  latest: string;
+  versions: CatalogVersion[];
+  icon: string | null;
+  preview: string | null;
+  downloads: number;
+}
+export interface CatalogView {
+  location: string | null;
+  autoUpdate: boolean;
+  generated: string | null;
+  plugins: CatalogEntry[];
+  updates: string[];
+  error: string | null;
+}
 export interface PluginList {
   plugins: PluginInfo[];
   errors: { dir: string; id: string | null; message: string }[];
@@ -175,6 +205,12 @@ export const pluginInstall = (path: string) => invoke<PackInfo>('plugin_install'
 export const pluginUninstall = (id: string) => invoke<void>('plugin_uninstall', { id });
 export const devFolderSet = (path: string | null) => invoke<void>('dev_folder_set', { path });
 export const pendingPacks = () => invoke<string[]>('pending_packs');
+export const catalogGet = () => invoke<CatalogView>('catalog_get');
+export const catalogRefresh = () => invoke<void>('catalog_refresh');
+export const catalogSetLocation = (location: string | null) => invoke<void>('catalog_set_location', { location });
+export const catalogSetAutoUpdate = (enabled: boolean) => invoke<void>('catalog_set_auto_update', { enabled });
+export const catalogInstall = (id: string) => invoke<PackInfo>('catalog_install', { id });
+export const catalogAsset = (url: string) => invoke<ArrayBuffer>('catalog_asset', { url });
 export const appReady = () => invoke<void>('app_ready');
 export const fontsList = () => invoke<string[]>('fonts_list');
 

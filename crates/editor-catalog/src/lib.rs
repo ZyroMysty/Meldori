@@ -120,6 +120,18 @@ impl Index {
     }
 }
 
+/// Öffentliche Schlüssel der Kataloge, denen die App vertraut (fest eingebaut).
+/// Nur in Debug-Builds kommt ein Testschlüssel aus `MELDORI_TEST_CATALOG_KEY` dazu.
+pub fn builtin_keys() -> Vec<String> {
+    let mut keys: Vec<String> = include_str!("../catalog-keys.txt").lines().map(str::trim).filter(|l| l.len() == 64).map(String::from).collect();
+    if cfg!(debug_assertions)
+        && let Ok(k) = std::env::var("MELDORI_TEST_CATALOG_KEY")
+    {
+        keys.push(k.trim().to_string());
+    }
+    keys
+}
+
 // ---------------------------------------------------------------- Laden
 
 fn is_web(loc: &str) -> bool {

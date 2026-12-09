@@ -1,5 +1,6 @@
 //! App-Crate: nur Tauri-Befehle und Verdrahtung. Logik gehört in die `editor-*`-Crates.
 
+mod catalog;
 mod editor;
 mod export;
 mod playback;
@@ -36,12 +37,15 @@ pub fn run() {
         .manage(plugins::PendingOpen(std::sync::Mutex::new(plugins::packs_in_args(&args))))
         .setup(|app| {
             let handle = app.handle().clone();
+            // Katalog zuerst: setzt die vertrauten Schlüssel, bevor Plugins geprüft werden
+            app.manage(catalog::Catalog::init(&handle));
             let plugins = plugins::Plugins::load(&handle);
             plugins::preload_fonts();
             app.manage(playback::Playback::new(plugins.registry.clone()));
             app.manage(plugins);
             app.state::<playback::Playback>().reload(app.state::<editor::Editor>().project());
             plugins::watch_dev_folder(handle.clone());
+            catalog::start(handle.clone());
             editor::start_autosave(handle);
             Ok(())
         })
@@ -67,6 +71,12 @@ pub fn run() {
             plugins::plugin_uninstall,
             plugins::dev_folder_set,
             plugins::pending_packs,
+            catalog::catalog_get,
+            catalog::catalog_refresh,
+            catalog::catalog_set_location,
+            catalog::catalog_set_auto_update,
+            catalog::catalog_install,
+            catalog::catalog_asset,
             export::export_start,
             export::export_cancel,
             export::export_frame_png,

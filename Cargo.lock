@@ -1336,6 +1336,7 @@ name = "editor-app"
 version = "0.1.0"
 dependencies = [
  "editor-audio",
+ "editor-catalog",
  "editor-core",
  "editor-export",
  "editor-media",
@@ -2997,6 +2998,14 @@ dependencies = [
  "log",
  "tendril",
  "web_atoms",
+]
+
+[[package]]
+name = "meldori-catalog"
+version = "0.1.0"
+dependencies = [
+ "editor-catalog",
+ "editor-plugins",
 ]
 
 [[package]]

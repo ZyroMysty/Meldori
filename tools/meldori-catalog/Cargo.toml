@@ -1,0 +1,10 @@
+[package]
+name = "meldori-catalog"
+description = "Pflege des Meldori-Plugin-Katalogs: Pakete prüfen, gegenzeichnen, aufnehmen, sperren"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+editor-catalog.workspace = true
+editor-plugins.workspace = true

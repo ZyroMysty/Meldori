@@ -3,6 +3,7 @@
   import logo from '../assets/logo.svg';
   import Sidebar from './lib/Sidebar.svelte';
   import { installing, loadPlugins, manager } from './lib/plugins.svelte';
+  import { catalog, listenCatalog } from './lib/catalog.svelte';
   import PluginManager from './lib/PluginManager.svelte';
   import InstallDialog from './lib/InstallDialog.svelte';
   import Preview from './lib/Preview.svelte';
@@ -33,6 +34,7 @@
       return store.checkRecovery();
     });
     loadPlugins();
+    listenCatalog();
     listenExport();
     const win = getCurrentWindow();
     const unlisten = win.onCloseRequested(async (e) => {
@@ -98,7 +100,9 @@
     {#if gplWarning}<span class="warn">{t('status.gpl')}</span>{/if}
     <span class="spacer"></span>
     <ProjectFormat />
-    <button onclick={() => (manager.open = true)}>{t('plugins.button')}</button>
+    <button onclick={() => (manager.open = true)} title={catalog.updates.length ? t('catalog.updatesAvailable') : ''}>
+      {t('plugins.button')}{#if catalog.updates.length}<span class="dot" aria-label={t('catalog.updatesAvailable')}></span>{/if}
+    </button>
     <button class="export" onclick={() => (exporting.dialogOpen = true)}>
       {exporting.running && exporting.progress ? `${t('export.title')} ${Math.floor((exporting.progress.done / Math.max(1, exporting.progress.total)) * 100)} %` : t('export.button')}
     </button>
@@ -135,4 +139,5 @@
   main { display: grid; grid-template-columns: 280px 1fr 280px; min-height: 0; }
   .export { background: var(--accent); color: var(--bg); border-color: var(--accent); font-weight: 600; }
   .toast { position: absolute; left: 50%; bottom: 24px; transform: translateX(-50%); background: #2d2650; border: 1px solid var(--accent); padding: 8px 16px; border-radius: 10px; font-size: 13px; z-index: 10; }
+  .dot { display: inline-block; width: 7px; height: 7px; margin-left: 6px; border-radius: 50%; background: #ff8ea8; vertical-align: middle; }
 </style>
