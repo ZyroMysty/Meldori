@@ -10,6 +10,8 @@ const MAX_HISTORY: usize = 500;
 
 struct Step {
     label: &'static str,
+    /// Schritte mit gleichem Schlüssel direkt hintereinander werden zusammengefasst (Regler ziehen).
+    group: Option<String>,
     before: Timeline,
     after: Timeline,
 }
@@ -38,9 +40,24 @@ impl Document {
     }
 
     pub fn edit(&mut self, edit: &Edit) -> Result<(), EditError> {
+        self.edit_grouped(edit, None)
+    }
+
+    /// Wie [`edit`](Self::edit); folgt der Schritt direkt auf einen mit gleichem `group`,
+    /// wird er mit diesem zu einem einzigen Rückgängig-Schritt zusammengefasst.
+    pub fn edit_grouped(&mut self, edit: &Edit, group: Option<String>) -> Result<(), EditError> {
         let before = self.project.timeline.clone();
         self.project.apply(edit)?;
-        self.undo.push(Step { label: edit.label(), before, after: self.project.timeline.clone() });
+        if let Some(last) = self.undo.last_mut()
+            && group.is_some()
+            && last.group == group
+            && self.redo.is_empty()
+        {
+            last.after = self.project.timeline.clone();
+            self.touch();
+            return Ok(());
+        }
+        self.undo.push(Step { label: edit.label(), group, before, after: self.project.timeline.clone() });
         if self.undo.len() > MAX_HISTORY {
             self.undo.remove(0);
         }
@@ -149,6 +166,21 @@ mod tests {
         assert!(r.is_err());
         d.undo();
         assert!(d.project.timeline.tracks[0].clips.is_empty());
+    }
+
+    #[test]
+    fn grouped_edits_become_one_step() {
+        let (mut d, m) = doc();
+        add(&mut d, &m, 0.0);
+        let s1 = d.project.timeline.clone();
+        let clip = d.project.timeline.tracks[0].clips[0].id.clone();
+        for v in [0.9, 0.7, 0.5] {
+            let e = Edit::SetParam { clip_id: clip.clone(), param: crate::project::ParamName::Opacity, value: v, at: Time::ZERO };
+            d.edit_grouped(&e, Some("drag-1".into())).unwrap();
+        }
+        assert_eq!(d.project.timeline.tracks[0].clips[0].props.opacity.value, 0.5);
+        d.undo();
+        assert_eq!(d.project.timeline, s1, "ein Schritt zurück hebt das ganze Ziehen auf");
     }
 
     #[test]

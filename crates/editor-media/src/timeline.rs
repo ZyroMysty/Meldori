@@ -13,7 +13,10 @@ use editor_core::project::{Clip, ParamName, Project, TrackKind};
 use editor_render::{Compositor, Layer, place};
 use editor_core::time::{TICKS_PER_SECOND, Time};
 use std::collections::{HashMap, VecDeque};
-use std::sync::Arc;
+use std::sync::{Arc, RwLock};
+
+/// Projekt, das während der Wiedergabe ausgetauscht werden kann (Bearbeitungen live sehen).
+pub type SharedProject = Arc<RwLock<Arc<Project>>>;
 
 const BLOCK: usize = 1024;
 /// Liegt das Ziel höchstens so weit vor dem letzten Bild, wird vorwärts decodiert statt gesucht.
@@ -28,13 +31,13 @@ pub fn canvas_size(project: &Project, max_w: u32, max_h: u32) -> (u32, u32) {
 
 /// Player für die Timeline ab Position `start`.
 pub fn timeline_player(
-    project: Arc<Project>,
+    project: SharedProject,
     audio_out: Option<Arc<editor_audio::AudioOutput>>,
     max_w: u32,
     max_h: u32,
     start: Time,
 ) -> Result<crate::player::Player, crate::player::PlayerError> {
-    let duration = project.timeline.duration();
+    let duration = project.read().unwrap().timeline.duration();
     let pv = project.clone();
     let video: crate::source::VideoFactory =
         Box::new(move || Ok(Box::new(TimelineVideo::new(pv, max_w, max_h)) as Box<dyn VideoSource>));
@@ -75,6 +78,7 @@ impl ClipVideo {
 }
 
 pub struct TimelineVideo {
+    shared: SharedProject,
     project: Arc<Project>,
     width: u32,
     height: u32,
@@ -85,12 +89,14 @@ pub struct TimelineVideo {
 }
 
 impl TimelineVideo {
-    pub fn new(project: Arc<Project>, max_w: u32, max_h: u32) -> Self {
+    pub fn new(shared: SharedProject, max_w: u32, max_h: u32) -> Self {
+        let project = shared.read().unwrap().clone();
         let (width, height) = canvas_size(&project, max_w, max_h);
-        Self { project, width, height, next_index: 0, clips: HashMap::new(), compositor: None }
+        Self { shared, project, width, height, next_index: 0, clips: HashMap::new(), compositor: None }
     }
 
     fn render(&mut self, t: Time) -> Result<VideoFrame, DecodeError> {
+        self.project = self.shared.read().unwrap().clone();
         let (w, h) = (self.width, self.height);
         let project = self.project.clone();
         // Aktive Clips von unten nach oben
@@ -189,6 +195,7 @@ impl VideoSource for TimelineVideo {
     }
 
     fn next_frame(&mut self) -> Result<Option<VideoFrame>, DecodeError> {
+        self.project = self.shared.read().unwrap().clone();
         let t = self.time_of(self.next_index);
         if t >= self.project.timeline.duration() {
             return Ok(None);
@@ -210,6 +217,7 @@ struct ClipAudio {
 }
 
 pub struct TimelineAudio {
+    shared: SharedProject,
     project: Arc<Project>,
     rate: u32,
     pos: Time,
@@ -217,8 +225,9 @@ pub struct TimelineAudio {
 }
 
 impl TimelineAudio {
-    pub fn new(project: Arc<Project>, rate: u32) -> Self {
-        Self { project, rate, pos: Time::ZERO, clips: HashMap::new() }
+    pub fn new(shared: SharedProject, rate: u32) -> Self {
+        let project = shared.read().unwrap().clone();
+        Self { shared, project, rate, pos: Time::ZERO, clips: HashMap::new() }
     }
 
     fn tick(&self) -> i64 {
@@ -277,6 +286,7 @@ impl AudioSource for TimelineAudio {
     }
 
     fn next_chunk(&mut self) -> Result<Option<AudioChunk>, DecodeError> {
+        self.project = self.shared.read().unwrap().clone();
         if self.pos >= self.project.timeline.duration() {
             return Ok(None);
         }
@@ -316,6 +326,10 @@ mod tests {
     }
 
     /// Timeline: [0–2 s Video ab 5 s] [Lücke 2–3 s] [3–5 s Bild] ; Audio: Ton 0–3 s auf A1
+    fn shared(p: Project) -> SharedProject {
+        Arc::new(RwLock::new(Arc::new(p)))
+    }
+
     fn project() -> Arc<Project> {
         let mut p = Project::new();
         let v = p.add_media(test_media("h264_1080p30_aac.mp4"), probe(&test_media("h264_1080p30_aac.mp4")).unwrap()).id.clone();
@@ -335,7 +349,7 @@ mod tests {
     #[test]
     fn plays_clips_gap_and_still_in_order() {
         let p = project();
-        let mut v = TimelineVideo::new(p.clone(), 480, 270);
+        let mut v = TimelineVideo::new(shared((*p).clone()), 480, 270);
         let first = v.seek(Time::ZERO).unwrap().unwrap();
         assert_eq!((first.width, first.height), (480, 270));
         assert!(!is_black(&first));
@@ -354,7 +368,7 @@ mod tests {
     #[test]
     fn seek_shows_same_frame_as_sequential_playback() {
         let p = project();
-        let mut seq = TimelineVideo::new(p.clone(), 480, 270);
+        let mut seq = TimelineVideo::new(shared((*p).clone()), 480, 270);
         seq.seek(Time::ZERO).unwrap();
         let mut at_1s = None;
         for i in 1..=30 {
@@ -363,7 +377,7 @@ mod tests {
                 at_1s = Some(f);
             }
         }
-        let mut jump = TimelineVideo::new(p, 480, 270);
+        let mut jump = TimelineVideo::new(shared((*p).clone()), 480, 270);
         let f = jump.seek(secs(1.0)).unwrap().unwrap();
         assert_eq!(f.rgba, at_1s.unwrap().rgba);
     }
@@ -375,7 +389,7 @@ mod tests {
     #[test]
     fn mixes_audio_of_video_and_audio_track() {
         let p = project();
-        let mut a = TimelineAudio::new(p, 48_000);
+        let mut a = TimelineAudio::new(shared((*p).clone()), 48_000);
         a.seek(Time::ZERO).unwrap();
         let mut all = vec![];
         while let Some(c) = a.next_chunk().unwrap() {
@@ -395,7 +409,7 @@ mod tests {
     #[test]
     fn audio_seek_mid_clip() {
         let p = project();
-        let mut a = TimelineAudio::new(p, 48_000);
+        let mut a = TimelineAudio::new(shared((*p).clone()), 48_000);
         a.seek(secs(4.5)).unwrap();
         let c = a.next_chunk().unwrap().unwrap();
         assert_eq!(c.pts, secs(4.5));
@@ -405,7 +419,7 @@ mod tests {
 
     #[test]
     fn timeline_player_starts_at_given_position() {
-        let player = timeline_player(project(), None, 480, 270, secs(3.5)).unwrap();
+        let player = timeline_player(shared((*project()).clone()), None, 480, 270, secs(3.5)).unwrap();
         player.wait_frame_ready(std::time::Duration::from_secs(2));
         assert_eq!(player.duration(), secs(5.0));
         let f = player.current_frame().unwrap();
@@ -440,7 +454,7 @@ mod tests {
 
         let mut without = p.clone();
         set(&mut without, ParamName::Opacity, 0.0, 0.0);
-        let render = |p: &Project, t: f64| TimelineVideo::new(Arc::new(p.clone()), 480, 270).seek(secs(t)).unwrap().unwrap();
+        let render = |p: &Project, t: f64| TimelineVideo::new(shared(p.clone()), 480, 270).seek(secs(t)).unwrap().unwrap();
         let start = diff_centroid_x(&render(&p, 0.0), &render(&without, 0.0)).expect("Bild-in-Bild sichtbar");
         let mid = diff_centroid_x(&render(&p, 0.75), &render(&without, 0.75)).unwrap();
         let end = diff_centroid_x(&render(&p, 1.5), &render(&without, 1.5)).unwrap();
@@ -457,7 +471,7 @@ mod tests {
         p.apply(&Edit::SetParam { clip_id: tone, param: ParamName::Volume, value: 0.0, at: Time::ZERO }).unwrap();
         let video = p.timeline.tracks[0].clips[0].id.clone();
         p.apply(&Edit::SetSpeed { clip_id: video, speed: 2.0 }).unwrap(); // 2 s Quelle → 1 s
-        let mut a = TimelineAudio::new(Arc::new(p), 48_000);
+        let mut a = TimelineAudio::new(shared(p), 48_000);
         a.seek(Time::ZERO).unwrap();
         let mut all = vec![];
         while let Some(c) = a.next_chunk().unwrap() {
@@ -466,6 +480,19 @@ mod tests {
         let at = |s: f64| &all[(s * 96_000.0) as usize..(s * 96_000.0) as usize + 4800];
         assert!(rms(at(0.5)) > 0.02, "Video-Ton im schnellen Clip hörbar");
         assert!(rms(at(1.5)) < 0.001, "danach nur der stumm geschaltete Ton");
+    }
+
+    #[test]
+    fn live_project_update_shows_new_state() {
+        let handle = shared((*project()).clone());
+        let mut v = TimelineVideo::new(handle.clone(), 480, 270);
+        let before = v.seek(secs(0.5)).unwrap().unwrap();
+        let mut p = (**handle.read().unwrap()).clone();
+        let clip = p.timeline.tracks[0].clips[0].id.clone();
+        p.apply(&Edit::SetParam { clip_id: clip, param: ParamName::Opacity, value: 0.0, at: Time::ZERO }).unwrap();
+        *handle.write().unwrap() = Arc::new(p);
+        let after = v.seek(secs(0.5)).unwrap().unwrap();
+        assert!(!is_black(&before) && is_black(&after), "Änderung sofort sichtbar");
     }
 
     #[test]

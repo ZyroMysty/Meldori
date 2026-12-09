@@ -4,8 +4,8 @@ use editor_audio::AudioOutput;
 use editor_core::project::Project;
 use editor_core::time::Time;
 use editor_media::player::Player;
-use editor_media::timeline::timeline_player;
-use std::sync::{Arc, Mutex};
+use editor_media::timeline::{SharedProject, timeline_player};
+use std::sync::{Arc, Mutex, RwLock};
 use tauri::State;
 use tauri::ipc::Response;
 
@@ -18,6 +18,7 @@ const HEADER_LEN: usize = 24;
 pub struct Playback {
     audio: Option<Arc<AudioOutput>>,
     player: Mutex<Option<Player>>,
+    project: Mutex<Option<SharedProject>>,
 }
 
 impl Playback {
@@ -29,16 +30,37 @@ impl Playback {
                 None
             }
         };
-        Self { audio, player: Mutex::new(None) }
+        Self { audio, player: Mutex::new(None), project: Mutex::new(None) }
     }
 
-    /// Baut den Player für eine geänderte Timeline neu (Position und Abspielzustand bleiben).
+    /// Zeigt eine geänderte Timeline: Projekt austauschen und aktuelles Bild neu berechnen.
+    /// Der Player läuft dabei weiter (kein Neuaufbau, keine neuen Decoder).
+    pub fn update(&self, project: Project) {
+        let guard = self.player.lock().unwrap();
+        let shared = self.project.lock().unwrap().clone();
+        match (guard.as_ref(), shared) {
+            (Some(p), Some(shared)) => {
+                let duration = project.timeline.duration();
+                *shared.write().unwrap() = Arc::new(project);
+                p.set_duration(duration);
+                p.seek(p.position().min(duration));
+            }
+            _ => {
+                drop(guard);
+                self.reload(project);
+            }
+        }
+    }
+
+    /// Baut den Player neu auf (neues Projekt geöffnet). Position und Abspielzustand bleiben.
     pub fn reload(&self, project: Project) {
         let mut guard = self.player.lock().unwrap();
         let (pos, playing) = guard.as_ref().map_or((Time::ZERO, false), |p| (p.position(), p.is_playing()));
         guard.take(); // erst alten Player beenden (gibt die Audio-Ausgabe frei)
         let pos = pos.min(project.timeline.duration());
-        match timeline_player(Arc::new(project), self.audio.clone(), PREVIEW_W, PREVIEW_H, pos) {
+        let shared: SharedProject = Arc::new(RwLock::new(Arc::new(project)));
+        *self.project.lock().unwrap() = Some(shared.clone());
+        match timeline_player(shared, self.audio.clone(), PREVIEW_W, PREVIEW_H, pos) {
             Ok(p) => {
                 if playing {
                     p.play();

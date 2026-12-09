@@ -94,7 +94,13 @@ pub fn start_autosave(app: AppHandle) {
     });
 }
 
+/// Nach einer Bearbeitung: Vorschau live aktualisieren.
 fn refresh(app: &AppHandle, editor: &Editor) {
+    app.state::<Playback>().update(editor.project());
+}
+
+/// Nach Öffnen/Neu: Vorschau komplett neu aufbauen (andere Medien, Decoder freigeben).
+fn rebuild(app: &AppHandle, editor: &Editor) {
     app.state::<Playback>().reload(editor.project());
 }
 
@@ -143,8 +149,8 @@ pub async fn import_media(paths: Vec<PathBuf>, app: AppHandle, editor: State<'_,
 }
 
 #[tauri::command]
-pub fn edit(edit: Edit, app: AppHandle, editor: State<'_, Editor>) -> Result<ProjectView, String> {
-    editor.doc.lock().unwrap().edit(&edit).map_err(|e| e.to_string())?;
+pub fn edit(edit: Edit, group: Option<String>, app: AppHandle, editor: State<'_, Editor>) -> Result<ProjectView, String> {
+    editor.doc.lock().unwrap().edit_grouped(&edit, group).map_err(|e| e.to_string())?;
     refresh(&app, &editor);
     Ok(editor.view())
 }
@@ -169,7 +175,7 @@ pub fn redo(app: AppHandle, editor: State<'_, Editor>) -> ProjectView {
 pub fn project_new(app: AppHandle, editor: State<'_, Editor>) -> ProjectView {
     editor.replace(Document::new(Project::new()), None);
     clear_autosave(&app);
-    refresh(&app, &editor);
+    rebuild(&app, &editor);
     editor.view()
 }
 
@@ -178,7 +184,7 @@ pub fn project_open(path: PathBuf, app: AppHandle, editor: State<'_, Editor>) ->
     let project = file::load(&path).map_err(|e| e.to_string())?;
     editor.replace(Document::new(project), Some(path));
     clear_autosave(&app);
-    refresh(&app, &editor);
+    rebuild(&app, &editor);
     Ok(editor.view())
 }
 
@@ -211,7 +217,7 @@ pub fn recovery_restore(app: AppHandle, editor: State<'_, Editor>) -> Result<Pro
     doc.touch(); // wiederhergestellt = ungespeichert
     editor.replace(doc, None);
     clear_autosave(&app);
-    refresh(&app, &editor);
+    rebuild(&app, &editor);
     Ok(editor.view())
 }
 

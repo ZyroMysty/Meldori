@@ -299,7 +299,7 @@ impl Drop for AudioWorker {
 // ---------------------------------------------------------------- Player
 
 pub struct Player {
-    duration: Time,
+    duration: std::sync::atomic::AtomicI64,
     clock: Mutex<Clock>,
     video: Option<VideoWorker>,
     audio: Option<AudioWorker>,
@@ -335,13 +335,18 @@ impl Player {
             (Some(f), Some(out)) => Some(AudioWorker::start(f, out)?),
             _ => None,
         };
-        let player = Self { duration, clock: Mutex::new(Clock::default()), video, audio, audio_base: Mutex::new((Time::ZERO, 0)) };
+        let player = Self { duration: std::sync::atomic::AtomicI64::new(duration.0), clock: Mutex::new(Clock::default()), video, audio, audio_base: Mutex::new((Time::ZERO, 0)) };
         player.seek(start);
         Ok(player)
     }
 
     pub fn duration(&self) -> Time {
-        self.duration
+        Time(self.duration.load(Ordering::Relaxed))
+    }
+
+    /// Neue Gesamtlänge (z. B. nach einer Bearbeitung der Timeline).
+    pub fn set_duration(&self, d: Time) {
+        self.duration.store(d.0, Ordering::Relaxed);
     }
 
     pub fn is_playing(&self) -> bool {
@@ -349,7 +354,7 @@ impl Player {
     }
 
     pub fn play(&self) {
-        if self.position() >= self.duration {
+        if self.position() >= self.duration() {
             self.seek(Time::ZERO);
         }
         let mut c = self.clock.lock().unwrap();
@@ -371,7 +376,7 @@ impl Player {
     }
 
     pub fn seek(&self, t: Time) {
-        let t = t.max(Time::ZERO).min(self.duration);
+        let t = t.max(Time::ZERO).min(self.duration());
         self.clock.lock().unwrap().set(t);
         if let Some(v) = &self.video {
             v.seek(t);
@@ -387,14 +392,14 @@ impl Player {
         let mut c = self.clock.lock().unwrap();
         self.correct_drift(&mut c);
         let t = c.now();
-        if t >= self.duration && c.started.is_some() {
-            c.base = self.duration;
+        if t >= self.duration() && c.started.is_some() {
+            c.base = self.duration();
             c.started = None;
             if let Some(a) = &self.audio {
                 a.out.set_playing(false);
             }
         }
-        c.now().min(self.duration)
+        c.now().min(self.duration())
     }
 
     fn correct_drift(&self, c: &mut Clock) {
