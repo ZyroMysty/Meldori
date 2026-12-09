@@ -8,11 +8,12 @@
 //! Jede Suche erhöht eine Generationsnummer; Ergebnisse älterer Generationen werden verworfen.
 
 use crate::decode::{AudioDecoder, VideoDecoder, VideoFrame};
-use crate::probe::{MediaInfo, probe};
+use crate::probe::probe;
+use crate::source::{AudioFactory, AudioSource, VideoFactory, VideoSource};
 use editor_audio::AudioOutput;
 use editor_core::time::{TICKS_PER_SECOND, Time};
 use std::collections::VecDeque;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex, mpsc};
 use std::thread::JoinHandle;
@@ -77,14 +78,14 @@ struct VideoWorker {
 
 impl VideoWorker {
     /// Öffnet den Decoder im Thread selbst (FFmpeg-Kontexte dürfen nicht zwischen Threads wandern).
-    fn start(path: PathBuf, max_w: u32, max_h: u32) -> Result<Self, PlayerError> {
+    fn start(factory: VideoFactory) -> Result<Self, PlayerError> {
         let state = Arc::new((Mutex::new(VideoState::default()), Condvar::new()));
         let s = state.clone();
         let (tx, rx) = mpsc::channel();
         let thread = std::thread::Builder::new()
             .name("video-decode".into())
             .spawn(move || {
-                let mut dec = match VideoDecoder::open(&path, max_w, max_h) {
+                let mut dec = match factory() {
                     Ok(d) => {
                         let _ = tx.send(Ok(()));
                         d
@@ -206,7 +207,7 @@ struct AudioWorker {
 }
 
 impl AudioWorker {
-    fn start(path: PathBuf, out: Arc<AudioOutput>) -> Result<Self, PlayerError> {
+    fn start(factory: AudioFactory, out: Arc<AudioOutput>) -> Result<Self, PlayerError> {
         let state = Arc::new((Mutex::new(AudioState::default()), Condvar::new()));
         let synced = Arc::new(AtomicU64::new(u64::MAX));
         let (s, o, sy) = (state.clone(), out.clone(), synced.clone());
@@ -214,7 +215,7 @@ impl AudioWorker {
         let thread = std::thread::Builder::new()
             .name("audio-decode".into())
             .spawn(move || {
-                let mut dec = match AudioDecoder::open(&path, o.sample_rate()) {
+                let mut dec = match factory(o.sample_rate()) {
                     Ok(d) => {
                         let _ = tx.send(Ok(()));
                         d
@@ -298,7 +299,7 @@ impl Drop for AudioWorker {
 // ---------------------------------------------------------------- Player
 
 pub struct Player {
-    info: MediaInfo,
+    duration: Time,
     clock: Mutex<Clock>,
     video: Option<VideoWorker>,
     audio: Option<AudioWorker>,
@@ -307,24 +308,40 @@ pub struct Player {
 }
 
 impl Player {
-    /// Öffnet eine Datei. Ohne `audio_out` läuft die Wiedergabe stumm (z. B. in Tests).
+    /// Spielt eine einzelne Datei. Ohne `audio_out` läuft die Wiedergabe stumm (z. B. in Tests).
     pub fn open(path: &Path, audio_out: Option<Arc<AudioOutput>>, max_w: u32, max_h: u32) -> Result<Self, PlayerError> {
         let info = probe(path)?;
-        let video = match &info.video {
-            Some(_) => Some(VideoWorker::start(path.to_path_buf(), max_w, max_h)?),
-            None => None,
-        };
-        let audio = match (&info.audio, audio_out) {
-            (Some(_), Some(out)) => Some(AudioWorker::start(path.to_path_buf(), out)?),
+        let video: Option<VideoFactory> = info.video.as_ref().map(|_| {
+            let path = path.to_path_buf();
+            Box::new(move || Ok(Box::new(VideoDecoder::open(&path, max_w, max_h)?) as Box<dyn VideoSource>)) as VideoFactory
+        });
+        let audio: Option<AudioFactory> = info.audio.as_ref().map(|_| {
+            let path = path.to_path_buf();
+            Box::new(move |rate| Ok(Box::new(AudioDecoder::open(&path, rate)?) as Box<dyn AudioSource>)) as AudioFactory
+        });
+        Self::from_sources(info.duration, video, audio, audio_out, Time::ZERO)
+    }
+
+    /// Spielt beliebige Quellen (z. B. die Timeline) ab Position `start`.
+    pub fn from_sources(
+        duration: Time,
+        video: Option<VideoFactory>,
+        audio: Option<AudioFactory>,
+        audio_out: Option<Arc<AudioOutput>>,
+        start: Time,
+    ) -> Result<Self, PlayerError> {
+        let video = video.map(VideoWorker::start).transpose()?;
+        let audio = match (audio, audio_out) {
+            (Some(f), Some(out)) => Some(AudioWorker::start(f, out)?),
             _ => None,
         };
-        let player = Self { info, clock: Mutex::new(Clock::default()), video, audio, audio_base: Mutex::new((Time::ZERO, 0)) };
-        player.seek(Time::ZERO);
+        let player = Self { duration, clock: Mutex::new(Clock::default()), video, audio, audio_base: Mutex::new((Time::ZERO, 0)) };
+        player.seek(start);
         Ok(player)
     }
 
-    pub fn info(&self) -> &MediaInfo {
-        &self.info
+    pub fn duration(&self) -> Time {
+        self.duration
     }
 
     pub fn is_playing(&self) -> bool {
@@ -332,7 +349,7 @@ impl Player {
     }
 
     pub fn play(&self) {
-        if self.position() >= self.info.duration {
+        if self.position() >= self.duration {
             self.seek(Time::ZERO);
         }
         let mut c = self.clock.lock().unwrap();
@@ -354,7 +371,7 @@ impl Player {
     }
 
     pub fn seek(&self, t: Time) {
-        let t = t.max(Time::ZERO).min(self.info.duration);
+        let t = t.max(Time::ZERO).min(self.duration);
         self.clock.lock().unwrap().set(t);
         if let Some(v) = &self.video {
             v.seek(t);
@@ -370,14 +387,14 @@ impl Player {
         let mut c = self.clock.lock().unwrap();
         self.correct_drift(&mut c);
         let t = c.now();
-        if t >= self.info.duration && c.started.is_some() {
-            c.base = self.info.duration;
+        if t >= self.duration && c.started.is_some() {
+            c.base = self.duration;
             c.started = None;
             if let Some(a) = &self.audio {
                 a.out.set_playing(false);
             }
         }
-        c.now().min(self.info.duration)
+        c.now().min(self.duration)
     }
 
     fn correct_drift(&self, c: &mut Clock) {
@@ -471,8 +488,8 @@ mod tests {
         p.seek(Time::from_seconds_f64(4.9));
         p.play();
         std::thread::sleep(Duration::from_millis(300));
-        assert!(!p.is_playing() || p.position() >= p.info().duration);
-        assert_eq!(p.position(), p.info().duration);
+        assert!(!p.is_playing() || p.position() >= p.duration());
+        assert_eq!(p.position(), p.duration());
     }
 
     /// Nur lokal mit Soundkarte: Ton und Bild bleiben synchron.

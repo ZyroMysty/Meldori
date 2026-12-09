@@ -44,15 +44,16 @@ pub async fn player_load(id: String, pool: State<'_, MediaPool>, pb: State<'_, P
     // Alten Player zuerst beenden (gibt die Audio-Ausgabe frei).
     pb.player.lock().unwrap().take();
     let audio = pb.audio.clone();
+    let path = asset.path.clone();
     let player = tauri::async_runtime::spawn_blocking(move || {
-        let p = Player::open(&asset.path, audio, PREVIEW_W, PREVIEW_H)?;
+        let p = Player::open(&path, audio, PREVIEW_W, PREVIEW_H)?;
         p.wait_frame_ready(Duration::from_secs(2));
         Ok::<_, editor_media::player::PlayerError>(p)
     })
     .await
     .map_err(|e| e.to_string())?
     .map_err(|e| e.to_string())?;
-    let info = player.info().clone();
+    let info = asset.info.clone();
     *pb.player.lock().unwrap() = Some(player);
     Ok(info)
 }
