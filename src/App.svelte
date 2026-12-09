@@ -99,6 +99,7 @@
       onappend={(id) => timeline.append(id)}
       ondragplugin={(p) => timeline.setDraggedPlugin(p)}
       onapplyplugin={(p) => timeline.applyPlugin(p)}
+      ondraggenerator={(g) => timeline.setDraggedGenerator(g)}
     />
     <Preview bind:this={preview} {duration} />
     <Inspector />

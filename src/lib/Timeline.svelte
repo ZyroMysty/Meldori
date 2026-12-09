@@ -3,7 +3,8 @@
   // angezeigt; erst beim Loslassen geht eine Bearbeitung an Rust.
   import { TICKS_PER_SECOND, clipDuration, clipEnd, formatTime, playerSeek, type Clip, type Track } from './api';
   import { edit, editor, playhead, selection, toast } from './store.svelte';
-  import { addEffect, setTransition } from './plugins.svelte';
+  import { addEffect, pluginName, setTransition } from './plugins.svelte';
+  import { addPluginGenerator, addTextPreset, type TextPreset } from './text.svelte';
   import type { PluginInfo } from './api';
   import { t } from './i18n/index.svelte';
 
@@ -37,7 +38,10 @@
   const ticksAt = (x: number) => Math.max(0, Math.round(((x - HEADER_W) / pxPerSec + scrollSec) * TICKS_PER_SECOND));
   const trackAt = (y: number) => Math.floor((y - RULER_H) / TRACK_H);
   const media = (id: string) => project?.media.find((m) => m.id === id);
-  const isStill = (c: Clip) => !!media(c.mediaId)?.info.video?.still;
+  const isStill = (c: Clip) => !!c.generator || !!media(c.mediaId)?.info.video?.still;
+  /** Anzeigename eines Clips (Text, Generator oder Datei). */
+  const clipName = (c: Clip) =>
+    c.generator?.type === 'text' ? '“' + c.generator.text.replace(/\n/g, ' ') + '”' : c.generator ? pluginName(c.generator.pluginId) : (media(c.mediaId)?.name ?? '?');
 
   // ---------------------------------------------------------------- Einrasten
 
@@ -126,7 +130,7 @@
         const w = Math.max(2, (clipDuration(c) / TICKS_PER_SECOND) * pxPerSec);
         const y = RULER_H + ti * TRACK_H + 4;
         const h = TRACK_H - 8;
-        g.fillStyle = m?.missing ? '#5a2433' : tr.kind === 'video' ? '#6b55b8' : '#2f7a63';
+        g.fillStyle = m?.missing ? '#5a2433' : c.generator?.type === 'text' ? '#a0487a' : c.generator ? '#3d6f8f' : tr.kind === 'video' ? '#6b55b8' : '#2f7a63';
         g.beginPath();
         g.roundRect(x, y, w, h, 6);
         g.fill();
@@ -142,7 +146,7 @@
         g.beginPath();
         g.rect(x + 6, y, Math.max(0, w - 12), h);
         g.clip();
-        g.fillText((m?.missing ? '⚠ ' : '') + (m?.name ?? '?'), x + 8, y + 18);
+        g.fillText((m?.missing ? '⚠ ' : '') + clipName(c), x + 8, y + 18);
         g.fillStyle = 'rgba(244,240,255,0.6)';
         g.fillText(formatTime(clipDuration(c) / TICKS_PER_SECOND) + (c.speed !== 1 ? `  ${c.speed}×` : ''), x + 8, y + 35);
         g.restore();
@@ -366,6 +370,11 @@
     dragPlugin = p;
   }
 
+  let dragGenerator: { preset?: TextPreset; plugin?: PluginInfo } | null = null;
+  export function setDraggedGenerator(g: typeof dragGenerator) {
+    dragGenerator = g;
+  }
+
   /** Clip unter dem Mauszeiger und sein direkter Vorgänger. */
   function clipAt(x: number, y: number) {
     const h = hit(x, y);
@@ -393,6 +402,13 @@
   }
 
   function ondragover(e: DragEvent) {
+    if (dragGenerator) {
+      e.preventDefault();
+      const { x, y } = pos(e);
+      const ti = trackAt(y);
+      dropHint = { trackIndex: tracks[ti]?.kind === 'video' ? ti : 0, start: snapClip(ticksAt(x), 5 * TICKS_PER_SECOND, ''), len: 5 * TICKS_PER_SECOND };
+      return;
+    }
     if (dragPlugin) {
       e.preventDefault();
       const { x, y } = pos(e);
@@ -412,6 +428,15 @@
     e.preventDefault();
     const hint = dropHint;
     dropHint = null;
+    if (dragGenerator && hint) {
+      const g = dragGenerator;
+      dragGenerator = null;
+      const track = tracks[hint.trackIndex];
+      const trackId = track?.kind === 'video' ? track.id : null;
+      if (g.preset) await addTextPreset(g.preset, hint.start, trackId);
+      else if (g.plugin) await addPluginGenerator(g.plugin.id, hint.start, trackId);
+      return;
+    }
     if (dragPlugin) {
       const { x, y } = pos(e);
       const target = clipAt(x, y);

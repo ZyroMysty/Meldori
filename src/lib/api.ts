@@ -43,7 +43,28 @@ export interface Clip {
   props: Record<ParamName, Param>;
   effects?: EffectInstance[];
   transitionIn?: Transition | null;
+  generator?: Generator | null;
 }
+
+export type TextAnimation = 'none' | 'fade' | 'slideUp' | 'slideLeft' | 'pop' | 'typewriter';
+export interface TextSpec {
+  text: string;
+  font: string;
+  size: number;
+  color: number[];
+  bold: boolean;
+  italic: boolean;
+  align: 'left' | 'center' | 'right';
+  outlineColor: number[];
+  outlineWidth: number;
+  boxColor: number[];
+  animationIn: TextAnimation;
+  animationOut: TextAnimation;
+  animationDuration: number;
+}
+export type Generator =
+  | ({ type: 'text' } & TextSpec)
+  | { type: 'plugin'; pluginId: string; pluginVersion: string; params: Record<string, Param[]> };
 
 export interface EffectInstance { id: string; pluginId: string; pluginVersion: string; enabled: boolean; params: Record<string, Param[]> }
 export interface Transition { pluginId: string; pluginVersion: string; duration: number; params: Record<string, Param[]> }
@@ -61,7 +82,7 @@ export type ParamSpec = { id: string; label: Localized; animatable?: boolean } &
 export interface PluginInfo {
   id: string;
   version: string;
-  kind: 'video-effect' | 'transition';
+  kind: 'video-effect' | 'transition' | 'generator';
   name: Localized;
   category: string | null;
   origin: 'builtin' | 'user';
@@ -113,6 +134,9 @@ export type Edit =
   | { type: 'setTransition'; clipId: string; pluginId: string; pluginVersion: string; duration: number; params: Record<string, number[]> }
   | { type: 'setTransitionParam'; clipId: string; name: string; component: number; value: number }
   | { type: 'removeTransition'; clipId: string }
+  | { type: 'addGenerator'; trackId: string | null; start: number; duration: number; generator: Generator }
+  | { type: 'setText'; clipId: string; text: TextSpec }
+  | { type: 'setGeneratorParam'; clipId: string; name: string; component: number; value: number }
   | { type: 'batch'; edits: Edit[] };
 
 export interface ImportResult {
@@ -135,6 +159,7 @@ export const recoveryRestore = () => invoke<ProjectView>('recovery_restore');
 export const recoveryDiscard = () => invoke<void>('recovery_discard');
 export const pluginsList = () => invoke<PluginList>('plugins_list');
 export const appReady = () => invoke<void>('app_ready');
+export const fontsList = () => invoke<string[]>('fonts_list');
 export const mediaThumbnail = (id: string) => invoke<ArrayBuffer>('media_thumbnail', { id });
 
 export const playerPlay = () => invoke<void>('player_play');

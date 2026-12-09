@@ -107,6 +107,22 @@ pub fn plugins_list(plugins: State<'_, Plugins>) -> PluginList {
     }
 }
 
+/// Installierte Schriftfamilien (einmal im Hintergrund ermittelt, dauert beim ersten Mal etwas).
+static FONTS: std::sync::OnceLock<Vec<String>> = std::sync::OnceLock::new();
+
+pub fn preload_fonts() {
+    std::thread::spawn(|| {
+        FONTS.get_or_init(|| editor_render::text::TextRenderer::new().families());
+    });
+}
+
+#[tauri::command]
+pub async fn fonts_list() -> Vec<String> {
+    tauri::async_runtime::spawn_blocking(|| FONTS.get_or_init(|| editor_render::text::TextRenderer::new().families()).clone())
+        .await
+        .unwrap_or_default()
+}
+
 /// Die Oberfläche läuft: Start war erfolgreich, kein abgesicherter Modus beim nächsten Mal nötig.
 #[tauri::command]
 pub fn app_ready(plugins: State<'_, Plugins>) {

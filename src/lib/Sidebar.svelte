@@ -1,6 +1,8 @@
 <script lang="ts">
   import MediaPool from './MediaPool.svelte';
   import PluginBrowser from './PluginBrowser.svelte';
+  import TextLibrary from './TextLibrary.svelte';
+  import type { TextPreset } from './text.svelte';
   import { t } from './i18n/index.svelte';
   import type { PluginInfo } from './api';
 
@@ -9,24 +11,29 @@
     onappend,
     ondragplugin,
     onapplyplugin,
+    ondraggenerator,
   }: {
     ondragmedia: (id: string | null) => void;
     onappend: (id: string) => void;
     ondragplugin: (p: PluginInfo | null) => void;
     onapplyplugin: (p: PluginInfo) => void;
+    ondraggenerator: (item: { preset?: TextPreset; plugin?: PluginInfo } | null) => void;
   } = $props();
 
-  let tab = $state<'media' | 'video-effect' | 'transition'>('media');
+  let tab = $state<'media' | 'text' | 'video-effect' | 'transition'>('media');
 </script>
 
 <div class="side">
   <nav>
     <button class:active={tab === 'media'} onclick={() => (tab = 'media')}>{t('media.title')}</button>
+    <button class:active={tab === 'text'} onclick={() => (tab = 'text')}>{t('text.tab')}</button>
     <button class:active={tab === 'video-effect'} onclick={() => (tab = 'video-effect')}>{t('plugins.effects')}</button>
     <button class:active={tab === 'transition'} onclick={() => (tab = 'transition')}>{t('plugins.transitions')}</button>
   </nav>
   {#if tab === 'media'}
     <MediaPool {ondragmedia} {onappend} />
+  {:else if tab === 'text'}
+    <div class="pad"><TextLibrary ondrag={ondraggenerator} /></div>
   {:else}
     <div class="pad"><PluginBrowser kind={tab} ondrag={ondragplugin} onapply={onapplyplugin} /></div>
   {/if}

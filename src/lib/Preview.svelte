@@ -91,7 +91,7 @@
 
 <style>
   section { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
-  .stage { flex: 1; min-height: 0; display: grid; place-items: center; background: #0d0b16; position: relative; padding: 12px; }
+  .stage { flex: 1; min-height: 0; display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr); place-items: center; background: #0d0b16; position: relative; padding: 12px; overflow: hidden; }
   canvas { max-width: 100%; max-height: 100%; background: #000; border-radius: 6px; grid-area: 1 / 1; }
   .hint { grid-area: 1 / 1; color: var(--muted); z-index: 1; }
   .fps { position: absolute; top: 10px; right: 12px; font: 12px Consolas, monospace; color: var(--muted); }

@@ -4,6 +4,7 @@
   import { TICKS_PER_SECOND, clipEnd, paramAt, sourceTime, type Clip, type ParamName } from './api';
   import { edit, editLive, editor, playhead, selection } from './store.svelte';
   import ParamField from './ParamField.svelte';
+  import TextEditor from './TextEditor.svelte';
   import { label, pluginById, pluginName } from './plugins.svelte';
   import type { EffectInstance, ParamSpec } from './api';
   import { t } from './i18n/index.svelte';
@@ -25,7 +26,7 @@
 
   const rows = $derived.by((): Row[] => {
     const r: Row[] = [];
-    if (media?.info.video) {
+    if (media?.info.video || clip?.generator) {
       const w = project?.settings.width ?? 1920;
       r.push(
         { name: 'x', label: t('inspector.x'), min: -w, max: w, step: 1, unit: 'px', factor: 1 },
@@ -35,7 +36,7 @@
         { name: 'opacity', label: t('inspector.opacity'), min: 0, max: 100, step: 1, unit: '%', factor: 100 },
       );
     }
-    if (media?.info.audio) r.push({ name: 'volume', label: t('inspector.volume'), min: 0, max: 200, step: 1, unit: '%', factor: 100 });
+    if (media?.info.audio && !clip?.generator) r.push({ name: 'volume', label: t('inspector.volume'), min: 0, max: 200, step: 1, unit: '%', factor: 100 });
     return r;
   });
 
@@ -119,7 +120,23 @@
   {#if !clip}
     <p class="muted">{selection.clips.length > 1 ? t('inspector.multi') : t('inspector.none')}</p>
   {:else}
-    <p class="name" title={media?.path}>{media?.name}</p>
+    {#if clip.generator?.type === 'text'}
+      <h3 class="first">{t('text.title')}</h3>
+      <TextEditor {clip} spec={clip.generator} />
+      <h3>{t('inspector.title')}</h3>
+    {:else if clip.generator?.type === 'plugin'}
+      {@const gen = clip.generator}
+      {@const plugin = pluginById(gen.pluginId)}
+      <h3 class="first">{pluginName(gen.pluginId)}</h3>
+      {#each plugin?.params ?? [] as spec (spec.id)}
+        <ParamField {spec} keyframes={false}
+          values={(plugin?.defaults[spec.id] ?? [0]).map((d, i) => gen.params[spec.id]?.[i]?.value ?? d)}
+          onchange={(comp, v) => edit({ type: 'setGeneratorParam', clipId: clip.id, name: spec.id, component: comp, value: clampSpec(spec, v) })} />
+      {/each}
+      <h3>{t('inspector.title')}</h3>
+    {:else}
+      <p class="name" title={media?.path}>{media?.name}</p>
+    {/if}
     {#if !inside}<p class="muted small">{t('inspector.outside')}</p>{/if}
 
     {#each rows as row (row.name)}
@@ -243,4 +260,5 @@
   .fx header strong { flex: 1; font-weight: 600; }
   .fx header button { padding: 0 6px; font-size: 12px; }
   .warn { color: var(--bad); margin: 0; }
+  h3.first { border-top: none; padding-top: 0; margin-top: 0; }
 </style>

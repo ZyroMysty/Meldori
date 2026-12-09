@@ -20,6 +20,7 @@ pub fn run() {
         .setup(|app| {
             let handle = app.handle().clone();
             let plugins = plugins::Plugins::load(&handle);
+            plugins::preload_fonts();
             app.manage(playback::Playback::new(plugins.registry.clone()));
             app.manage(plugins);
             app.state::<playback::Playback>().reload(app.state::<editor::Editor>().project());
@@ -42,6 +43,7 @@ pub fn run() {
             editor::media_thumbnail,
             plugins::plugins_list,
             plugins::app_ready,
+            plugins::fonts_list,
             playback::player_play,
             playback::player_pause,
             playback::player_seek,

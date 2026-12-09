@@ -913,6 +913,7 @@ dependencies = [
  "editor-media",
  "editor-plugin-api",
  "editor-plugins",
+ "editor-render",
  "serde",
  "serde_json",
  "tauri",
