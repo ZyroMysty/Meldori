@@ -9,3 +9,4 @@ ffmpeg-next.workspace = true
 thiserror.workspace = true
 serde.workspace = true
 editor-core.workspace = true
+editor-audio.workspace = true
