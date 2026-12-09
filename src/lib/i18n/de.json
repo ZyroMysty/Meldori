@@ -191,7 +191,7 @@
   "settings.checkUpdates": "Beim Start nach Updates suchen",
   "settings.aboutText": "Einfacher, erweiterbarer Video-Editor. Effekte, Übergänge und Audio-Effekte sind Plugins in einer Sandbox.",
   "settings.thirdParty": "Verwendete Software",
-  "settings.ffmpegNote": "Diese App nutzt FFmpeg unter der LGPL v2.1 als separate Bibliotheken (DLLs). Lizenztext: licenses/FFmpeg-LICENSE.txt im Programmordner.",
+  "settings.ffmpegNote": "Diese App nutzt FFmpeg unter der LGPL als separate, austauschbare Bibliotheken (DLLs). Lizenztext: licenses/FFmpeg-LICENSE.txt im Programmordner.",
   "settings.ffmpegSource": "FFmpeg-Quellcode und Build",
   "settings.ffmpegLegal": "FFmpeg-Lizenzinfo",
   "settings.otherLibs": "Außerdem: Tauri, Svelte, wgpu, wasmtime, cosmic-text und weitere Open-Source-Bibliotheken (MIT/Apache-2.0).",

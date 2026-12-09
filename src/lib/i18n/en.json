@@ -191,7 +191,7 @@
   "settings.checkUpdates": "Check for updates on start",
   "settings.aboutText": "A simple, extensible video editor. Effects, transitions and audio effects are sandboxed plugins.",
   "settings.thirdParty": "Third-party software",
-  "settings.ffmpegNote": "This app uses FFmpeg under the LGPL v2.1 as separate libraries (DLLs). License text: licenses/FFmpeg-LICENSE.txt in the program folder.",
+  "settings.ffmpegNote": "This app uses FFmpeg under the LGPL as separate, replaceable libraries (DLLs). License text: licenses/FFmpeg-LICENSE.txt in the program folder.",
   "settings.ffmpegSource": "FFmpeg source and build",
   "settings.ffmpegLegal": "FFmpeg legal info",
   "settings.otherLibs": "Also: Tauri, Svelte, wgpu, wasmtime, cosmic-text and other open-source libraries (MIT/Apache-2.0).",

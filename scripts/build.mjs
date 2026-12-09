@@ -23,6 +23,9 @@ const product = test ? 'Meldori Test' : conf.productName;
 const TEST_SERVER = 'http://127.0.0.1:8765';
 const RELEASES = 'https://github.com/ZyroMysty/Meldori/releases';
 
+// Ohne diese CSP-Regel fällt Tauri im Release auf langsames postMessage zurück (Vorschau bricht)
+if (!/connect-src[^;]*ipc:/.test(conf.app.security.csp)) throw new Error('CSP: connect-src muss ipc: erlauben');
+
 const key = join(homedir(), '.tauri', 'meldori.key');
 if (!existsSync(key)) throw new Error(`Signierschlüssel fehlt: ${key}`);
 

@@ -285,7 +285,9 @@ export interface PlayerFrame {
 
 /** Holt Position und ggf. ein neues Bild (Binärformat siehe playback.rs). */
 export async function playerFrame(): Promise<PlayerFrame> {
-  const buf = await invoke<ArrayBuffer>('player_frame');
+  const raw = await invoke<ArrayBuffer | number[]>('player_frame');
+  // Normal kommt ein ArrayBuffer; fällt Tauri auf postMessage zurück, eine Zahlenliste.
+  const buf = raw instanceof ArrayBuffer ? raw : new Uint8Array(raw).buffer;
   const dv = new DataView(buf);
   const flags = dv.getUint32(8, true);
   let image: ImageData | null = null;
