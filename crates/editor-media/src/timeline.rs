@@ -4,11 +4,13 @@
 //! normalen Abspielen vorwärts weiterläuft und nur bei Sprüngen sucht. Lücken sind schwarz.
 //! Audio: Blöcke von [`BLOCK`] Sample-Paaren; die Töne aller aktiven Clips werden addiert.
 //!
-//! Phase 2: nur die oberste Videospur mit einem Clip ist sichtbar (Compositing kommt in Phase 3).
+//! Videospuren werden von unten (letzte Spur) nach oben (erste Spur) auf der GPU übereinandergelegt,
+//! jeder Clip mit Position, Größe, Drehung und Deckkraft. Ohne GPU wird nur die oberste Ebene gezeigt.
 
 use crate::decode::{AudioChunk, AudioDecoder, DecodeError, VideoDecoder, VideoFrame};
 use crate::source::{AudioSource, VideoSource};
-use editor_core::project::{Clip, Project, TrackKind};
+use editor_core::project::{Clip, ParamName, Project, TrackKind};
+use editor_render::{Compositor, Layer, place};
 use editor_core::time::{TICKS_PER_SECOND, Time};
 use std::collections::{HashMap, VecDeque};
 use std::sync::Arc;
@@ -78,57 +80,87 @@ pub struct TimelineVideo {
     height: u32,
     next_index: i64,
     clips: HashMap<String, ClipVideo>,
+    /// `None` = noch nicht versucht, `Some(None)` = keine GPU verfügbar.
+    compositor: Option<Option<Compositor>>,
 }
 
 impl TimelineVideo {
     pub fn new(project: Arc<Project>, max_w: u32, max_h: u32) -> Self {
         let (width, height) = canvas_size(&project, max_w, max_h);
-        Self { project, width, height, next_index: 0, clips: HashMap::new() }
+        Self { project, width, height, next_index: 0, clips: HashMap::new(), compositor: None }
     }
 
     fn render(&mut self, t: Time) -> Result<VideoFrame, DecodeError> {
         let (w, h) = (self.width, self.height);
-        let mut rgba = vec![0u8; (w * h * 4) as usize];
-        for px in rgba.chunks_exact_mut(4) {
-            px[3] = 255;
-        }
         let project = self.project.clone();
-        let clip = project
+        // Aktive Clips von unten nach oben
+        let active: Vec<&Clip> = project
             .timeline
             .tracks
             .iter()
+            .rev()
             .filter(|tr| tr.kind == TrackKind::Video && !tr.muted)
-            .find_map(|tr| tr.clip_at(t));
-        let mut active = None;
-        if let Some(clip) = clip
-            && let Some(media) = project.media(&clip.media_id).filter(|m| !m.missing)
-        {
-            active = Some(clip.id.clone());
+            .filter_map(|tr| tr.clip_at(t))
+            .filter(|c| project.media(&c.media_id).is_some_and(|m| !m.missing))
+            .collect();
+
+        // Decoder vorbereiten und auf den richtigen Zeitpunkt bringen
+        for clip in &active {
             if !self.clips.contains_key(&clip.id) {
+                let media = project.media(&clip.media_id).unwrap();
                 let dec = VideoDecoder::open(&media.path, w, h)?;
                 self.clips.insert(clip.id.clone(), ClipVideo { dec, still: media.info.is_still(), shown: None, next: None });
             }
-            let cv = self.clips.get_mut(&clip.id).unwrap();
-            if let Some(src) = cv.frame_at(clip.source_time(t))? {
-                blit_centered(src, &mut rgba, w, h);
-            }
+            self.clips.get_mut(&clip.id).unwrap().frame_at(clip.source_time(t))?;
         }
-        // Decoder von Clips, die gerade nicht laufen, freigeben (außer dem nächsten Clip).
-        let upcoming = self.upcoming_clip(t);
-        self.clips.retain(|id, _| Some(id) == active.as_ref() || Some(id) == upcoming.as_ref());
+
+        if self.compositor.is_none() {
+            self.compositor = Some(Compositor::new().map_err(|e| eprintln!("GPU nicht verfügbar, einfache Vorschau: {e}")).ok());
+        }
+        let k = w as f32 / project.settings.width as f32; // Projektpixel → Leinwandpixel
+        let layers: Vec<Layer> = active
+            .iter()
+            .filter_map(|clip| {
+                let f = self.clips.get(&clip.id)?.shown.as_ref()?;
+                let p = |n| clip.prop_at(n, t) as f32;
+                Some(Layer {
+                    rgba: &f.rgba,
+                    width: f.width,
+                    height: f.height,
+                    corners: place(w as f32, h as f32, f.width as f32, f.height as f32, p(ParamName::X) * k, p(ParamName::Y) * k, p(ParamName::Scale), p(ParamName::Rotation)),
+                    opacity: p(ParamName::Opacity),
+                })
+            })
+            .collect();
+
+        let rgba = match self.compositor.as_mut().unwrap() {
+            Some(c) => c.compose(w, h, &layers),
+            None => {
+                let mut rgba = vec![0u8; (w * h * 4) as usize];
+                rgba.chunks_exact_mut(4).for_each(|px| px[3] = 255);
+                if let Some(top) = layers.last() {
+                    blit_centered(top.rgba, top.width, top.height, &mut rgba, w, h);
+                }
+                rgba
+            }
+        };
+        drop(layers);
+
+        // Decoder von Clips, die gerade nicht laufen, freigeben (außer den nächsten pro Spur).
+        let keep: Vec<String> = active.iter().map(|c| c.id.clone()).chain(self.upcoming_clips(t)).collect();
+        self.clips.retain(|id, _| keep.contains(id));
         Ok(VideoFrame { pts: t, width: w, height: h, rgba })
     }
 
-    fn upcoming_clip(&self, t: Time) -> Option<String> {
+    /// Pro Videospur der nächste Clip nach `t` (Decoder schon vorhalten).
+    fn upcoming_clips(&self, t: Time) -> Vec<String> {
         self.project
             .timeline
             .tracks
             .iter()
             .filter(|tr| tr.kind == TrackKind::Video)
-            .flat_map(|tr| tr.clips.iter())
-            .filter(|c| c.start > t)
-            .min_by_key(|c| c.start)
-            .map(|c| c.id.clone())
+            .filter_map(|tr| tr.clips.iter().find(|c| c.start > t).map(|c| c.id.clone()))
+            .collect()
     }
 
     fn time_of(&self, index: i64) -> Time {
@@ -137,14 +169,14 @@ impl TimelineVideo {
 }
 
 /// Kopiert ein (bereits eingepasstes) Bild mittig auf die Leinwand.
-fn blit_centered(src: &VideoFrame, dst: &mut [u8], dw: u32, dh: u32) {
-    let (sw, sh) = (src.width.min(dw), src.height.min(dh));
+fn blit_centered(src: &[u8], src_w: u32, src_h: u32, dst: &mut [u8], dw: u32, dh: u32) {
+    let (sw, sh) = (src_w.min(dw), src_h.min(dh));
     let (ox, oy) = ((dw - sw) / 2, (dh - sh) / 2);
     let row = sw as usize * 4;
     for y in 0..sh as usize {
-        let s = y * src.width as usize * 4;
+        let s = y * src_w as usize * 4;
         let d = ((oy as usize + y) * dw as usize + ox as usize) * 4;
-        dst[d..d + row].copy_from_slice(&src.rgba[s..s + row]);
+        dst[d..d + row].copy_from_slice(&src[s..s + row]);
     }
 }
 
@@ -170,6 +202,7 @@ impl VideoSource for TimelineVideo {
 
 struct ClipAudio {
     dec: AudioDecoder,
+    speed: f64,
     buf: VecDeque<f32>,
     /// Quellzeit des nächsten Samples in `buf`/Decoder.
     next_src: Time,
@@ -203,16 +236,24 @@ impl TimelineAudio {
         let count = (((to - from).0 + tick - 1) / tick) as usize;
         let count = count.min(BLOCK - offset);
         let expected = clip.source_time(from);
+        // Ein Ausgabe-Sample entspricht `tick * speed` Quellzeit.
+        let src_tick = tick as f64 * clip.speed;
 
-        let needs_seek = self.clips.get(&clip.id).is_none_or(|c| (c.next_src - expected).0.abs() > tick);
+        let needs_seek = self
+            .clips
+            .get(&clip.id)
+            .is_none_or(|c| c.speed != clip.speed || (c.next_src - expected).0.abs() as f64 > src_tick * 2.0);
         if needs_seek {
+            // Tempo über die Abtastrate: Quelle mit rate/speed decodieren und mit rate abspielen
+            // (Tonhöhe ändert sich mit, wie bei einem Tonband).
             let mut dec = match self.clips.remove(&clip.id) {
-                Some(c) => c.dec,
-                None => AudioDecoder::open(&media.path, self.rate)?,
+                Some(c) if c.speed == clip.speed => c.dec,
+                _ => AudioDecoder::open(&media.path, (self.rate as f64 / clip.speed).round() as u32)?,
             };
             dec.seek(expected)?;
-            self.clips.insert(clip.id.clone(), ClipAudio { dec, buf: VecDeque::new(), next_src: expected, eof: false });
+            self.clips.insert(clip.id.clone(), ClipAudio { dec, speed: clip.speed, buf: VecDeque::new(), next_src: expected, eof: false });
         }
+        let volume = clip.prop_at(ParamName::Volume, from) as f32;
         let ca = self.clips.get_mut(&clip.id).unwrap();
         while ca.buf.len() < count * 2 && !ca.eof {
             match ca.dec.next_chunk()? {
@@ -221,9 +262,9 @@ impl TimelineAudio {
             }
         }
         for s in &mut out[offset * 2..(offset + count) * 2] {
-            *s += ca.buf.pop_front().unwrap_or(0.0);
+            *s += ca.buf.pop_front().unwrap_or(0.0) * volume;
         }
-        ca.next_src = ca.next_src + Time(count as i64 * tick);
+        ca.next_src = ca.next_src + Time((count as f64 * src_tick).round() as i64);
         Ok(())
     }
 }
@@ -369,6 +410,62 @@ mod tests {
         assert_eq!(player.duration(), secs(5.0));
         let f = player.current_frame().unwrap();
         assert_eq!(f.pts, secs(3.5));
+    }
+
+    /// x-Schwerpunkt der Pixel, in denen sich zwei Bilder unterscheiden.
+    fn diff_centroid_x(a: &VideoFrame, b: &VideoFrame) -> Option<f64> {
+        let (mut sum, mut n) = (0.0, 0usize);
+        for (i, (pa, pb)) in a.rgba.chunks_exact(4).zip(b.rgba.chunks_exact(4)).enumerate() {
+            if pa.iter().zip(pb).any(|(x, y)| x.abs_diff(*y) > 40) {
+                sum += (i % a.width as usize) as f64;
+                n += 1;
+            }
+        }
+        (n > 50).then(|| sum / n as f64)
+    }
+
+    #[test]
+    fn picture_in_picture_with_animated_position() {
+        let mut p = (*project()).clone();
+        p.apply(&Edit::AddTrack { kind: TrackKind::Video }).unwrap();
+        let v2 = p.timeline.tracks[0].id.clone();
+        let img = p.media[1].id.clone();
+        p.apply(&Edit::AddClip { track_id: v2, media_id: img, start: Time::ZERO, source_in: None, source_out: Some(secs(2.0)) }).unwrap();
+        let pip = p.timeline.tracks[0].clips[0].id.clone();
+        let set = |p: &mut Project, param, value, at| p.apply(&Edit::SetParam { clip_id: pip.clone(), param, value, at: secs(at) }).unwrap();
+        set(&mut p, ParamName::Scale, 0.25, 0.0);
+        p.apply(&Edit::AddKeyframe { clip_id: pip.clone(), param: ParamName::X, at: Time::ZERO }).unwrap();
+        set(&mut p, ParamName::X, -600.0, 0.0);
+        set(&mut p, ParamName::X, 600.0, 1.5);
+
+        let mut without = p.clone();
+        set(&mut without, ParamName::Opacity, 0.0, 0.0);
+        let render = |p: &Project, t: f64| TimelineVideo::new(Arc::new(p.clone()), 480, 270).seek(secs(t)).unwrap().unwrap();
+        let start = diff_centroid_x(&render(&p, 0.0), &render(&without, 0.0)).expect("Bild-in-Bild sichtbar");
+        let mid = diff_centroid_x(&render(&p, 0.75), &render(&without, 0.75)).unwrap();
+        let end = diff_centroid_x(&render(&p, 1.5), &render(&without, 1.5)).unwrap();
+        // −600 / 0 / +600 Projektpixel = −150 / 0 / +150 Leinwandpixel um die Mitte (240)
+        assert!((start - 90.0).abs() < 25.0, "Start {start}");
+        assert!((mid - 240.0).abs() < 25.0, "Mitte {mid}");
+        assert!((end - 390.0).abs() < 25.0, "Ende {end}");
+    }
+
+    #[test]
+    fn volume_and_speed_affect_audio() {
+        let mut p = (*project()).clone();
+        let tone = p.timeline.tracks[1].clips[0].id.clone();
+        p.apply(&Edit::SetParam { clip_id: tone, param: ParamName::Volume, value: 0.0, at: Time::ZERO }).unwrap();
+        let video = p.timeline.tracks[0].clips[0].id.clone();
+        p.apply(&Edit::SetSpeed { clip_id: video, speed: 2.0 }).unwrap(); // 2 s Quelle → 1 s
+        let mut a = TimelineAudio::new(Arc::new(p), 48_000);
+        a.seek(Time::ZERO).unwrap();
+        let mut all = vec![];
+        while let Some(c) = a.next_chunk().unwrap() {
+            all.extend(c.samples);
+        }
+        let at = |s: f64| &all[(s * 96_000.0) as usize..(s * 96_000.0) as usize + 4800];
+        assert!(rms(at(0.5)) > 0.02, "Video-Ton im schnellen Clip hörbar");
+        assert!(rms(at(1.5)) < 0.001, "danach nur der stumm geschaltete Ton");
     }
 
     #[test]

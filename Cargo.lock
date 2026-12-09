@@ -917,6 +917,7 @@ version = "0.1.0"
 dependencies = [
  "editor-audio",
  "editor-core",
+ "editor-render",
  "ffmpeg-next",
  "image",
  "serde",

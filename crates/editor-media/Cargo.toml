@@ -10,4 +10,5 @@ thiserror.workspace = true
 serde.workspace = true
 editor-core.workspace = true
 editor-audio.workspace = true
+editor-render.workspace = true
 image = { version = "0.25.10", default-features = false, features = ["jpeg"] }
