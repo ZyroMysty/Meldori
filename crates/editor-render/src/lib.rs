@@ -1,11 +1,14 @@
 //! GPU-Compositing mit wgpu: Ebenen (Bilder) mit Transform und Deckkraft übereinanderlegen.
 //!
-//! Phase 3: Jede Ebene ist ein Rechteck mit vier Eckpunkten in Leinwandpixeln. Das Ergebnis
-//! wird zurückgelesen (Vorschau Stufe A, später Export). Effekt-Plugins (Phase 4) hängen sich
-//! als weitere Render-Durchgänge pro Ebene ein.
+//! Jede Ebene ist ein Rechteck mit vier Eckpunkten in Leinwandpixeln. Vorher läuft ihre
+//! Effektkette (Plugin-Shader, je ein oder mehrere Durchgänge) in der Auflösung der Quelle.
+//! Übergänge setzen zwei Ebenen zuerst einzeln auf leinwandgroße Zwischenbilder und mischen
+//! diese dann mit dem Übergangs-Shader. Das Ergebnis wird zurückgelesen (Vorschau, später Export).
 
 use bytemuck::{Pod, Zeroable};
 use std::collections::HashMap;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use wgpu::util::DeviceExt;
 
 #[derive(Debug, thiserror::Error)]
@@ -14,6 +17,25 @@ pub enum RenderError {
     NoAdapter,
     #[error("Grafikkarte: {0}")]
     Device(String),
+    #[error("Grafikkarte wurde zurückgesetzt")]
+    DeviceLost,
+}
+
+/// Ein Plugin-Shader mit seinen gepackten Parametern für dieses Bild.
+pub struct EffectProgram<'a> {
+    /// Eindeutiger Schlüssel (z. B. „meldori.vignette@1.0.0“) für den Pipeline-Cache.
+    pub key: &'a str,
+    /// Vollständiger, bereits geprüfter WGSL-Code (siehe `editor_plugin_api::shader_source`).
+    pub shader: &'a str,
+    pub passes: u32,
+    pub params: Vec<u8>,
+}
+
+/// Etwas, das auf die Leinwand gelegt wird.
+pub enum Item<'a> {
+    Layer(Layer<'a>),
+    /// `a` endet, `b` beginnt. Fehlt eine Seite, ist sie durchsichtig.
+    Transition { a: Option<Layer<'a>>, b: Option<Layer<'a>>, program: EffectProgram<'a>, progress: f32 },
 }
 
 /// Eine Ebene: RGBA8-Bild und seine vier Ecken (oben links, oben rechts, unten rechts, unten links)
@@ -24,6 +46,8 @@ pub struct Layer<'a> {
     pub height: u32,
     pub corners: [[f32; 2]; 4],
     pub opacity: f32,
+    /// Effektkette (oben zuerst).
+    pub effects: Vec<EffectProgram<'a>>,
 }
 
 /// Ecken eines Bildes `src_w`×`src_h`, das zuerst ins Projektformat eingepasst („contain“),
@@ -83,6 +107,16 @@ pub struct Compositor {
     textures: HashMap<(usize, u32, u32), wgpu::Texture>,
     target: Option<(u32, u32, wgpu::Texture, wgpu::Buffer)>,
     adapter_name: String,
+    effect_layout: wgpu::BindGroupLayout,
+    effect_pipeline_layout: wgpu::PipelineLayout,
+    /// Pipelines pro Plugin; `Err` = Shader von der Grafikkarte abgelehnt (wird übersprungen).
+    effect_pipelines: HashMap<String, Result<wgpu::RenderPipeline, String>>,
+    /// Zwischenbilder pro Größe; `scratch_used` zählt, wie viele in diesem Bild vergeben sind.
+    scratch: HashMap<(u32, u32), Vec<wgpu::Texture>>,
+    scratch_used: HashMap<(u32, u32), usize>,
+    lost: Arc<AtomicBool>,
+    /// Plugins, deren Shader die Grafikkarte abgelehnt hat (für Meldungen).
+    pub rejected: Vec<(String, String)>,
 }
 
 const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
@@ -172,7 +206,65 @@ impl Compositor {
             min_filter: wgpu::FilterMode::Linear,
             ..Default::default()
         });
-        Ok(Self { device, queue, pipeline, layout, sampler, textures: HashMap::new(), target: None, adapter_name })
+        let tex_entry = |binding| wgpu::BindGroupLayoutEntry {
+            binding,
+            visibility: wgpu::ShaderStages::FRAGMENT,
+            ty: wgpu::BindingType::Texture {
+                sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                view_dimension: wgpu::TextureViewDimension::D2,
+                multisampled: false,
+            },
+            count: None,
+        };
+        let uniform_entry = |binding| wgpu::BindGroupLayoutEntry {
+            binding,
+            visibility: wgpu::ShaderStages::FRAGMENT,
+            ty: wgpu::BindingType::Buffer { ty: wgpu::BufferBindingType::Uniform, has_dynamic_offset: false, min_binding_size: None },
+            count: None,
+        };
+        let effect_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("effect"),
+            entries: &[
+                tex_entry(0),
+                wgpu::BindGroupLayoutEntry {
+                    binding: 1,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                    count: None,
+                },
+                uniform_entry(2),
+                uniform_entry(3),
+                tex_entry(4),
+            ],
+        });
+        let effect_pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("effect"),
+            bind_group_layouts: &[Some(&effect_layout)],
+            ..Default::default()
+        });
+        let lost = Arc::new(AtomicBool::new(false));
+        let flag = lost.clone();
+        device.set_device_lost_callback(move |_, msg| {
+            eprintln!("Grafikkarte verloren: {msg}");
+            flag.store(true, Ordering::Relaxed);
+        });
+        Ok(Self {
+            device,
+            queue,
+            pipeline,
+            layout,
+            sampler,
+            textures: HashMap::new(),
+            target: None,
+            adapter_name,
+            effect_layout,
+            effect_pipeline_layout,
+            effect_pipelines: HashMap::new(),
+            scratch: HashMap::new(),
+            scratch_used: HashMap::new(),
+            lost,
+            rejected: vec![],
+        })
     }
 
     pub fn adapter_name(&self) -> &str {
@@ -220,43 +312,170 @@ impl Compositor {
         self.target = Some((w, h, texture, buffer));
     }
 
-    /// Legt die Ebenen (unterste zuerst) auf eine schwarze Leinwand und liefert RGBA8 ohne Padding.
-    pub fn compose(&mut self, width: u32, height: u32, layers: &[Layer]) -> Vec<u8> {
-        self.ensure_target(width, height);
-        let mut bind_groups = Vec::with_capacity(layers.len());
-        for (slot, l) in layers.iter().enumerate() {
-            let tex = self.source_texture(slot, l.width, l.height).clone();
-            self.queue.write_texture(
-                wgpu::TexelCopyTextureInfo { texture: &tex, mip_level: 0, origin: wgpu::Origin3d::ZERO, aspect: wgpu::TextureAspect::All },
-                l.rgba,
-                wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(l.width * 4), rows_per_image: Some(l.height) },
-                wgpu::Extent3d { width: l.width, height: l.height, depth_or_array_layers: 1 },
-            );
-            let to_clip = |[x, y]: [f32; 2]| [x / width as f32 * 2.0 - 1.0, 1.0 - y / height as f32 * 2.0, 0.0, 0.0];
-            let uniform = LayerUniform { corners: l.corners.map(to_clip), opacity: l.opacity.clamp(0.0, 1.0), _pad: [0.0; 3] };
-            let buffer = self.device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-                label: Some("layer"),
-                contents: bytemuck::bytes_of(&uniform),
-                usage: wgpu::BufferUsages::UNIFORM,
+    /// Ist die Grafikkarte verloren gegangen (Treiber-Reset)? Dann neuen Compositor anlegen.
+    pub fn is_lost(&self) -> bool {
+        self.lost.load(Ordering::Relaxed)
+    }
+
+    fn effect_pipeline(&mut self, key: &str, shader: &str) -> Option<wgpu::RenderPipeline> {
+        if !self.effect_pipelines.contains_key(key) {
+            let scope = self.device.push_error_scope(wgpu::ErrorFilter::Validation);
+            let module = self.device.create_shader_module(wgpu::ShaderModuleDescriptor {
+                label: Some(key),
+                source: wgpu::ShaderSource::Wgsl(shader.into()),
             });
-            let view = tex.create_view(&Default::default());
-            bind_groups.push(self.device.create_bind_group(&wgpu::BindGroupDescriptor {
-                label: Some("layer"),
-                layout: &self.layout,
-                entries: &[
-                    wgpu::BindGroupEntry { binding: 0, resource: buffer.as_entire_binding() },
-                    wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::TextureView(&view) },
-                    wgpu::BindGroupEntry { binding: 2, resource: wgpu::BindingResource::Sampler(&self.sampler) },
-                ],
+            let pipeline = self.device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                label: Some(key),
+                layout: Some(&self.effect_pipeline_layout),
+                vertex: wgpu::VertexState { module: &module, entry_point: Some("meldori_vs"), buffers: &[], compilation_options: Default::default() },
+                fragment: Some(wgpu::FragmentState {
+                    module: &module,
+                    entry_point: Some("meldori_fs"),
+                    targets: &[Some(wgpu::ColorTargetState { format: FORMAT, blend: None, write_mask: wgpu::ColorWrites::ALL })],
+                    compilation_options: Default::default(),
+                }),
+                primitive: wgpu::PrimitiveState::default(),
+                depth_stencil: None,
+                multisample: wgpu::MultisampleState::default(),
+                multiview_mask: None,
+                cache: None,
+            });
+            let result = match pollster::block_on(scope.pop()) {
+                None => Ok(pipeline),
+                Some(e) => {
+                    self.rejected.push((key.to_string(), e.to_string()));
+                    Err(e.to_string())
+                }
+            };
+            self.effect_pipelines.insert(key.to_string(), result);
+        }
+        self.effect_pipelines[key].as_ref().ok().cloned()
+    }
+
+    /// Zwischenbild der Größe w×h, in diesem Bild noch nicht vergeben.
+    fn scratch(&mut self, w: u32, h: u32) -> wgpu::Texture {
+        let used = self.scratch_used.entry((w, h)).or_insert(0);
+        let pool = self.scratch.entry((w, h)).or_default();
+        if *used >= pool.len() {
+            pool.push(self.device.create_texture(&wgpu::TextureDescriptor {
+                label: Some("scratch"),
+                size: wgpu::Extent3d { width: w, height: h, depth_or_array_layers: 1 },
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format: FORMAT,
+                usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::RENDER_ATTACHMENT,
+                view_formats: &[],
+                texture_binding_view_dimension: None,
             }));
         }
+        *used += 1;
+        pool[*used - 1].clone()
+    }
 
-        let (_, _, target, readback) = self.target.as_ref().unwrap();
-        let view = target.create_view(&Default::default());
+    /// Ein Shader-Durchgang: `src` (und `src_b`) → neues Zwischenbild der Größe w×h.
+    #[allow(clippy::too_many_arguments)]
+    fn run_program(&mut self, encoder: &mut wgpu::CommandEncoder, pipeline: &wgpu::RenderPipeline, src: &wgpu::Texture, src_b: &wgpu::Texture, params: &[u8], w: u32, h: u32, time: f32, progress: f32, pass: u32) -> wgpu::Texture {
+        let out = self.scratch(w, h);
+        let params_buf = self.device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: Some("params"), contents: params, usage: wgpu::BufferUsages::UNIFORM });
+        let frame = editor_plugin_api::pack_frame(w, h, time, progress, pass);
+        let frame_buf = self.device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: Some("frame"), contents: &frame, usage: wgpu::BufferUsages::UNIFORM });
+        let (va, vb) = (src.create_view(&Default::default()), src_b.create_view(&Default::default()));
+        let bg = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("effect"),
+            layout: &self.effect_layout,
+            entries: &[
+                wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(&va) },
+                wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::Sampler(&self.sampler) },
+                wgpu::BindGroupEntry { binding: 2, resource: params_buf.as_entire_binding() },
+                wgpu::BindGroupEntry { binding: 3, resource: frame_buf.as_entire_binding() },
+                wgpu::BindGroupEntry { binding: 4, resource: wgpu::BindingResource::TextureView(&vb) },
+            ],
+        });
+        let view = out.create_view(&Default::default());
+        let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+            label: Some("effect"),
+            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                view: &view,
+                depth_slice: None,
+                resolve_target: None,
+                ops: wgpu::Operations { load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT), store: wgpu::StoreOp::Store },
+            })],
+            ..Default::default()
+        });
+        pass.set_pipeline(pipeline);
+        pass.set_bind_group(0, &bg, &[]);
+        pass.draw(0..3, 0..1);
+        drop(pass);
+        out
+    }
+
+    /// Quelle hochladen und Effektkette anwenden; liefert die fertige Textur der Ebene.
+    fn prepare_layer(&mut self, encoder: &mut wgpu::CommandEncoder, slot: usize, l: &Layer, time: f32) -> wgpu::Texture {
+        let tex = self.source_texture(slot, l.width, l.height).clone();
+        self.queue.write_texture(
+            wgpu::TexelCopyTextureInfo { texture: &tex, mip_level: 0, origin: wgpu::Origin3d::ZERO, aspect: wgpu::TextureAspect::All },
+            l.rgba,
+            wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(l.width * 4), rows_per_image: Some(l.height) },
+            wgpu::Extent3d { width: l.width, height: l.height, depth_or_array_layers: 1 },
+        );
+        let mut current = tex;
+        for fx in &l.effects {
+            let Some(pipeline) = self.effect_pipeline(fx.key, fx.shader) else { continue };
+            for pass in 0..fx.passes.max(1) {
+                current = self.run_program(encoder, &pipeline, &current.clone(), &current.clone(), &fx.params, l.width, l.height, time, 0.0, pass);
+            }
+        }
+        current
+    }
+
+    /// Zeichnet eine fertige Ebenen-Textur mit Transform auf `target` (Inhalt bleibt erhalten,
+    /// außer `clear`).
+    fn draw_layer(&self, encoder: &mut wgpu::CommandEncoder, target: &wgpu::Texture, tw: u32, th: u32, tex: &wgpu::Texture, corners: [[f32; 2]; 4], opacity: f32, clear: bool) {
+        let to_clip = |[x, y]: [f32; 2]| [x / tw as f32 * 2.0 - 1.0, 1.0 - y / th as f32 * 2.0, 0.0, 0.0];
+        let uniform = LayerUniform { corners: corners.map(to_clip), opacity: opacity.clamp(0.0, 1.0), _pad: [0.0; 3] };
+        let buffer = self.device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: Some("layer"), contents: bytemuck::bytes_of(&uniform), usage: wgpu::BufferUsages::UNIFORM });
+        let view = tex.create_view(&Default::default());
+        let bg = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("layer"),
+            layout: &self.layout,
+            entries: &[
+                wgpu::BindGroupEntry { binding: 0, resource: buffer.as_entire_binding() },
+                wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::TextureView(&view) },
+                wgpu::BindGroupEntry { binding: 2, resource: wgpu::BindingResource::Sampler(&self.sampler) },
+            ],
+        });
+        let target_view = target.create_view(&Default::default());
+        let load = if clear { wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT) } else { wgpu::LoadOp::Load };
+        let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+            label: Some("layer"),
+            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                view: &target_view,
+                depth_slice: None,
+                resolve_target: None,
+                ops: wgpu::Operations { load, store: wgpu::StoreOp::Store },
+            })],
+            ..Default::default()
+        });
+        pass.set_pipeline(&self.pipeline);
+        pass.set_bind_group(0, &bg, &[]);
+        pass.draw(0..6, 0..1);
+    }
+
+    /// Legt die Elemente (unterstes zuerst) auf eine schwarze Leinwand und liefert RGBA8 ohne Padding.
+    /// `time` (Sekunden) steht Effekten als `frame.time` zur Verfügung.
+    pub fn compose(&mut self, width: u32, height: u32, items: &[Item], time: f32) -> Result<Vec<u8>, RenderError> {
+        if self.is_lost() {
+            return Err(RenderError::DeviceLost);
+        }
+        self.ensure_target(width, height);
+        self.scratch_used.clear();
+        let target = self.target.as_ref().unwrap().2.clone();
         let mut encoder = self.device.create_command_encoder(&Default::default());
         {
-            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-                label: Some("compose"),
+            let view = target.create_view(&Default::default());
+            encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("clear"),
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
                     view: &view,
                     depth_slice: None,
@@ -265,12 +484,54 @@ impl Compositor {
                 })],
                 ..Default::default()
             });
-            pass.set_pipeline(&self.pipeline);
-            for bg in &bind_groups {
-                pass.set_bind_group(0, bg, &[]);
-                pass.draw(0..6, 0..1);
+        }
+        let full = [[0.0, 0.0], [width as f32, 0.0], [width as f32, height as f32], [0.0, height as f32]];
+        let mut slot = 0;
+        for item in items {
+            match item {
+                Item::Layer(l) => {
+                    let tex = self.prepare_layer(&mut encoder, slot, l, time);
+                    slot += 1;
+                    self.draw_layer(&mut encoder, &target, width, height, &tex, l.corners, l.opacity, false);
+                }
+                Item::Transition { a, b, program, progress } => {
+                    // Beide Seiten auf leinwandgroße, durchsichtige Zwischenbilder setzen
+                    let mut sides = Vec::with_capacity(2);
+                    for side in [a, b] {
+                        let canvas = self.scratch(width, height);
+                        let mut cleared = false;
+                        if let Some(l) = side {
+                            let tex = self.prepare_layer(&mut encoder, slot, l, time);
+                            slot += 1;
+                            self.draw_layer(&mut encoder, &canvas, width, height, &tex, l.corners, l.opacity, true);
+                            cleared = true;
+                        }
+                        if !cleared {
+                            let view = canvas.create_view(&Default::default());
+                            encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                                label: Some("leer"),
+                                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                                    view: &view,
+                                    depth_slice: None,
+                                    resolve_target: None,
+                                    ops: wgpu::Operations { load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT), store: wgpu::StoreOp::Store },
+                                })],
+                                ..Default::default()
+                            });
+                        }
+                        sides.push(canvas);
+                    }
+                    let mixed = match self.effect_pipeline(program.key, program.shader) {
+                        Some(p) => self.run_program(&mut encoder, &p, &sides[0], &sides[1], &program.params, width, height, time, *progress, 0),
+                        // Übergang unbrauchbar → harter Schnitt
+                        None => sides[if *progress < 0.5 { 0 } else { 1 }].clone(),
+                    };
+                    self.draw_layer(&mut encoder, &target, width, height, &mixed, full, 1.0, false);
+                }
             }
         }
+
+        let (_, _, target, readback) = self.target.as_ref().unwrap();
         encoder.copy_texture_to_buffer(
             wgpu::TexelCopyTextureInfo { texture: target, mip_level: 0, origin: wgpu::Origin3d::ZERO, aspect: wgpu::TextureAspect::All },
             wgpu::TexelCopyBufferInfo {
@@ -284,6 +545,9 @@ impl Compositor {
         let slice = readback.slice(..);
         slice.map_async(wgpu::MapMode::Read, |_| {});
         let _ = self.device.poll(wgpu::PollType::wait_indefinitely());
+        if self.is_lost() {
+            return Err(RenderError::DeviceLost);
+        }
         let mut out = Vec::with_capacity((width * height * 4) as usize);
         {
             let data = slice.get_mapped_range().expect("Puffer ist gemappt");
@@ -294,7 +558,7 @@ impl Compositor {
             }
         }
         readback.unmap();
-        out
+        Ok(out)
     }
 }
 
@@ -336,11 +600,11 @@ mod tests {
         let red = solid(16, 9, [255, 0, 0, 255]);
         let blue = solid(16, 9, [0, 0, 255, 255]);
         let layers = [
-            Layer { rgba: &red, width: 16, height: 9, corners: place(64.0, 36.0, 16.0, 9.0, 0.0, 0.0, 1.0, 0.0), opacity: 1.0 },
+            Item::Layer(Layer { rgba: &red, width: 16, height: 9, corners: place(64.0, 36.0, 16.0, 9.0, 0.0, 0.0, 1.0, 0.0), opacity: 1.0, effects: vec![] }),
             // Bild-in-Bild: Viertelgröße, unten rechts, halb durchsichtig
-            Layer { rgba: &blue, width: 16, height: 9, corners: place(64.0, 36.0, 16.0, 9.0, 20.0, 10.0, 0.25, 0.0), opacity: 0.5 },
+            Item::Layer(Layer { rgba: &blue, width: 16, height: 9, corners: place(64.0, 36.0, 16.0, 9.0, 20.0, 10.0, 0.25, 0.0), opacity: 0.5, effects: vec![] }),
         ];
-        let img = c.compose(w, h, &layers);
+        let img = c.compose(w, h, &layers, 0.0).unwrap();
         assert_eq!(img.len(), (w * h * 4) as usize);
         assert_eq!(px(&img, w, 4, 4), [255, 0, 0, 255], "Hintergrund rot");
         let mix = px(&img, w, 52, 28);
@@ -350,7 +614,87 @@ mod tests {
     #[test]
     fn empty_canvas_is_black_and_sizes_can_change() {
         let mut c = Compositor::new().unwrap();
-        assert!(c.compose(10, 10, &[]).chunks(4).all(|p| p == [0, 0, 0, 255]));
-        assert_eq!(c.compose(70, 3, &[]).len(), 70 * 3 * 4);
+        assert!(c.compose(10, 10, &[], 0.0).unwrap().chunks(4).all(|p| p == [0, 0, 0, 255]));
+        assert_eq!(c.compose(70, 3, &[], 0.0).unwrap().len(), 70 * 3 * 4);
+    }
+
+    // ------------------------------------------------------------ Plugins
+
+    use editor_plugin_api::{Manifest, shader_source};
+    use std::collections::BTreeMap;
+
+    fn builtin(slug: &str) -> (Manifest, String) {
+        let dir = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../plugins-builtin").join(slug);
+        let m = Manifest::parse(&std::fs::read_to_string(dir.join("manifest.json")).unwrap()).unwrap();
+        let code = std::fs::read_to_string(dir.join(&m.entry.shader)).unwrap();
+        let src = shader_source(&m, &code);
+        (m, src)
+    }
+
+    fn gradient(w: u32, h: u32) -> Vec<u8> {
+        (0..w * h).flat_map(|i| [((i % w) * 255 / w) as u8, ((i / w) * 255 / h) as u8, 128, 255]).collect()
+    }
+
+    fn full(w: f32, h: f32) -> [[f32; 2]; 4] {
+        [[0.0, 0.0], [w, 0.0], [w, h], [0.0, h]]
+    }
+
+    #[test]
+    fn every_builtin_effect_renders_and_changes_the_image() {
+        let mut c = Compositor::new().unwrap();
+        let (w, h) = (64u32, 36u32);
+        let src = gradient(w, h);
+        let plain = c.compose(w, h, &[Item::Layer(Layer { rgba: &src, width: w, height: h, corners: full(64.0, 36.0), opacity: 1.0, effects: vec![] })], 0.0).unwrap();
+        let dir = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../plugins-builtin");
+        let mut checked = 0;
+        for entry in std::fs::read_dir(dir).unwrap().flatten() {
+            let slug = entry.file_name().to_string_lossy().into_owned();
+            let (m, shader) = builtin(&slug);
+            if m.kind != editor_plugin_api::PluginKind::VideoEffect {
+                continue;
+            }
+            // Werte so wählen, dass jeder Effekt sichtbar etwas tut
+            let mut v: BTreeMap<String, Vec<f64>> = BTreeMap::new();
+            for (k, val) in [("brightness", 0.3), ("saturation", 0.0), ("temperature", 1.0), ("radius", 20.0), ("amount", 1.0), ("size", 8.0), ("tolerance", 0.9)] {
+                v.insert(k.into(), vec![val]);
+            }
+            v.insert("key".into(), vec![0.5, 0.5, 0.5, 1.0]);
+            let key = format!("{}@{}", m.id, m.version);
+            let fx = EffectProgram { key: &key, shader: &shader, passes: m.passes, params: m.pack_params(&v) };
+            let out = c.compose(w, h, &[Item::Layer(Layer { rgba: &src, width: w, height: h, corners: full(64.0, 36.0), opacity: 1.0, effects: vec![fx] })], 1.0).unwrap();
+            assert_ne!(out, plain, "{slug} verändert das Bild nicht");
+            checked += 1;
+        }
+        assert_eq!(checked, 12);
+        assert!(c.rejected.is_empty(), "{:?}", c.rejected);
+    }
+
+    #[test]
+    fn transition_progress_goes_from_a_to_b() {
+        let mut c = Compositor::new().unwrap();
+        let (w, h) = (32u32, 18u32);
+        let red = solid(w, h, [255, 0, 0, 255]);
+        let blue = solid(w, h, [0, 0, 255, 255]);
+        let (m, shader) = builtin("crossfade");
+        let layer = |rgba| Layer { rgba, width: w, height: h, corners: full(32.0, 18.0), opacity: 1.0, effects: vec![] };
+        let at = |c: &mut Compositor, p: f32| {
+            let item = Item::Transition { a: Some(layer(&red)), b: Some(layer(&blue)), program: EffectProgram { key: "x@1", shader: &shader, passes: 1, params: m.pack_params(&BTreeMap::new()) }, progress: p };
+            px(&c.compose(w, h, &[item], 0.0).unwrap(), w, 16, 9)
+        };
+        assert_eq!(at(&mut c, 0.0), [255, 0, 0, 255]);
+        assert_eq!(at(&mut c, 1.0), [0, 0, 255, 255]);
+        let mid = at(&mut c, 0.5);
+        assert!((120..=135).contains(&mid[0]) && (120..=135).contains(&mid[2]), "{mid:?}");
+    }
+
+    #[test]
+    fn shader_rejected_by_gpu_is_skipped() {
+        let mut c = Compositor::new().unwrap();
+        let src = solid(8, 8, [10, 20, 30, 255]);
+        // Absichtlich kaputt (kommt so nie durch die naga-Prüfung, hier direkt an die GPU)
+        let fx = EffectProgram { key: "kaputt@1", shader: "das ist kein wgsl", passes: 1, params: vec![0; 16] };
+        let out = c.compose(8, 8, &[Item::Layer(Layer { rgba: &src, width: 8, height: 8, corners: full(8.0, 8.0), opacity: 1.0, effects: vec![fx] })], 0.0).unwrap();
+        assert_eq!(px(&out, 8, 4, 4), [10, 20, 30, 255], "Effekt übersprungen, Bild bleibt");
+        assert_eq!(c.rejected.len(), 1);
     }
 }
