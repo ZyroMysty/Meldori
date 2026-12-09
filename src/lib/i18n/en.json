@@ -1,12 +1,14 @@
 {
-  "app.subtitle": "Skeleton – phase 0",
-  "status.loading": "Loading FFmpeg …",
-  "status.ok": "FFmpeg loaded",
-  "status.error": "FFmpeg could not be loaded",
   "status.gpl": "Warning: FFmpeg was built under GPL!",
-  "info.versions": "Versions",
-  "info.license": "License",
-  "info.encoders": "Available encoders",
-  "info.none": "none",
-  "lang.switch": "Deutsch"
+  "lang.switch": "Deutsch",
+  "media.title": "Media",
+  "media.import": "Import",
+  "media.importing": "Loading …",
+  "media.empty": "No media yet. Drop files here or click “Import”.",
+  "media.filter": "Video, audio, images",
+  "media.audio": "Audio",
+  "media.failed": "Not imported:",
+  "preview.empty": "Pick a media file on the left.",
+  "preview.play": "Play",
+  "preview.pause": "Pause"
 }

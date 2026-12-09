@@ -1,12 +1,14 @@
 {
-  "app.subtitle": "Grundgerüst – Phase 0",
-  "status.loading": "FFmpeg wird geladen …",
-  "status.ok": "FFmpeg geladen",
-  "status.error": "FFmpeg konnte nicht geladen werden",
   "status.gpl": "Achtung: FFmpeg ist unter GPL gebaut!",
-  "info.versions": "Versionen",
-  "info.license": "Lizenz",
-  "info.encoders": "Verfügbare Encoder",
-  "info.none": "keine",
-  "lang.switch": "English"
+  "lang.switch": "English",
+  "media.title": "Medien",
+  "media.import": "Importieren",
+  "media.importing": "Lädt …",
+  "media.empty": "Noch keine Medien. Dateien hierher ziehen oder „Importieren“ klicken.",
+  "media.filter": "Video, Audio, Bilder",
+  "media.audio": "Audio",
+  "media.failed": "Nicht importiert:",
+  "preview.empty": "Wähle links ein Medium aus.",
+  "preview.play": "Abspielen",
+  "preview.pause": "Pause"
 }

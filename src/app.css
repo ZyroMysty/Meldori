@@ -7,7 +7,8 @@
   --muted: #9a9aa8;
   --accent: #aa8bff;
   --ok: #34d399;
-  --bad: #f87171;
+  --bad: #ff8ea8;
+  --cream: #ffe5bd;
   font-family: 'Segoe UI Variable', 'Segoe UI', system-ui, sans-serif;
   font-size: 14px;
   background: var(--bg);
@@ -15,3 +16,14 @@
 }
 * { box-sizing: border-box; }
 html, body, #app { margin: 0; height: 100%; }
+button {
+  font: inherit;
+  color: var(--text);
+  background: #2d2650;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 5px 12px;
+  cursor: pointer;
+}
+button:hover:not(:disabled) { border-color: var(--accent); }
+button:disabled { opacity: 0.5; cursor: default; }
