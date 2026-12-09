@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Dialog from './Dialog.svelte';
   import { save } from '@tauri-apps/plugin-dialog';
   import { revealItemInDir } from '@tauri-apps/plugin-opener';
   import * as api from './api';
@@ -103,12 +104,7 @@
   const mmss = (s: number) => `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, '0')}`;
 </script>
 
-<div class="backdrop" role="presentation" onclick={(e) => e.target === e.currentTarget && (exporting.dialogOpen = false)}>
-  <div class="dialog" role="dialog" aria-label={t('export.title')}>
-    <header>
-      <h2>{t('export.title')}</h2>
-      <button class="x" onclick={() => (exporting.dialogOpen = false)} aria-label={t('export.close')}>✕</button>
-    </header>
+<Dialog title={t('export.title')} onclose={() => (exporting.dialogOpen = false)} width={460}>
 
     {#if exporting.running}
       <div class="progress">
@@ -171,15 +167,9 @@
         <button class="primary" disabled={duration <= 0} onclick={start}>{t('export.start')}</button>
       </footer>
     {/if}
-  </div>
-</div>
+</Dialog>
 
 <style>
-  .backdrop { position: fixed; inset: 0; background: rgba(8, 6, 16, 0.6); display: grid; place-items: center; z-index: 20; }
-  .dialog { width: 460px; max-width: 95vw; background: var(--panel); border: 1px solid var(--border); border-radius: 14px; padding: 18px 20px; display: flex; flex-direction: column; gap: 12px; }
-  header { display: flex; align-items: center; }
-  h2 { margin: 0; font-size: 17px; flex: 1; }
-  .x { border: none; background: none; }
   .field { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--muted); }
   select, .range input[type='number'] { background: #120f1f; color: var(--text); border: 1px solid var(--border); border-radius: 8px; padding: 5px 8px; font: inherit; font-size: 13px; }
   .range input[type='number'] { width: 70px; }

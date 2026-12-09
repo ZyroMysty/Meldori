@@ -204,7 +204,7 @@ export const pluginInspect = (path: string) => invoke<InstallPreview>('plugin_in
 export const pluginInstall = (path: string) => invoke<PackInfo>('plugin_install', { path });
 export const pluginUninstall = (id: string) => invoke<void>('plugin_uninstall', { id });
 export const devFolderSet = (path: string | null) => invoke<void>('dev_folder_set', { path });
-export const pendingPacks = () => invoke<string[]>('pending_packs');
+export const pendingFiles = () => invoke<string[]>('pending_files');
 export const catalogGet = () => invoke<CatalogView>('catalog_get');
 export const catalogRefresh = () => invoke<void>('catalog_refresh');
 export const catalogSetLocation = (location: string | null) => invoke<void>('catalog_set_location', { location });

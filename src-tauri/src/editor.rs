@@ -75,7 +75,12 @@ pub fn clear_autosave(app: &AppHandle) {
 /// Speichert alle 30 s, falls sich seit dem letzten Autosave etwas geändert hat und ungespeichert ist.
 pub fn start_autosave(app: AppHandle) {
     std::thread::spawn(move || loop {
-        std::thread::sleep(AUTOSAVE_EVERY);
+        // Abstand aus den Einstellungen (0 = aus; dann nur selten nachsehen, ob es wieder an ist)
+        let every = app.state::<crate::settings::Settings>().get().autosave_seconds;
+        std::thread::sleep(if every == 0 { AUTOSAVE_EVERY } else { Duration::from_secs(every.max(5)) });
+        if every == 0 {
+            continue;
+        }
         let editor = app.state::<Editor>();
         let (project, state) = {
             let doc = editor.doc.lock().unwrap();

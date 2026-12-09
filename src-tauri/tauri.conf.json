@@ -26,15 +26,49 @@
   },
   "bundle": {
     "active": true,
-    "targets": ["nsis"],
-    "fileAssociations": [
-      { "ext": ["meldpack"], "name": "Meldori-Plugin", "description": "Meldori Plugin-Paket", "role": "Viewer" }
+    "targets": [
+      "nsis"
     ],
-    "icon": ["icons/32x32.png", "icons/128x128.png", "icons/128x128@2x.png", "icons/icon.ico"],
+    "fileAssociations": [
+      {
+        "ext": [
+          "meld"
+        ],
+        "name": "Meldori-Projekt",
+        "description": "Meldori Projekt",
+        "role": "Editor"
+      },
+      {
+        "ext": [
+          "meldpack"
+        ],
+        "name": "Meldori-Plugin",
+        "description": "Meldori Plugin-Paket",
+        "role": "Viewer"
+      }
+    ],
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.ico"
+    ],
     "resources": {
       "../third_party/ffmpeg/bin/*.dll": "./",
       "../third_party/ffmpeg/LICENSE.txt": "licenses/FFmpeg-LICENSE.txt",
       "../plugins-builtin/": "plugins-builtin/"
+    },
+    "createUpdaterArtifacts": true
+  },
+  "plugins": {
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IEZEMzBBMzk1Rjc0QTE0RTAKUldUZ0ZFcjNsYU13L2NpbG5XV212NEx3a211Y1VTOTBONS9MNWRuRWJuTFZHVWgwTjlYblBaL1MK",
+      "endpoints": [
+        "https://github.com/ZyroMysty/Meldori/releases/latest/download/latest.json"
+      ],
+      "windows": {
+        "installMode": "passive"
+      }
     }
   }
 }

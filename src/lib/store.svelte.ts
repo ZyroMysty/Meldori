@@ -74,6 +74,11 @@ export async function openProject() {
   if (typeof path === 'string') await run(api.projectOpen(path));
 }
 
+/** Projekt aus einer Datei öffnen (Doppelklick im Explorer). */
+export async function openProjectPath(path: string) {
+  if (await confirmDiscard()) await run(api.projectOpen(path));
+}
+
 export async function saveProject(as = false) {
   let path: string | null = null;
   if (as || !editor.view?.file) {

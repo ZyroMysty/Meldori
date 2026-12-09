@@ -5,6 +5,7 @@ mod editor;
 mod export;
 mod playback;
 mod plugins;
+mod settings;
 
 use editor_media::FfmpegInfo;
 use tauri::Manager;
@@ -21,9 +22,9 @@ pub fn run() {
         // Zweiter Start (z. B. Doppelklick auf ein .meldpack): Datei an das laufende Fenster geben.
         .plugin(tauri_plugin_single_instance::init(|app, argv, _cwd| {
             use tauri::{Emitter, Manager};
-            let packs = plugins::packs_in_args(&argv);
-            if !packs.is_empty() {
-                let _ = app.emit("open-packs", packs);
+            let files = plugins::files_in_args(&argv);
+            if !files.is_empty() {
+                let _ = app.emit("open-files", files);
             }
             if let Some(w) = app.get_webview_window("main") {
                 let _ = w.unminimize();
@@ -31,17 +32,23 @@ pub fn run() {
             }
         }))
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
+        .plugin(tauri_plugin_process::init())
         .plugin(tauri_plugin_opener::init())
         .manage(editor::Editor::default())
         .manage(export::Exports::default())
-        .manage(plugins::PendingOpen(std::sync::Mutex::new(plugins::packs_in_args(&args))))
+        .manage(plugins::PendingOpen(std::sync::Mutex::new(plugins::files_in_args(&args))))
         .setup(|app| {
             let handle = app.handle().clone();
             // Katalog zuerst: setzt die vertrauten Schlüssel, bevor Plugins geprüft werden
             app.manage(catalog::Catalog::init(&handle));
             let plugins = plugins::Plugins::load(&handle);
+            let settings = settings::Settings::load(&handle);
             plugins::preload_fonts();
-            app.manage(playback::Playback::new(plugins.registry.clone()));
+            let playback = playback::Playback::new(plugins.registry.clone());
+            playback.set_quality(settings.get().preview_quality);
+            app.manage(playback);
+            app.manage(settings);
             app.manage(plugins);
             app.state::<playback::Playback>().reload(app.state::<editor::Editor>().project());
             plugins::watch_dev_folder(handle.clone());
@@ -70,7 +77,9 @@ pub fn run() {
             plugins::plugin_install,
             plugins::plugin_uninstall,
             plugins::dev_folder_set,
-            plugins::pending_packs,
+            plugins::pending_files,
+            settings::settings_get,
+            settings::settings_set,
             catalog::catalog_get,
             catalog::catalog_refresh,
             catalog::catalog_set_location,

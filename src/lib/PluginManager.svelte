@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Dialog from './Dialog.svelte';
   import { open } from '@tauri-apps/plugin-dialog';
   import { chooseDevFolder, label, manager, pickPack, pluginById, plugins, setDevFolder, uninstall } from './plugins.svelte';
   import { catalog, catalogImage, installFromCatalog, refreshCatalog, setAutoUpdate, setCatalogLocation } from './catalog.svelte';
@@ -57,13 +58,8 @@
   }
 </script>
 
-<div class="backdrop" role="presentation" onclick={(e) => e.target === e.currentTarget && (manager.open = false)}>
-  <div class="dialog" role="dialog" aria-modal="true" aria-labelledby="pm-title">
-    <header>
-      <h2 id="pm-title">{t('plugins.manage')}</h2>
-      <button onclick={pickPack}>{t('plugins.installFile')}</button>
-      <button class="x" onclick={() => (manager.open = false)} aria-label={t('common.close')}>✕</button>
-    </header>
+<Dialog title={t('plugins.manage')} labelId="pm-title" onclose={() => (manager.open = false)} width={620} height="85vh">
+  {#snippet tools()}<button onclick={pickPack}>{t('plugins.installFile')}</button>{/snippet}
 
     <nav class="tabs">
       <button class:active={tab === 'discover'} onclick={() => (tab = 'discover')}>{t('catalog.discover')}</button>
@@ -182,16 +178,10 @@
         {/if}
       </div>
     {/if}
-  </div>
-</div>
+</Dialog>
 
 <style>
-  .backdrop { position: fixed; inset: 0; background: rgba(8, 6, 16, 0.6); display: grid; place-items: center; z-index: 20; }
-  .dialog { width: 620px; max-width: 95vw; height: 85vh; background: var(--panel); border: 1px solid var(--border); border-radius: 14px; padding: 18px 20px; display: flex; flex-direction: column; gap: 10px; }
-  header { display: flex; align-items: center; gap: 8px; }
-  h2 { margin: 0; font-size: 17px; flex: 1; }
   h3 { margin: 10px 0 4px; font-size: 13px; }
-  .x { border: none; background: none; }
   .tabs { display: flex; gap: 6px; }
   .tabs button { border-radius: 8px; }
   .tabs .active { border-color: var(--accent); color: var(--accent); }

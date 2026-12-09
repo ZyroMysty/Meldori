@@ -319,20 +319,20 @@ pub fn watch_dev_folder(app: AppHandle) {
 
 // ---------------------------------------------------------------- Dateien beim Start
 
-/// `.meldpack`-Dateien aus der Befehlszeile (Doppelklick im Explorer).
-pub fn packs_in_args(args: &[String]) -> Vec<PathBuf> {
+/// `.meldpack`- und `.meld`-Dateien aus der Befehlszeile (Doppelklick im Explorer).
+pub fn files_in_args(args: &[String]) -> Vec<PathBuf> {
     args.iter()
         .skip(1)
         .map(PathBuf::from)
-        .filter(|p| p.extension().is_some_and(|e| e.eq_ignore_ascii_case(pack::EXTENSION)))
+        .filter(|p| p.extension().is_some_and(|e| e.eq_ignore_ascii_case(pack::EXTENSION) || e.eq_ignore_ascii_case("meld")))
         .collect()
 }
 
 #[derive(Default)]
 pub struct PendingOpen(pub Mutex<Vec<PathBuf>>);
 
-/// Vom Start übergebene Pakete abholen (die Oberfläche fragt einmal, wenn sie bereit ist).
+/// Beim Start übergebene Dateien abholen (die Oberfläche fragt einmal, wenn sie bereit ist).
 #[tauri::command]
-pub fn pending_packs(pending: State<'_, PendingOpen>) -> Vec<PathBuf> {
+pub fn pending_files(pending: State<'_, PendingOpen>) -> Vec<PathBuf> {
     std::mem::take(&mut *pending.0.lock().unwrap())
 }

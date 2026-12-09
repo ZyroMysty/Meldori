@@ -9,9 +9,6 @@ use std::sync::{Arc, Mutex, RwLock};
 use tauri::State;
 use tauri::ipc::Response;
 
-/// Vorschau-Auflösung (Stufe A). Größere Quellen werden verkleinert.
-const PREVIEW_W: u32 = 960;
-const PREVIEW_H: u32 = 540;
 /// Kopf vor den Pixeln in `player_frame`.
 const HEADER_LEN: usize = 24;
 
@@ -20,6 +17,8 @@ pub struct Playback {
     audio: Option<Arc<AudioOutput>>,
     player: Mutex<Option<Player>>,
     project: Mutex<Option<SharedProject>>,
+    /// Vorschau-Auflösung (Einstellung „Vorschauqualität“). Größere Quellen werden verkleinert.
+    size: Mutex<(u32, u32)>,
 }
 
 impl Playback {
@@ -31,7 +30,11 @@ impl Playback {
                 None
             }
         };
-        Self { plugins, audio, player: Mutex::new(None), project: Mutex::new(None) }
+        Self { plugins, audio, player: Mutex::new(None), project: Mutex::new(None), size: Mutex::new(crate::settings::PreviewQuality::Half.size()) }
+    }
+
+    pub fn set_quality(&self, q: crate::settings::PreviewQuality) {
+        *self.size.lock().unwrap() = q.size();
     }
 
     /// Zeigt eine geänderte Timeline: Projekt austauschen und aktuelles Bild neu berechnen.
@@ -61,7 +64,8 @@ impl Playback {
         let pos = pos.min(project.timeline.duration());
         let shared: SharedProject = Arc::new(RwLock::new(Arc::new(project)));
         *self.project.lock().unwrap() = Some(shared.clone());
-        match timeline_player(shared, self.plugins.clone(), self.audio.clone(), PREVIEW_W, PREVIEW_H, pos) {
+        let (w, h) = *self.size.lock().unwrap();
+        match timeline_player(shared, self.plugins.clone(), self.audio.clone(), w, h, pos) {
             Ok(p) => {
                 if playing {
                     p.play();

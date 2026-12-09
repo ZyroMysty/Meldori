@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Dialog from './Dialog.svelte';
   import { closeInstall, confirmInstall, installing, label } from './plugins.svelte';
   import { t } from './i18n/index.svelte';
 
@@ -7,12 +8,7 @@
   const kindLabel = (k: string) => t(`plugins.kind.${k}`);
 </script>
 
-<div class="backdrop" role="presentation" onclick={(e) => e.target === e.currentTarget && !installing.busy && closeInstall()}>
-  <div class="dialog" role="dialog" aria-modal="true" aria-labelledby="install-title">
-    <header>
-      <h2 id="install-title">{t('plugins.installTitle')}</h2>
-      <button class="x" onclick={closeInstall} disabled={installing.busy} aria-label={t('common.close')}>✕</button>
-    </header>
+<Dialog title={t('plugins.installTitle')} labelId="install-title" onclose={closeInstall} closable={!installing.busy} width={440}>
 
     {#if installing.busy && !p}
       <p class="muted">{t('plugins.checking')} {file}</p>
@@ -54,15 +50,9 @@
         </button>
       </footer>
     {/if}
-  </div>
-</div>
+</Dialog>
 
 <style>
-  .backdrop { position: fixed; inset: 0; background: rgba(8, 6, 16, 0.6); display: grid; place-items: center; z-index: 30; }
-  .dialog { width: 440px; max-width: 95vw; background: var(--panel); border: 1px solid var(--border); border-radius: 14px; padding: 18px 20px; display: flex; flex-direction: column; gap: 10px; }
-  header { display: flex; align-items: center; }
-  h2 { margin: 0; font-size: 17px; flex: 1; }
-  .x { border: none; background: none; }
   .info { display: flex; flex-direction: column; gap: 3px; }
   .info strong { font-size: 16px; }
   code { font-size: 11px; color: var(--muted); }

@@ -15,7 +15,14 @@
   import { appReady, ffmpegInfo, seconds, timelineDuration } from './lib/api';
   import * as store from './lib/store.svelte';
   import { editor } from './lib/store.svelte';
-  import { i18n, setLocale, t } from './lib/i18n/index.svelte';
+  import { t } from './lib/i18n/index.svelte';
+  import { isPack, requestInstall } from './lib/plugins.svelte';
+  import { listen } from '@tauri-apps/api/event';
+  import { loadSettings, settings } from './lib/settings.svelte';
+  import { checkForUpdate, updater } from './lib/updater.svelte';
+  import SettingsDialog from './lib/SettingsDialog.svelte';
+  import UpdateDialog from './lib/UpdateDialog.svelte';
+  import { pendingFiles } from './lib/api';
 
   let preview: Preview;
   let timeline: Timeline;
@@ -28,10 +35,24 @@
   // Sicherheitsnetz: FFmpeg darf nie unter GPL gebaut sein (siehe PLAN.md).
   ffmpegInfo().then((i) => (gplWarning = /GPL/i.test(i.license) && !/LGPL/i.test(i.license)));
 
+  /** Dateien aus dem Explorer: Pakete installieren, Projekte öffnen. */
+  function openFiles(paths: string[]) {
+    const pack = paths.find(isPack);
+    if (pack) requestInstall(pack);
+    const project = paths.find((p) => /\.meld$/i.test(p));
+    if (project) store.openProjectPath(project);
+  }
+
   $effect(() => {
-    store.refresh().then(() => {
+    store.refresh().then(async () => {
       appReady(); // Start erfolgreich → kein abgesicherter Modus beim nächsten Mal
-      return store.checkRecovery();
+      await store.checkRecovery();
+      openFiles(await pendingFiles()); // Doppelklick auf .meld/.meldpack beim Start
+    });
+    listen<string[]>('open-files', (e) => openFiles(e.payload));
+    loadSettings().then(() => {
+      // Kurz nach dem Start leise nach Updates suchen (nicht im Entwicklungsmodus)
+      if (settings.checkUpdates && !import.meta.env.DEV) setTimeout(() => checkForUpdate(true), 4000);
     });
     loadPlugins();
     listenCatalog();
@@ -51,7 +72,9 @@
   });
 
   function onkey(e: KeyboardEvent) {
-    if (e.target instanceof Element && e.target.closest('input, textarea')) return;
+    if (e.target instanceof Element && e.target.closest('input, textarea, select')) return;
+    // Offener Dialog: Tastenkürzel des Editors aus (Leertaste soll den fokussierten Knopf drücken)
+    if (document.querySelector('[aria-modal="true"]')) return;
     const ctrl = e.ctrlKey || e.metaKey;
     const k = e.key.toLowerCase();
     const actions: Record<string, () => unknown> = ctrl
@@ -106,7 +129,10 @@
     <button class="export" onclick={() => (exporting.dialogOpen = true)}>
       {exporting.running && exporting.progress ? `${t('export.title')} ${Math.floor((exporting.progress.done / Math.max(1, exporting.progress.total)) * 100)} %` : t('export.button')}
     </button>
-    <button onclick={() => setLocale(i18n.locale === 'de' ? 'en' : 'de')}>{t('lang.switch')}</button>
+    {#if updater.available && !updater.dialogOpen}
+      <button class="update" onclick={() => (updater.dialogOpen = true)}>{t('update.badge').replace('{v}', updater.available.version)}</button>
+    {/if}
+    <button onclick={() => (settings.open = true)} title={t('settings.title')} aria-label={t('settings.title')}>⚙</button>
   </header>
   <main>
     <Sidebar
@@ -123,6 +149,8 @@
   {#if exporting.dialogOpen}<ExportDialog />{/if}
   {#if manager.open}<PluginManager />{/if}
   {#if installing.path}<InstallDialog />{/if}
+  {#if settings.open}<SettingsDialog />{/if}
+  {#if updater.dialogOpen}<UpdateDialog />{/if}
   {#if editor.toast}<div class="toast" role="status">{editor.toast}</div>{/if}
 </div>
 
@@ -140,4 +168,5 @@
   .export { background: var(--accent); color: var(--bg); border-color: var(--accent); font-weight: 600; }
   .toast { position: absolute; left: 50%; bottom: 24px; transform: translateX(-50%); background: #2d2650; border: 1px solid var(--accent); padding: 8px 16px; border-radius: 10px; font-size: 13px; z-index: 10; }
   .dot { display: inline-block; width: 7px; height: 7px; margin-left: 6px; border-radius: 50%; background: #ff8ea8; vertical-align: middle; }
+  .update { background: var(--accent); color: var(--bg); border-color: var(--accent); font-weight: 600; }
 </style>

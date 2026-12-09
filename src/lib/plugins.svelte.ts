@@ -37,10 +37,6 @@ export async function loadPlugins() {
   await refreshList();
   if (plugins.safeMode) toast(t('plugins.safeMode'));
   listen('plugins-changed', () => refreshList());
-  listen<string[]>('open-packs', (e) => e.payload[0] && requestInstall(e.payload[0]));
-  // Beim Start per Doppelklick übergebenes Paket
-  const pending = await api.pendingPacks();
-  if (pending[0]) requestInstall(pending[0]);
 }
 
 export const isPack = (path: string) => /\.meldpack$/i.test(path);
