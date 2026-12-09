@@ -1,0 +1,12 @@
+{
+  "app.subtitle": "Grundgerüst – Phase 0",
+  "status.loading": "FFmpeg wird geladen …",
+  "status.ok": "FFmpeg geladen",
+  "status.error": "FFmpeg konnte nicht geladen werden",
+  "status.gpl": "Achtung: FFmpeg ist unter GPL gebaut!",
+  "info.versions": "Versionen",
+  "info.license": "Lizenz",
+  "info.encoders": "Verfügbare Encoder",
+  "info.none": "keine",
+  "lang.switch": "English"
+}

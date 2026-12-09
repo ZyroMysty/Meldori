@@ -1,0 +1,17 @@
+:root {
+  color-scheme: dark;
+  --bg: #121216;
+  --panel: #1b1b21;
+  --border: #2c2c35;
+  --text: #e8e8ee;
+  --muted: #9a9aa8;
+  --accent: #8b5cf6;
+  --ok: #34d399;
+  --bad: #f87171;
+  font-family: 'Segoe UI Variable', 'Segoe UI', system-ui, sans-serif;
+  font-size: 14px;
+  background: var(--bg);
+  color: var(--text);
+}
+* { box-sizing: border-box; }
+html, body, #app { margin: 0; height: 100%; }

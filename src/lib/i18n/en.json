@@ -1,0 +1,12 @@
+{
+  "app.subtitle": "Skeleton – phase 0",
+  "status.loading": "Loading FFmpeg …",
+  "status.ok": "FFmpeg loaded",
+  "status.error": "FFmpeg could not be loaded",
+  "status.gpl": "Warning: FFmpeg was built under GPL!",
+  "info.versions": "Versions",
+  "info.license": "License",
+  "info.encoders": "Available encoders",
+  "info.none": "none",
+  "lang.switch": "Deutsch"
+}
