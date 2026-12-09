@@ -9,9 +9,10 @@
 
 use crate::decode::{AudioChunk, AudioDecoder, DecodeError, VideoDecoder, VideoFrame};
 use crate::source::{AudioSource, VideoSource};
-use editor_core::project::{Clip, ParamName, Project, TrackKind, plugin_values};
+use editor_core::project::{Clip, Generator, ParamName, Project, TextAlign, TextAnimation, TextSpec, TrackKind, plugin_values};
+use editor_render::text::{TextAlignment, TextImage, TextRenderer, TextStyle};
 use editor_plugins::Registry;
-use editor_render::{Compositor, EffectProgram, Item, Layer, RenderError, place};
+use editor_render::{Compositor, EffectProgram, Item, Layer, RenderError, place, place_exact};
 use editor_core::time::{TICKS_PER_SECOND, Time};
 use std::collections::{HashMap, VecDeque};
 use std::sync::{Arc, RwLock};
@@ -98,13 +99,87 @@ pub struct TimelineVideo {
     clips: HashMap<String, ClipVideo>,
     /// `None` = noch nicht versucht, `Some(None)` = keine GPU verfügbar.
     compositor: Option<Option<Compositor>>,
+    /// Wird beim ersten Textclip angelegt (Systemschriften laden dauert).
+    text: Option<TextRenderer>,
+    text_cache: HashMap<String, TextImage>,
+    /// Durchsichtige Leinwand als Quelle für Generator-Plugins.
+    blank: Vec<u8>,
+}
+
+/// Animationszustand eines Textclips zu einem Zeitpunkt.
+struct TextFrame {
+    key: String,
+    dx: f32,
+    dy: f32,
+    scale: f32,
+    opacity: f32,
+}
+
+fn ease_out(p: f64) -> f64 {
+    1.0 - (1.0 - p).powi(3)
+}
+
+/// Text-Animation: Fortschritt 0 (unsichtbar) bis 1 (fertig) für Ein- und Ausblenden.
+fn text_frame(spec: &TextSpec, clip: &Clip, t: Time, k: f32, canvas: (u32, u32)) -> (TextFrame, Option<usize>) {
+    let local = (t - clip.start).as_seconds_f64();
+    let dur = clip.duration().as_seconds_f64();
+    let anim = spec.animation_duration.as_seconds_f64().clamp(0.01, (dur / 2.0).max(0.01));
+    let p_in = (local / anim).clamp(0.0, 1.0);
+    let p_out = ((dur - local) / anim).clamp(0.0, 1.0);
+    let (mut dx, mut dy, mut scale, mut opacity) = (0.0f64, 0.0f64, 1.0f64, 1.0f64);
+    let chars = spec.text.chars().count();
+    let mut visible: Option<usize> = None;
+    for (kind, p, sign) in [(spec.animation_in, p_in, 1.0), (spec.animation_out, p_out, -1.0)] {
+        let e = ease_out(p);
+        match kind {
+            TextAnimation::None => {}
+            TextAnimation::Fade => opacity *= e,
+            TextAnimation::SlideUp => {
+                dy += (1.0 - e) * canvas.1 as f64 * 0.12 * sign;
+                opacity *= e;
+            }
+            TextAnimation::SlideLeft => {
+                dx += (1.0 - e) * canvas.0 as f64 * 0.15 * sign;
+                opacity *= e;
+            }
+            TextAnimation::Pop => {
+                // leicht über das Ziel hinaus, dann zurück
+                let back = 1.0 + 2.7 * (p - 1.0).powi(3) + 1.7 * (p - 1.0).powi(2);
+                scale *= 0.3 + 0.7 * back;
+                opacity *= (p * 3.0).min(1.0);
+            }
+            TextAnimation::Typewriter => {
+                let n = (p * chars as f64).floor() as usize;
+                visible = Some(visible.map_or(n, |v| v.min(n)));
+            }
+        }
+    }
+    let key = format!("{spec:?}|{k}|{visible:?}");
+    (TextFrame { key, dx: dx as f32, dy: dy as f32, scale: scale as f32, opacity: opacity as f32 }, visible)
+}
+
+fn rgba8(c: [f64; 4]) -> [u8; 4] {
+    c.map(|v| (v.clamp(0.0, 1.0) * 255.0).round() as u8)
 }
 
 impl TimelineVideo {
     pub fn new(shared: SharedProject, plugins: SharedPlugins, max_w: u32, max_h: u32) -> Self {
         let project = shared.read().unwrap().clone();
         let (width, height) = canvas_size(&project, max_w, max_h);
-        Self { plugins, strikes: HashMap::new(), shared, project, width, height, next_index: 0, clips: HashMap::new(), compositor: None }
+        Self {
+            plugins,
+            strikes: HashMap::new(),
+            shared,
+            project,
+            width,
+            height,
+            next_index: 0,
+            clips: HashMap::new(),
+            compositor: None,
+            text: None,
+            text_cache: HashMap::new(),
+            blank: vec![0; (width * height * 4) as usize],
+        }
     }
 
     /// Quellzeit eines Clips für `t`, auf vorhandenes Material begrenzt (Übergänge reichen über
@@ -163,22 +238,88 @@ impl TimelineVideo {
             }
         }
 
+        // Textbilder vorbereiten (gesetzt wird nur, was sich geändert hat)
+        let k = w as f32 / project.settings.width as f32; // Projektpixel → Leinwandpixel
+        let mut text_frames: HashMap<String, TextFrame> = HashMap::new();
+        for slot in &slots {
+            let clips: Vec<&Clip> = match slot {
+                Slot::Clip(c) => vec![c],
+                Slot::Transition(a, b, ..) => vec![a, b],
+            };
+            for c in clips {
+                let Some(Generator::Text(spec)) = &c.generator else { continue };
+                let (frame, visible) = text_frame(spec, c, t, k, (w, h));
+                if !self.text_cache.contains_key(&frame.key) {
+                    if self.text_cache.len() > 200 {
+                        self.text_cache.clear();
+                    }
+                    let renderer = self.text.get_or_insert_with(TextRenderer::new);
+                    let img = renderer.render(&TextStyle {
+                        text: &spec.text,
+                        font: &spec.font,
+                        size: spec.size as f32 * k,
+                        color: rgba8(spec.color),
+                        bold: spec.bold,
+                        italic: spec.italic,
+                        align: match spec.align {
+                            TextAlign::Left => TextAlignment::Left,
+                            TextAlign::Center => TextAlignment::Center,
+                            TextAlign::Right => TextAlignment::Right,
+                        },
+                        outline_color: rgba8(spec.outline_color),
+                        outline_width: spec.outline_width as f32 * k,
+                        box_color: rgba8(spec.box_color),
+                        visible_chars: visible,
+                    });
+                    self.text_cache.insert(frame.key.clone(), img);
+                }
+                text_frames.insert(c.id.clone(), frame);
+            }
+        }
+
         if self.compositor.is_none() {
             self.compositor = Some(Compositor::new().map_err(|e| eprintln!("GPU nicht verfügbar, einfache Vorschau: {e}")).ok());
         }
         let plugins = self.plugins.clone();
         let registry = plugins.read().unwrap();
-        let k = w as f32 / project.settings.width as f32; // Projektpixel → Leinwandpixel
         let mut used_plugins: Vec<String> = vec![];
         let keys: Vec<String> = registry.list().map(|p| format!("{}@{}", p.manifest.id, p.manifest.version)).collect();
         let key_of = |id: &str| keys.iter().find(|k| k.split('@').next() == Some(id)).map(String::as_str);
 
         let clips = &self.clips;
+        let text_cache = &self.text_cache;
+        let blank = &self.blank;
         let layer = |clip: &Clip, used: &mut Vec<String>| -> Option<Layer> {
-            let f = clips.get(&clip.id)?.shown.as_ref()?;
             let p = |n| clip.prop_at(n, t) as f32;
             let src_t = clip.source_time(t);
-            let effects = clip
+            let mut effects: Vec<EffectProgram> = vec![];
+            // Quelle: Text, Generator-Plugin oder Mediendatei
+            let (rgba, fw, fh, corners, opacity): (&[u8], u32, u32, [[f32; 2]; 4], f32) = match &clip.generator {
+                Some(Generator::Text(_)) => {
+                    let tf = text_frames.get(&clip.id)?;
+                    let img = text_cache.get(&tf.key)?;
+                    let c = place_exact(w as f32, h as f32, img.width as f32, img.height as f32, p(ParamName::X) * k + tf.dx, p(ParamName::Y) * k + tf.dy, p(ParamName::Scale) * tf.scale, p(ParamName::Rotation));
+                    (&img.rgba, img.width, img.height, c, p(ParamName::Opacity) * tf.opacity)
+                }
+                Some(Generator::Plugin { plugin_id, params, .. }) => {
+                    let plugin = registry.get(plugin_id)?;
+                    used.push(plugin_id.clone());
+                    effects.push(EffectProgram {
+                        key: key_of(plugin_id)?,
+                        shader: &plugin.shader,
+                        passes: plugin.manifest.passes,
+                        params: plugin.manifest.pack_params(&plugin_values(params, src_t)),
+                    });
+                    let c = place_exact(w as f32, h as f32, w as f32, h as f32, p(ParamName::X) * k, p(ParamName::Y) * k, p(ParamName::Scale), p(ParamName::Rotation));
+                    (blank.as_slice(), w, h, c, p(ParamName::Opacity))
+                }
+                None => {
+                    let f = clips.get(&clip.id)?.shown.as_ref()?;
+                    let c = place(w as f32, h as f32, f.width as f32, f.height as f32, p(ParamName::X) * k, p(ParamName::Y) * k, p(ParamName::Scale), p(ParamName::Rotation));
+                    (&f.rgba, f.width, f.height, c, p(ParamName::Opacity))
+                }
+            };
+            effects.extend(clip
                 .effects
                 .iter()
                 .filter(|fx| fx.enabled)
@@ -191,16 +332,9 @@ impl TimelineVideo {
                         passes: plugin.manifest.passes,
                         params: plugin.manifest.pack_params(&plugin_values(&fx.params, src_t)),
                     })
-                })
-                .collect();
-            Some(Layer {
-                rgba: &f.rgba,
-                width: f.width,
-                height: f.height,
-                corners: place(w as f32, h as f32, f.width as f32, f.height as f32, p(ParamName::X) * k, p(ParamName::Y) * k, p(ParamName::Scale), p(ParamName::Rotation)),
-                opacity: p(ParamName::Opacity),
-                effects,
-            })
+                }),
+            );
+            Some(Layer { rgba, width: fw, height: fh, corners, opacity, effects })
         };
         let mut items: Vec<Item> = vec![];
         for slot in &slots {
@@ -447,7 +581,7 @@ mod tests {
     use super::*;
     use crate::probe::probe;
     use crate::test_media;
-    use editor_core::project::Edit;
+    use editor_core::project::{Edit, Generator, TextAnimation, TextSpec};
 
     fn secs(s: f64) -> Time {
         Time::from_seconds_f64(s)
@@ -675,6 +809,59 @@ mod tests {
         assert!(v.plugins.read().unwrap().get("meldori.glitch").is_some());
         v.strike(&ids, 1, "test");
         assert!(v.plugins.read().unwrap().get("meldori.glitch").is_none());
+    }
+
+    fn bright(f: &VideoFrame) -> usize {
+        f.rgba.chunks_exact(4).filter(|p| p[0] > 200 && p[1] > 200 && p[2] > 200).count()
+    }
+
+    fn title(anim: TextAnimation) -> Project {
+        let mut p = Project::new();
+        let spec = TextSpec { text: "MELDORI".into(), size: 160.0, animation_in: anim, animation_out: TextAnimation::None, animation_duration: secs(1.0), ..Default::default() };
+        p.apply(&Edit::AddGenerator { track_id: None, start: secs(1.0), duration: secs(4.0), generator: Generator::Text(spec) }).unwrap();
+        p
+    }
+
+    #[test]
+    fn title_fades_in() {
+        let mut v = video(title(TextAnimation::Fade));
+        let before = bright(&v.seek(secs(0.5)).unwrap().unwrap());
+        let early = bright(&v.seek(secs(1.1)).unwrap().unwrap());
+        let done = bright(&v.seek(secs(2.5)).unwrap().unwrap());
+        assert_eq!(before, 0, "vor dem Clip nichts");
+        assert!(done > 1500, "Titel sichtbar: {done}");
+        assert!(early < done / 2, "am Anfang noch blass: {early} von {done}");
+    }
+
+    #[test]
+    fn typewriter_and_slide_animations() {
+        let mut tw = video(title(TextAnimation::Typewriter));
+        let part = bright(&tw.seek(secs(1.4)).unwrap().unwrap());
+        let full = bright(&tw.seek(secs(2.5)).unwrap().unwrap());
+        assert!(part > 0 && part < full * 3 / 4, "{part} von {full}");
+        // Hereinschieben von unten: Schwerpunkt wandert nach oben
+        let mut up = video(title(TextAnimation::SlideUp));
+        let cy = |f: &VideoFrame| {
+            let (mut s, mut n) = (0usize, 0usize);
+            for (i, p) in f.rgba.chunks_exact(4).enumerate() {
+                if p[0] > 128 { s += i / f.width as usize; n += 1; }
+            }
+            s as f64 / n.max(1) as f64
+        };
+        let y_early = cy(&up.seek(secs(1.3)).unwrap().unwrap());
+        let y_done = cy(&up.seek(secs(2.5)).unwrap().unwrap());
+        assert!(y_early > y_done + 3.0, "{y_early} → {y_done}");
+    }
+
+    #[test]
+    fn generator_plugins_render_as_layers() {
+        let mut p = Project::new();
+        let shape = Generator::Plugin { plugin_id: "meldori.shape".into(), plugin_version: "1.0.0".into(), params: Default::default() };
+        p.apply(&Edit::AddGenerator { track_id: None, start: Time::ZERO, duration: secs(2.0), generator: shape }).unwrap();
+        let f = video(p).seek(secs(1.0)).unwrap().unwrap();
+        let center = &f.rgba[((135 * 480 + 240) * 4)..((135 * 480 + 240) * 4 + 4)];
+        assert_eq!(&f.rgba[0..3], &[0, 0, 0], "Rand schwarz");
+        assert!(center[0] > 200 && center[1] > 200, "Form in der Mitte: {center:?}");
     }
 
     #[test]
