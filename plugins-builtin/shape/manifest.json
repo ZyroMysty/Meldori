@@ -1,0 +1,88 @@
+{
+  "id": "meldori.shape",
+  "name": {
+    "de": "Form",
+    "en": "Shape"
+  },
+  "version": "1.0.0",
+  "apiVersion": 1,
+  "kind": "generator",
+  "author": {
+    "name": "Meldori"
+  },
+  "license": "MIT",
+  "category": "generator",
+  "tags": [],
+  "entry": {
+    "shader": "shader.wgsl"
+  },
+  "passes": 1,
+  "params": [
+    {
+      "id": "shape",
+      "type": "enum",
+      "default": 0,
+      "options": [
+        {
+          "label": {
+            "de": "Rechteck",
+            "en": "Rectangle"
+          }
+        },
+        {
+          "label": {
+            "de": "Ellipse",
+            "en": "Ellipse"
+          }
+        }
+      ],
+      "label": {
+        "de": "Form",
+        "en": "Shape"
+      }
+    },
+    {
+      "id": "color",
+      "type": "color",
+      "default": "#ffe5bd",
+      "label": {
+        "de": "Farbe",
+        "en": "Color"
+      }
+    },
+    {
+      "id": "size",
+      "type": "point",
+      "default": [
+        0.4,
+        0.3
+      ],
+      "label": {
+        "de": "Größe",
+        "en": "Size"
+      }
+    },
+    {
+      "id": "radius",
+      "type": "float",
+      "min": 0,
+      "max": 0.5,
+      "default": 0.1,
+      "label": {
+        "de": "Eckenradius",
+        "en": "Corner radius"
+      }
+    },
+    {
+      "id": "outline",
+      "type": "float",
+      "min": 0,
+      "max": 0.2,
+      "default": 0,
+      "label": {
+        "de": "Nur Umriss (Breite)",
+        "en": "Outline only (width)"
+      }
+    }
+  ]
+}

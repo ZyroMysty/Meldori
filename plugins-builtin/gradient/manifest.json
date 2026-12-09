@@ -1,0 +1,72 @@
+{
+  "id": "meldori.gradient",
+  "name": {
+    "de": "Verlauf",
+    "en": "Gradient"
+  },
+  "version": "1.0.0",
+  "apiVersion": 1,
+  "kind": "generator",
+  "author": {
+    "name": "Meldori"
+  },
+  "license": "MIT",
+  "category": "generator",
+  "tags": [],
+  "entry": {
+    "shader": "shader.wgsl"
+  },
+  "passes": 1,
+  "params": [
+    {
+      "id": "color_a",
+      "type": "color",
+      "default": "#19152a",
+      "label": {
+        "de": "Farbe 1",
+        "en": "Color 1"
+      }
+    },
+    {
+      "id": "color_b",
+      "type": "color",
+      "default": "#aa8bff",
+      "label": {
+        "de": "Farbe 2",
+        "en": "Color 2"
+      }
+    },
+    {
+      "id": "angle",
+      "type": "angle",
+      "default": 90,
+      "label": {
+        "de": "Winkel",
+        "en": "Angle"
+      }
+    },
+    {
+      "id": "mode",
+      "type": "enum",
+      "default": 0,
+      "options": [
+        {
+          "label": {
+            "de": "Linear",
+            "en": "Linear"
+          }
+        },
+        {
+          "label": {
+            "de": "Kreisförmig",
+            "en": "Radial"
+          }
+        }
+      ],
+      "label": {
+        "de": "Art",
+        "en": "Type"
+      }
+    }
+  ]
+}

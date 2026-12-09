@@ -690,6 +690,23 @@ mod tests {
     }
 
     #[test]
+    fn generators_draw_on_transparent_source() {
+        let mut c = Compositor::new().unwrap();
+        let (w, h) = (64u32, 36u32);
+        let empty = vec![0u8; (w * h * 4) as usize];
+        for slug in ["solid", "gradient", "shape"] {
+            let (m, shader) = builtin(slug);
+            let key = format!("{}@{}", m.id, m.version);
+            let fx = EffectProgram { key: &key, shader: &shader, passes: 1, params: m.pack_params(&BTreeMap::new()) };
+            let out = c.compose(w, h, &[Item::Layer(Layer { rgba: &empty, width: w, height: h, corners: full(64.0, 36.0), opacity: 1.0, effects: vec![fx] })], 0.0).unwrap();
+            assert!(px(&out, w, 32, 18) != [0, 0, 0, 255], "{slug} zeichnet in der Mitte");
+            if slug == "shape" {
+                assert_eq!(px(&out, w, 1, 1), [0, 0, 0, 255], "Form lässt den Rand frei");
+            }
+        }
+    }
+
+    #[test]
     fn transition_progress_goes_from_a_to_b() {
         let mut c = Compositor::new().unwrap();
         let (w, h) = (32u32, 18u32);

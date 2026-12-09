@@ -24,6 +24,8 @@ pub type Localized = BTreeMap<String, String>;
 pub enum PluginKind {
     VideoEffect,
     Transition,
+    /// Erzeugt ein Bild (Farbfläche, Verlauf, Form …); `sample_src` ist durchsichtig.
+    Generator,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

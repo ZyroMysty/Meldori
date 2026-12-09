@@ -182,7 +182,8 @@ mod tests {
         assert!(r.errors().is_empty(), "{:#?}", r.errors());
         let effects = r.list().filter(|p| p.manifest.kind == PluginKind::VideoEffect).count();
         let transitions = r.list().filter(|p| p.manifest.kind == PluginKind::Transition).count();
-        assert_eq!((effects, transitions), (12, 6));
+        let generators = r.list().filter(|p| p.manifest.kind == PluginKind::Generator).count();
+        assert_eq!((effects, transitions, generators), (12, 6, 3));
     }
 
     #[test]
