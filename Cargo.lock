@@ -946,6 +946,15 @@ dependencies = [
 [[package]]
 name = "editor-export"
 version = "0.1.0"
+dependencies = [
+ "editor-core",
+ "editor-media",
+ "editor-plugins",
+ "ffmpeg-next",
+ "image",
+ "serde",
+ "thiserror 2.0.21",
+]
 
 [[package]]
 name = "editor-media"
@@ -1911,6 +1920,7 @@ dependencies = [
  "byteorder-lite",
  "moxcms",
  "num-traits",
+ "png",
  "zune-core",
  "zune-jpeg",
 ]

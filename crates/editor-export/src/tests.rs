@@ -1,0 +1,158 @@
+use super::*;
+use editor_core::project::{Edit, Generator, TextAnimation, TextSpec};
+use editor_media::decode::VideoDecoder;
+use editor_media::probe::probe;
+use editor_plugins::{Origin, Registry, builtin_dir_in_repo};
+
+fn media(name: &str) -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../test-media").join(name)
+}
+
+fn out(name: &str) -> PathBuf {
+    let d = std::env::temp_dir().join(format!("meldori-export-{}", std::process::id()));
+    std::fs::create_dir_all(&d).unwrap();
+    d.join(name)
+}
+
+fn secs(s: f64) -> Time {
+    Time::from_seconds_f64(s)
+}
+
+fn plugins() -> SharedPlugins {
+    Arc::new(RwLock::new(Registry::load(&[(builtin_dir_in_repo(), Origin::Builtin)])))
+}
+
+/// 3 s: Video (Ausschnitt 2–5 s) mit Ton + Titel „TITEL“, der von 0,5 s bis 1 s einblendet.
+fn project() -> Arc<Project> {
+    let mut p = Project::new();
+    let path = media("h264_1080p30_aac.mp4");
+    let v = p.add_media(path.clone(), probe(&path).unwrap()).id.clone();
+    let vt = p.timeline.tracks[0].id.clone();
+    p.apply(&Edit::AddClip { track_id: vt, media_id: v, start: Time::ZERO, source_in: Some(secs(2.0)), source_out: Some(secs(5.0)) }).unwrap();
+    let spec = TextSpec { text: "TITEL".into(), size: 200.0, animation_in: TextAnimation::Fade, animation_out: TextAnimation::None, animation_duration: secs(0.5), box_color: [0.0, 0.0, 0.0, 1.0], ..Default::default() };
+    p.apply(&Edit::AddGenerator { track_id: None, start: secs(0.5), duration: secs(2.5), generator: Generator::Text(spec) }).unwrap();
+    Arc::new(p)
+}
+
+fn settings(name: &str, container: Container, codec: VideoCodec) -> ExportSettings {
+    ExportSettings {
+        path: out(name),
+        container,
+        video_codec: codec,
+        width: 640,
+        height: 360,
+        quality: Quality::Medium,
+        hardware: false,
+        range: None,
+        encoder_override: None,
+    }
+}
+
+fn run(s: &ExportSettings) -> ExportReport {
+    let mut last = Progress::default();
+    let r = export(project(), plugins(), s, &AtomicBool::new(false), |p| last = p.clone()).unwrap();
+    assert_eq!(last.done, last.total, "Fortschritt endet bei 100 %");
+    r
+}
+
+/// Weiße Pixel im Mittelstreifen (dort steht der Titel auf schwarzem Kasten).
+fn white_in_center(path: &Path, at: f64) -> usize {
+    let mut d = VideoDecoder::open(path, 640, 360).unwrap();
+    let f = d.seek(secs(at)).unwrap().unwrap();
+    f.rgba.chunks_exact(4).enumerate().filter(|(i, p)| {
+        let y = i / 640;
+        (140..220).contains(&y) && p[0] > 220 && p[1] > 220 && p[2] > 220
+    }).count()
+}
+
+#[test]
+fn mp4_with_title_and_audio() {
+    let s = settings("titel.mp4", Container::Mp4, VideoCodec::H264);
+    let r = run(&s);
+    assert_eq!(r.video_encoder.as_deref(), Some("libopenh264"));
+    let info = probe(&s.path).unwrap();
+    let v = info.video.unwrap();
+    assert_eq!((v.width, v.height, v.codec.as_str()), (640, 360, "h264"));
+    assert_eq!(info.audio.unwrap().codec, "aac");
+    assert!((info.duration.as_seconds_f64() - 3.0).abs() < 0.1, "{:?}", info.duration);
+    // Titel: vor dem Einblenden nicht da, danach deutlich sichtbar
+    assert_eq!(white_in_center(&s.path, 0.2), 0);
+    assert!(white_in_center(&s.path, 2.0) > 500, "Titel im Export sichtbar");
+}
+
+#[test]
+fn webm_vp9_opus() {
+    let s = settings("clip.webm", Container::Webm, VideoCodec::Vp9);
+    run(&s);
+    let info = probe(&s.path).unwrap();
+    assert_eq!(info.video.unwrap().codec, "vp9");
+    assert_eq!(info.audio.unwrap().codec, "opus");
+}
+
+#[test]
+fn audio_only_formats() {
+    for (name, c, codec) in [("ton.wav", Container::Wav, "pcm_s16le"), ("ton.mp3", Container::Mp3, "mp3")] {
+        let s = settings(name, c, VideoCodec::H264);
+        run(&s);
+        let info = probe(&s.path).unwrap();
+        assert!(info.video.is_none());
+        assert_eq!(info.audio.unwrap().codec, codec);
+        assert!((info.duration.as_seconds_f64() - 3.0).abs() < 0.1, "{name}: {:?}", info.duration);
+    }
+}
+
+#[test]
+fn range_and_encoder_fallback() {
+    let mut s = settings("bereich.mp4", Container::Mp4, VideoCodec::H264);
+    s.range = Some((secs(1.0), secs(2.0)));
+    // Erster Encoder existiert nicht → nächster wird genommen
+    s.encoder_override = Some(vec!["gibt_es_nicht".into(), "libopenh264".into()]);
+    let r = run(&s);
+    assert_eq!(r.video_encoder.as_deref(), Some("libopenh264"));
+    assert!((probe(&s.path).unwrap().duration.as_seconds_f64() - 1.0).abs() < 0.1);
+}
+
+#[test]
+fn cancel_removes_partial_file() {
+    let s = settings("abbruch.mp4", Container::Mp4, VideoCodec::H264);
+    let cancel = AtomicBool::new(false);
+    let r = export(project(), plugins(), &s, &cancel, |p| {
+        if p.done >= 5 {
+            cancel.store(true, Ordering::Relaxed);
+        }
+    });
+    assert!(matches!(r, Err(ExportError::Cancelled)));
+    assert!(!s.path.exists());
+}
+
+#[test]
+fn incompatible_combinations_are_rejected() {
+    let s = settings("x.webm", Container::Webm, VideoCodec::H264);
+    assert!(matches!(export(project(), plugins(), &s, &AtomicBool::new(false), |_| {}), Err(ExportError::Incompatible(..))));
+}
+
+#[test]
+fn png_frame_and_sizes() {
+    let path = out("bild.png");
+    export_frame(project(), plugins(), secs(2.0), 1280, 720, &path).unwrap();
+    let info = probe(&path).unwrap().video.unwrap();
+    assert_eq!((info.width, info.height), (1280, 720));
+    let mut vertical = Project::new();
+    vertical.settings.width = 1080;
+    vertical.settings.height = 1920;
+    assert_eq!(size_for(&vertical, 720), (720, 1280));
+    assert_eq!(size_for(&Project::new(), 2160), (3840, 2160));
+}
+
+/// Nur lokal: nutzt die Grafikkarte zum Kodieren, falls vorhanden (`cargo test -- --ignored`).
+#[test]
+#[ignore]
+fn hardware_encoder_full_hd() {
+    for codec in [VideoCodec::H264, VideoCodec::Hevc, VideoCodec::Av1] {
+        let mut s = settings(&format!("hw-{codec:?}.mp4"), Container::Mp4, codec);
+        (s.width, s.height, s.hardware) = (1920, 1080, true);
+        let r = run(&s);
+        let info = probe(&s.path).unwrap();
+        println!("{codec:?}: {:?} in {:.1} s für 3 s Video, {:?}", r.video_encoder, r.elapsed_secs, info.video.map(|v| v.codec));
+    }
+}

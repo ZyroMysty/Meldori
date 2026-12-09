@@ -166,6 +166,12 @@ impl TimelineVideo {
     pub fn new(shared: SharedProject, plugins: SharedPlugins, max_w: u32, max_h: u32) -> Self {
         let project = shared.read().unwrap().clone();
         let (width, height) = canvas_size(&project, max_w, max_h);
+        Self::with_size(shared, plugins, width, height)
+    }
+
+    /// Feste Ausgabegröße (Export): auch größer als das Projektformat, Inhalte werden mitskaliert.
+    pub fn with_size(shared: SharedProject, plugins: SharedPlugins, width: u32, height: u32) -> Self {
+        let project = shared.read().unwrap().clone();
         Self {
             plugins,
             strikes: HashMap::new(),
