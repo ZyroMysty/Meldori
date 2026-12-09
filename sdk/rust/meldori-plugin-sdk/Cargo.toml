@@ -1,0 +1,9 @@
+[package]
+name = "meldori-plugin-sdk"
+description = "Hilfen für Meldori-WASM-Plugins (Audio-Effekte, Generatoren) in Rust"
+version = "1.0.0"
+edition = "2024"
+license = "MIT"
+publish = false
+
+[dependencies]

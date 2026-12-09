@@ -244,6 +244,7 @@ fn cmd_preview(a: &Args) -> Result<(), String> {
 
     // Bilder nebeneinander: Effekt = vorher | nachher, Übergang = 0 % … 100 %, Generator = eins
     let frames: Vec<Vec<u8>> = match m.kind {
+        PluginKind::AudioEffect => return preview_audio(&p, &values, &dir, a),
         PluginKind::VideoEffect => vec![
             c.compose(W, H, &[Item::Layer(layer(&a_img, vec![]))], time).map_err(|e| e.to_string())?,
             c.compose(W, H, &[Item::Layer(layer(&a_img, vec![program()]))], time).map_err(|e| e.to_string())?,
@@ -337,4 +338,8 @@ fn cmd_inspect(a: &Args) -> Result<(), String> {
         _ => println!("Nicht signiert"),
     }
     Ok(())
+}
+
+fn preview_audio(_p: &editor_plugins::Plugin, _values: &BTreeMap<String, Vec<f64>>, _dir: &Path, _a: &Args) -> Result<(), String> {
+    Err("Audio-Vorschau folgt".into())
 }

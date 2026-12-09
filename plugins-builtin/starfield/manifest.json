@@ -1,0 +1,61 @@
+{
+  "id": "meldori.starfield",
+  "name": {
+    "de": "Sternenhimmel",
+    "en": "Starfield"
+  },
+  "version": "1.0.0",
+  "apiVersion": 1,
+  "kind": "generator",
+  "author": {
+    "name": "Meldori"
+  },
+  "license": "MIT",
+  "category": "generator",
+  "tags": [],
+  "entry": {
+    "wasm": "plugin.wasm"
+  },
+  "params": [
+    {
+      "id": "density",
+      "type": "float",
+      "min": 0.1,
+      "max": 5,
+      "default": 1,
+      "label": {
+        "de": "Dichte",
+        "en": "Density"
+      }
+    },
+    {
+      "id": "speed",
+      "type": "float",
+      "min": -5,
+      "max": 5,
+      "default": 1,
+      "label": {
+        "de": "Tempo",
+        "en": "Speed"
+      }
+    },
+    {
+      "id": "color",
+      "type": "color",
+      "default": "#fff6e0",
+      "label": {
+        "de": "Sterne",
+        "en": "Stars"
+      }
+    },
+    {
+      "id": "sky",
+      "type": "color",
+      "default": "#16123a",
+      "label": {
+        "de": "Himmel",
+        "en": "Sky"
+      }
+    }
+  ]
+}

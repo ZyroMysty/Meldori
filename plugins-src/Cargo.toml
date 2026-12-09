@@ -1,0 +1,14 @@
+# Quellcode der mitgelieferten WASM-Plugins. Bauen mit: node scripts/build-wasm-plugins.mjs
+[workspace]
+resolver = "3"
+members = ["reverb", "equalizer", "compressor", "echo", "starfield"]
+
+[workspace.dependencies]
+meldori-plugin-sdk = { path = "../sdk/rust/meldori-plugin-sdk" }
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true

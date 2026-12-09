@@ -6,7 +6,7 @@
 
 pub mod pack;
 
-use editor_plugin_api::{Manifest, parse_version, prelude_lines, shader_source};
+use editor_plugin_api::{Manifest, PluginKind, parse_version, prelude_lines, shader_source};
 use pack::Trust;
 use serde::Serialize;
 use std::collections::BTreeMap;
@@ -31,9 +31,12 @@ pub struct Plugin {
     pub manifest: Manifest,
     pub dir: PathBuf,
     pub origin: Origin,
-    /// Fertiger Shader (Vorspann + Plugin-Code + Host-Teil), bereits geprüft.
+    /// Fertiger Shader (Vorspann + Plugin-Code + Host-Teil), bereits geprüft. Leer bei WASM-Plugins.
     pub shader: String,
+    /// Übersetztes, geprüftes WASM-Modul (Audio-Effekte, WASM-Generatoren)
+    pub wasm: Option<editor_wasm::WasmModule>,
     pub trust: Trust,
+    content_hash: u64,
 }
 
 impl Plugin {
@@ -46,6 +49,7 @@ impl Plugin {
         use std::hash::{Hash, Hasher};
         let mut h = std::collections::hash_map::DefaultHasher::new();
         self.shader.hash(&mut h);
+        self.content_hash.hash(&mut h);
         format!("{}@{}#{:x}", self.manifest.id, self.manifest.version, h.finish())
     }
 }
@@ -132,14 +136,31 @@ fn load_plugin(dir: &Path, origin: Origin) -> LoadResult {
     let json = read_limited(&dir.join("manifest.json"), MAX_MANIFEST).map_err(|e| (None, e))?;
     let manifest = Manifest::parse(&json).map_err(|e| (None, e.to_string()))?;
     let id = Some(manifest.id.clone());
-    let code = read_limited(&dir.join(&manifest.entry.shader), MAX_SHADER).map_err(|e| (id.clone(), e))?;
-    let shader = validate_shader(&manifest, &code).map_err(|e| (id.clone(), e))?;
+    let (mut shader, mut wasm, mut content_hash) = (String::new(), None, 0);
+    if let Some(file) = &manifest.entry.shader {
+        let code = read_limited(&dir.join(file), MAX_SHADER).map_err(|e| (id.clone(), e))?;
+        shader = validate_shader(&manifest, &code).map_err(|e| (id.clone(), e))?;
+    }
+    if let Some(file) = &manifest.entry.wasm {
+        let path = dir.join(file);
+        let size = std::fs::metadata(&path).map_err(|_| (id.clone(), format!("{file} fehlt")))?.len();
+        if size > editor_wasm::MAX_WASM_SIZE {
+            return Err((id, format!("{file} ist zu groß")));
+        }
+        let bytes = std::fs::read(&path).map_err(|e| (id.clone(), e.to_string()))?;
+        let kind = if manifest.kind == PluginKind::AudioEffect { editor_wasm::Kind::AudioEffect } else { editor_wasm::Kind::Generator };
+        wasm = Some(editor_wasm::WasmModule::compile(&bytes, kind).map_err(|e| (id.clone(), e.to_string()))?);
+        use std::hash::{Hash, Hasher};
+        let mut h = std::collections::hash_map::DefaultHasher::new();
+        bytes.hash(&mut h);
+        content_hash = h.finish();
+    }
     let trust = match origin {
         Origin::Builtin => Trust::Builtin,
         Origin::Dev => Trust::Dev,
         Origin::User => pack::verify_dir(dir).map_err(|e| (id, e.to_string()))?,
     };
-    Ok(Plugin { manifest, dir: dir.to_path_buf(), origin, shader, trust })
+    Ok(Plugin { manifest, dir: dir.to_path_buf(), origin, shader, wasm, trust, content_hash })
 }
 
 /// Lädt und prüft einen einzelnen Plugin-Ordner (für das SDK und den Entwickler-Ordner).
@@ -184,7 +205,6 @@ pub fn builtin_dir_in_repo() -> PathBuf {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use editor_plugin_api::PluginKind;
 
     fn temp_root(name: &str) -> PathBuf {
         let d = std::env::temp_dir().join(format!("meldori-plugins-{name}-{}", std::process::id()));
@@ -213,7 +233,72 @@ mod tests {
         let effects = r.list().filter(|p| p.manifest.kind == PluginKind::VideoEffect).count();
         let transitions = r.list().filter(|p| p.manifest.kind == PluginKind::Transition).count();
         let generators = r.list().filter(|p| p.manifest.kind == PluginKind::Generator).count();
-        assert_eq!((effects, transitions, generators), (12, 6, 3));
+        let audio = r.list().filter(|p| p.manifest.kind == PluginKind::AudioEffect).count();
+        assert_eq!((effects, transitions, generators, audio), (12, 6, 4, 4));
+    }
+
+    fn audio_fx(id: &str) -> (Plugin, editor_wasm::AudioEffect) {
+        let r = Registry::load(&[(builtin_dir_in_repo(), Origin::Builtin)]);
+        let p = r.get(id).unwrap().clone();
+        let fx = editor_wasm::AudioEffect::new(p.wasm.as_ref().unwrap(), 48_000, 2, 1024, p.manifest.param_count(), std::time::Duration::from_millis(200)).unwrap();
+        (p, fx)
+    }
+
+    #[test]
+    fn builtin_audio_effects_work() {
+        // Hall: ein Klick bekommt einen Nachhall, der wieder abklingt
+        let (p, mut fx) = audio_fx("meldori.reverb");
+        let params = p.manifest.flat_params(&[("mix".to_string(), vec![1.0])].into());
+        let mut buf = vec![0f32; 48_000 * 2];
+        buf[0] = 1.0;
+        buf[1] = 1.0;
+        fx.process(&mut buf, &params).unwrap();
+        let energy = |r: std::ops::Range<usize>| buf[r].iter().map(|s| s * s).sum::<f32>();
+        let (early, late) = (energy(2_000..20_000), energy(80_000..96_000));
+        assert!(early > 1e-4, "kein Hall: {early}");
+        assert!(late < early, "Hall klingt nicht ab");
+        assert!(buf.iter().all(|s| s.is_finite()));
+        fx.reset().unwrap();
+        let mut silence = vec![0f32; 2048];
+        fx.process(&mut silence, &params).unwrap();
+        assert!(silence.iter().all(|s| *s == 0.0), "Reset löscht den Nachhall");
+
+        // Kompressor: lauter Sinus wird leiser
+        let (p, mut fx) = audio_fx("meldori.compressor");
+        let params = p.manifest.flat_params(&[("threshold".to_string(), vec![-30.0]), ("ratio".to_string(), vec![10.0])].into());
+        let mut buf: Vec<f32> = (0..48_000).flat_map(|i| [(i as f32 * 0.05).sin() * 0.9; 2]).collect();
+        fx.process(&mut buf, &params).unwrap();
+        let peak = buf[60_000..].iter().fold(0f32, |m, s| m.max(s.abs()));
+        assert!(peak < 0.3, "{peak}");
+
+        // Equalizer: Höhen absenken dämpft einen hohen Ton
+        let (p, mut fx) = audio_fx("meldori.equalizer");
+        let params = p.manifest.flat_params(&[("high".to_string(), vec![-12.0])].into());
+        let tone = |f: f32| -> Vec<f32> { (0..9600).flat_map(|i| [(i as f32 * f * std::f32::consts::TAU / 48_000.0).sin() * 0.5; 2]).collect() };
+        let mut hi = tone(12_000.0);
+        fx.process(&mut hi, &params).unwrap();
+        let peak = hi[9600..].iter().fold(0f32, |m, s| m.max(s.abs()));
+        assert!(peak < 0.25, "{peak}");
+
+        // Echo: Wiederholung nach der eingestellten Zeit
+        let (p, mut fx) = audio_fx("meldori.echo");
+        let params = p.manifest.flat_params(&[("time".to_string(), vec![100.0])].into());
+        let mut buf = vec![0f32; 48_000];
+        buf[0] = 1.0;
+        fx.process(&mut buf, &params).unwrap();
+        assert!(buf[4800 * 2] > 0.2, "{}", buf[4800 * 2]);
+    }
+
+    #[test]
+    fn wasm_generator_renders_stars() {
+        let r = Registry::load(&[(builtin_dir_in_repo(), Origin::Builtin)]);
+        let p = r.get("meldori.starfield").unwrap();
+        let mut g = editor_wasm::WasmGenerator::new(p.wasm.as_ref().unwrap(), p.manifest.param_count(), std::time::Duration::from_millis(500)).unwrap();
+        let params = p.manifest.flat_params(&Default::default());
+        let px = g.render(640, 360, 1.0, &params).unwrap();
+        let bright = px.chunks_exact(4).filter(|c| c[0] > 150).count();
+        assert!(bright > 20 && bright < 640 * 360 / 10, "{bright}");
+        assert!(px.chunks_exact(4).all(|c| c[3] == 255));
     }
 
     #[test]

@@ -1,0 +1,81 @@
+{
+  "id": "meldori.compressor",
+  "name": {
+    "de": "Kompressor",
+    "en": "Compressor"
+  },
+  "version": "1.0.0",
+  "apiVersion": 1,
+  "kind": "audio-effect",
+  "author": {
+    "name": "Meldori"
+  },
+  "license": "MIT",
+  "category": "audio",
+  "tags": [],
+  "entry": {
+    "wasm": "plugin.wasm"
+  },
+  "params": [
+    {
+      "id": "threshold",
+      "type": "float",
+      "min": -60,
+      "max": 0,
+      "default": -18,
+      "label": {
+        "de": "Schwelle (dB)",
+        "en": "Threshold (dB)"
+      },
+      "step": 0.5
+    },
+    {
+      "id": "ratio",
+      "type": "float",
+      "min": 1,
+      "max": 20,
+      "default": 4,
+      "label": {
+        "de": "Verhältnis",
+        "en": "Ratio"
+      },
+      "step": 0.1
+    },
+    {
+      "id": "attack",
+      "type": "float",
+      "min": 1,
+      "max": 100,
+      "default": 10,
+      "label": {
+        "de": "Ansprechzeit (ms)",
+        "en": "Attack (ms)"
+      },
+      "step": 1
+    },
+    {
+      "id": "release",
+      "type": "float",
+      "min": 10,
+      "max": 1000,
+      "default": 150,
+      "label": {
+        "de": "Abklingzeit (ms)",
+        "en": "Release (ms)"
+      },
+      "step": 1
+    },
+    {
+      "id": "makeup",
+      "type": "float",
+      "min": 0,
+      "max": 24,
+      "default": 0,
+      "label": {
+        "de": "Aufholen (dB)",
+        "en": "Make-up (dB)"
+      },
+      "step": 0.5
+    }
+  ]
+}

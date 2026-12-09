@@ -26,6 +26,8 @@ pub enum PluginKind {
     Transition,
     /// Erzeugt ein Bild (Farbfläche, Verlauf, Form …); `sample_src` ist durchsichtig.
     Generator,
+    /// Bearbeitet den Ton eines Clips (WASM).
+    AudioEffect,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -39,7 +41,12 @@ pub struct Author {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Entry {
-    pub shader: String,
+    /// WGSL-Shader (Effekte, Übergänge, Shader-Generatoren)
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shader: Option<String>,
+    /// WebAssembly-Modul (Audio-Effekte, WASM-Generatoren)
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub wasm: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -249,9 +256,18 @@ impl Manifest {
         if self.passes == 0 || self.passes > MAX_PASSES {
             return Err(ManifestError::Passes(self.passes));
         }
-        let e = &self.entry.shader;
-        if e.contains("..") || e.contains(['/', '\\', ':']) || !e.ends_with(".wgsl") {
-            return Err(ManifestError::Entry(e.clone()));
+        let file_ok = |e: &str, ext: &str| !(e.contains("..") || e.contains(['/', '\\', ':']) || !e.ends_with(ext));
+        let (shader, wasm) = (self.entry.shader.as_deref(), self.entry.wasm.as_deref());
+        let fits = match self.kind {
+            PluginKind::VideoEffect | PluginKind::Transition => shader.is_some() && wasm.is_none(),
+            PluginKind::AudioEffect => shader.is_none() && wasm.is_some(),
+            PluginKind::Generator => shader.is_some() != wasm.is_some(),
+        };
+        if !fits {
+            return Err(ManifestError::Entry("genau ein passender Einstiegspunkt nötig (shader oder wasm)".into()));
+        }
+        if let Some(e) = shader.filter(|e| !file_ok(e, ".wgsl")).or(wasm.filter(|e| !file_ok(e, ".wasm"))) {
+            return Err(ManifestError::Entry(e.into()));
         }
         if self.params.len() > MAX_PARAMS {
             return Err(ManifestError::Param("*".into(), format!("höchstens {MAX_PARAMS} Parameter")));
@@ -300,6 +316,23 @@ impl Manifest {
         }
         out.resize(self.params_size(), 0);
         out
+    }
+
+    /// Werte für WASM-Plugins: alle Komponenten in der Reihenfolge des Manifests, begrenzt
+    /// (Winkel in Grad). Fehlende Werte werden durch Standardwerte ersetzt.
+    pub fn flat_params(&self, values: &BTreeMap<String, Vec<f64>>) -> Vec<f32> {
+        let mut out = vec![];
+        for p in &self.params {
+            let given = values.get(&p.id);
+            for (i, d) in p.default_values().iter().enumerate() {
+                out.push(p.clamp(given.and_then(|g| g.get(i)).copied().unwrap_or(*d)) as f32);
+            }
+        }
+        out
+    }
+
+    pub fn param_count(&self) -> usize {
+        self.params.iter().map(ParamSpec::components).sum()
     }
 
     /// WGSL-Struct für die Parameter.
@@ -430,6 +463,14 @@ mod tests {
         assert!(matches!(with("apiVersion", 2.into()), Err(ManifestError::Api(2))));
         assert!(matches!(with("capabilities", serde_json::json!(["network"])), Err(ManifestError::Capabilities(_))));
         assert!(matches!(with("entry", serde_json::json!({"shader": "../x.wgsl"})), Err(ManifestError::Entry(_))));
+        assert!(matches!(with("entry", serde_json::json!({"wasm": "x.wasm"})), Err(ManifestError::Entry(_))), "Effekt braucht Shader");
+        assert!(matches!(with("entry", serde_json::json!({})), Err(ManifestError::Entry(_))));
+        let mut audio: serde_json::Value = serde_json::from_str(VIGNETTE).unwrap();
+        audio["kind"] = "audio-effect".into();
+        audio["entry"] = serde_json::json!({"wasm": "plugin.wasm"});
+        assert!(Manifest::parse(&audio.to_string()).is_ok());
+        audio["entry"] = serde_json::json!({"wasm": "plugin.exe"});
+        assert!(Manifest::parse(&audio.to_string()).is_err());
         assert!(matches!(with("passes", 9.into()), Err(ManifestError::Passes(9))));
         assert!(matches!(with("kind", "native-dll".into()), Err(ManifestError::Json(_))));
         let bad_param = serde_json::json!([{ "id": "fn", "type": "bool", "default": true, "label": {"de": "x"} }]);

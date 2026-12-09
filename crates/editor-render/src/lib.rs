@@ -646,7 +646,7 @@ mod tests {
     fn builtin(slug: &str) -> (Manifest, String) {
         let dir = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../plugins-builtin").join(slug);
         let m = Manifest::parse(&std::fs::read_to_string(dir.join("manifest.json")).unwrap()).unwrap();
-        let code = std::fs::read_to_string(dir.join(&m.entry.shader)).unwrap();
+        let code = std::fs::read_to_string(dir.join(m.entry.shader.as_deref().unwrap())).unwrap();
         let src = shader_source(&m, &code);
         (m, src)
     }

@@ -1,0 +1,69 @@
+{
+  "id": "meldori.equalizer",
+  "name": {
+    "de": "Equalizer",
+    "en": "Equalizer"
+  },
+  "version": "1.0.0",
+  "apiVersion": 1,
+  "kind": "audio-effect",
+  "author": {
+    "name": "Meldori"
+  },
+  "license": "MIT",
+  "category": "audio",
+  "tags": [],
+  "entry": {
+    "wasm": "plugin.wasm"
+  },
+  "params": [
+    {
+      "id": "low",
+      "type": "float",
+      "min": -12,
+      "max": 12,
+      "default": 0,
+      "label": {
+        "de": "Tiefen (dB)",
+        "en": "Low (dB)"
+      },
+      "step": 0.5
+    },
+    {
+      "id": "mid",
+      "type": "float",
+      "min": -12,
+      "max": 12,
+      "default": 0,
+      "label": {
+        "de": "Mitten (dB)",
+        "en": "Mid (dB)"
+      },
+      "step": 0.5
+    },
+    {
+      "id": "mid_freq",
+      "type": "float",
+      "min": 200,
+      "max": 5000,
+      "default": 1000,
+      "label": {
+        "de": "Mitten-Frequenz (Hz)",
+        "en": "Mid frequency (Hz)"
+      },
+      "step": 10
+    },
+    {
+      "id": "high",
+      "type": "float",
+      "min": -12,
+      "max": 12,
+      "default": 0,
+      "label": {
+        "de": "Höhen (dB)",
+        "en": "High (dB)"
+      },
+      "step": 0.5
+    }
+  ]
+}
