@@ -753,8 +753,10 @@ version = "0.1.0"
 name = "editor-media"
 version = "0.1.0"
 dependencies = [
+ "editor-core",
  "ffmpeg-next",
  "serde",
+ "thiserror 2.0.21",
 ]
 
 [[package]]

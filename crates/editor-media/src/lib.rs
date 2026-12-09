@@ -1,7 +1,27 @@
 //! Medienzugriff über FFmpeg: Decoding, Frame-Cache, Thumbnails, Wellenformen.
 
+pub mod probe;
+
 use ffmpeg_next as ffmpeg;
 use serde::Serialize;
+use std::sync::Once;
+
+/// FFmpeg einmalig initialisieren (Log-Ausgaben auf Fehler beschränken).
+pub(crate) fn init() {
+    static INIT: Once = Once::new();
+    INIT.call_once(|| {
+        ffmpeg::init().expect("FFmpeg-Initialisierung fehlgeschlagen");
+        ffmpeg::util::log::set_level(ffmpeg::util::log::Level::Error);
+    });
+}
+
+/// Pfad zu einer Testdatei aus `test-media/` (erzeugt mit `npm run setup:test-media`).
+#[cfg(test)]
+pub(crate) fn test_media(name: &str) -> std::path::PathBuf {
+    let p = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../test-media").join(name);
+    assert!(p.exists(), "{} fehlt – bitte `npm run setup:test-media` ausführen", p.display());
+    p
+}
 
 /// Informationen über die geladene FFmpeg-Bibliothek.
 #[derive(Debug, Clone, Serialize)]
@@ -50,7 +70,7 @@ fn version_string(v: u32) -> String {
 
 /// Initialisiert FFmpeg (einmalig) und liest Versions- und Lizenzinfos aus.
 pub fn ffmpeg_info() -> Result<FfmpegInfo, ffmpeg::Error> {
-    ffmpeg::init()?;
+    init();
     let encoders = WANTED_ENCODERS
         .iter()
         .filter(|name| ffmpeg::encoder::find_by_name(name).is_some())

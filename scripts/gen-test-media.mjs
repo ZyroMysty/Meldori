@@ -1,0 +1,33 @@
+// Erzeugt kleine, freie Testdateien in test-media/ (mit dem FFmpeg aus third_party).
+import { execFileSync } from 'node:child_process';
+import { existsSync, mkdirSync } from 'node:fs';
+import { join } from 'node:path';
+
+const root = join(import.meta.dirname, '..');
+const ffmpeg = join(root, 'third_party', 'ffmpeg', 'bin', 'ffmpeg.exe');
+const out = join(root, 'test-media');
+mkdirSync(out, { recursive: true });
+
+const files = {
+  // 1080p30 H.264 + AAC-Stereo, GOP 60 (Suchen muss bis zu 2 s vorwärts decodieren)
+  'h264_1080p30_aac.mp4': [
+    '-f', 'lavfi', '-i', 'testsrc2=size=1920x1080:rate=30:duration=10',
+    '-f', 'lavfi', '-i', 'sine=frequency=440:sample_rate=44100:duration=10',
+    '-c:v', 'libopenh264', '-b:v', '6M', '-g', '60', '-pix_fmt', 'yuv420p',
+    '-c:a', 'aac', '-ac', '2', '-shortest',
+  ],
+  // 720p, 29,97 fps, VP9, ohne Ton
+  'vp9_720p2997_noaudio.webm': [
+    '-f', 'lavfi', '-i', 'testsrc2=size=1280x720:rate=30000/1001:duration=5',
+    '-c:v', 'libvpx-vp9', '-b:v', '1M', '-deadline', 'realtime', '-cpu-used', '8',
+  ],
+  // Nur Ton (WAV, 48 kHz Mono)
+  'tone_48k_mono.wav': ['-f', 'lavfi', '-i', 'sine=frequency=880:sample_rate=48000:duration=3'],
+};
+
+for (const [name, args] of Object.entries(files)) {
+  const target = join(out, name);
+  if (existsSync(target)) continue;
+  execFileSync(ffmpeg, ['-hide_banner', '-loglevel', 'error', '-y', ...args, target], { stdio: 'inherit' });
+  console.log('erzeugt', name);
+}

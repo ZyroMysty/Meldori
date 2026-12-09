@@ -6,4 +6,6 @@ publish.workspace = true
 
 [dependencies]
 ffmpeg-next.workspace = true
+thiserror.workspace = true
 serde.workspace = true
+editor-core.workspace = true
