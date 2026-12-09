@@ -185,7 +185,7 @@
   "settings.preview.full": "Full (up to 1920 × 1080)",
   "settings.preview.half": "Half (up to 960 × 540, recommended)",
   "settings.preview.quarter": "Quarter (up to 480 × 270, for slow computers)",
-  "settings.previewHint": "Only affects the preview. Export always renders at full resolution.",
+  "settings.previewHint": "Only affects the preview. Export always renders at full resolution. “Full” may show fewer than 30 frames per second, depending on your computer.",
   "settings.autosave": "Auto-save every",
   "settings.off": "Off",
   "settings.checkUpdates": "Check for updates on start",
@@ -215,5 +215,7 @@
   "easing.easeIn": "Ease in",
   "easing.easeOut": "Ease out",
   "easing.easeInOut": "Smooth",
-  "easing.hold": "Hold (jump)"
+  "easing.hold": "Hold (jump)",
+  "update.badSignature": "The update's signature does not match – it was not installed for your safety.",
+  "update.offline": "Update server not reachable. Please try again later."
 }

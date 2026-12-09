@@ -4,6 +4,15 @@ import { relaunch } from '@tauri-apps/plugin-process';
 import { ask } from '@tauri-apps/plugin-dialog';
 import { editor, saveProject, toast } from './store.svelte';
 import { t } from './i18n/index.svelte';
+import { settings } from './settings.svelte';
+
+/** Fehlermeldungen des Updaters verständlich machen. */
+function explain(e: unknown) {
+  const msg = String(e);
+  if (/signature/i.test(msg)) return t('update.badSignature');
+  if (/fetch|network|connect|dns|timed out|404/i.test(msg)) return t('update.offline');
+  return msg;
+}
 
 export const updater = $state<{
   available: { version: string; notes: string; date: string | null } | null;
@@ -22,10 +31,13 @@ export async function checkForUpdate(quiet = false) {
   try {
     pending = await check();
     updater.available = pending ? { version: pending.version, notes: pending.body ?? '', date: pending.date ?? null } : null;
-    if (pending) updater.dialogOpen = true;
+    if (pending) {
+      settings.open = false;
+      updater.dialogOpen = true;
+    }
     else if (!quiet) toast(t('update.none'));
   } catch (e) {
-    if (!quiet) updater.error = String(e);
+    if (!quiet) updater.error = explain(e);
   } finally {
     updater.checking = false;
   }
@@ -47,7 +59,7 @@ export async function installUpdate() {
     });
     await relaunch();
   } catch (e) {
-    updater.error = String(e);
+    updater.error = explain(e);
     updater.progress = null;
   }
 }

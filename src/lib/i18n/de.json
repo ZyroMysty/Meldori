@@ -185,7 +185,7 @@
   "settings.preview.full": "Voll (bis 1920 × 1080)",
   "settings.preview.half": "Halb (bis 960 × 540, empfohlen)",
   "settings.preview.quarter": "Viertel (bis 480 × 270, für langsame Rechner)",
-  "settings.previewHint": "Betrifft nur die Vorschau. Der Export rendert immer in voller Auflösung.",
+  "settings.previewHint": "Betrifft nur die Vorschau. Der Export rendert immer in voller Auflösung. „Voll“ schafft je nach Rechner weniger als 30 Bilder pro Sekunde.",
   "settings.autosave": "Automatisch sichern alle",
   "settings.off": "Aus",
   "settings.checkUpdates": "Beim Start nach Updates suchen",
@@ -215,5 +215,7 @@
   "easing.easeIn": "Langsam anfangen",
   "easing.easeOut": "Langsam enden",
   "easing.easeInOut": "Sanft",
-  "easing.hold": "Halten (Sprung)"
+  "easing.hold": "Halten (Sprung)",
+  "update.badSignature": "Die Signatur des Updates stimmt nicht – es wurde aus Sicherheitsgründen nicht installiert.",
+  "update.offline": "Update-Server nicht erreichbar. Bitte später noch einmal versuchen."
 }

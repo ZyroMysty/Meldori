@@ -1343,7 +1343,7 @@ dependencies = [
 
 [[package]]
 name = "editor-app"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "editor-audio",
  "editor-catalog",
@@ -1366,7 +1366,7 @@ dependencies = [
 
 [[package]]
 name = "editor-audio"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "cpal",
  "rtrb",
@@ -1375,7 +1375,7 @@ dependencies = [
 
 [[package]]
 name = "editor-catalog"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "editor-plugin-api",
  "editor-plugins",
@@ -1388,7 +1388,7 @@ dependencies = [
 
 [[package]]
 name = "editor-core"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -1397,7 +1397,7 @@ dependencies = [
 
 [[package]]
 name = "editor-export"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "editor-core",
  "editor-media",
@@ -1410,7 +1410,7 @@ dependencies = [
 
 [[package]]
 name = "editor-media"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "editor-audio",
  "editor-core",
@@ -1427,7 +1427,7 @@ dependencies = [
 
 [[package]]
 name = "editor-plugin-api"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -1436,7 +1436,7 @@ dependencies = [
 
 [[package]]
 name = "editor-plugins"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "ed25519-dalek",
  "editor-plugin-api",
@@ -1452,7 +1452,7 @@ dependencies = [
 
 [[package]]
 name = "editor-render"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "bytemuck",
  "cosmic-text",
@@ -1464,7 +1464,7 @@ dependencies = [
 
 [[package]]
 name = "editor-wasm"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "thiserror 2.0.21",
  "wasmtime",
@@ -3052,7 +3052,7 @@ dependencies = [
 
 [[package]]
 name = "meldori-catalog"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "editor-catalog",
  "editor-plugins",
@@ -3060,7 +3060,7 @@ dependencies = [
 
 [[package]]
 name = "meldori-plugin"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "editor-plugin-api",
  "editor-plugins",
