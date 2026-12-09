@@ -17,7 +17,7 @@
 
 <div class="browser">
   <input class="search" type="search" placeholder={t('plugins.search')} bind:value={search} />
-  <p class="hint">{kind === 'transition' ? t('plugins.hintTransition') : t('plugins.hintEffect')}</p>
+  <p class="hint">{kind === 'transition' ? t('plugins.hintTransition') : kind === 'audio-effect' ? t('plugins.hintAudio') : t('plugins.hintEffect')}</p>
   <ul>
     {#each list as p (p.id)}
       <li
@@ -30,7 +30,7 @@
         ondblclick={() => onapply(p)}
         title={`${p.id} ${p.version}`}
       >
-        <span class="icon">{kind === 'transition' ? '⇄' : '✦'}</span>
+        <span class="icon">{kind === 'transition' ? '⇄' : kind === 'audio-effect' ? '♪' : '✦'}</span>
         <span>{label(p.name)}</span>
         {#if p.origin !== 'builtin'}<span class="tag">{p.origin === 'dev' ? 'dev' : t('plugins.user')}</span>{/if}
       </li>

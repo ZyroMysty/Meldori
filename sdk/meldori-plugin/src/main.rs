@@ -13,11 +13,14 @@ const HELP: &str = "\
 meldori-plugin – Meldori SDK
 
 Befehle:
-  new <effect|transition|generator> <id> [--name NAME] [--dir ORDNER]
+  new <art> <id> [--name NAME] [--dir ORDNER]
                        Neues Plugin aus einer Vorlage anlegen (id z. B. dev.dein-name.mein-effekt)
-  validate [ORDNER]    Manifest und Shader prüfen
-  preview [ORDNER] [-o BILD.png] [--time S] [--set id=wert …]
-                       Testbild mit dem Plugin rendern
+                       Arten: effect, transition, generator (Shader)
+                              audio-effect, wasm-generator (Rust → WebAssembly)
+  build [ORDNER]       WASM-Plugin bauen (Rust) und nach plugin/plugin.wasm kopieren
+  validate [ORDNER]    Manifest, Shader bzw. WASM-Modul prüfen
+  preview [ORDNER] [-o DATEI] [--time S] [--set id=wert …]
+                       Testbild (PNG) bzw. Testton (WAV) mit dem Plugin erzeugen
   pack [ORDNER] [-o DATEI.meldpack] [--sign] [--key DATEI]
                        Prüfen und als .meldpack packen
   keygen [--key DATEI] Entwickler-Schlüssel erzeugen (Standard: ~/.meldori/developer-key.json)
@@ -57,6 +60,11 @@ impl Args {
     fn dir(&self, i: usize) -> PathBuf {
         PathBuf::from(self.positional.get(i).map(String::as_str).unwrap_or("."))
     }
+    /// Plugin-Ordner: bei Rust-Plugins liegt er in `plugin/` neben `Cargo.toml`.
+    fn plugin_dir(&self, i: usize) -> PathBuf {
+        let d = self.dir(i);
+        if !d.join("manifest.json").exists() && d.join("plugin").join("manifest.json").exists() { d.join("plugin") } else { d }
+    }
     fn key_path(&self) -> Result<PathBuf, String> {
         self.flag("key").map(PathBuf::from).or_else(pack::default_key_path).ok_or_else(|| "Kein Benutzerordner gefunden, bitte --key angeben".into())
     }
@@ -76,6 +84,7 @@ fn main() -> ExitCode {
         "keygen" => cmd_keygen(&a),
         "sign" => cmd_sign(&a),
         "inspect" => cmd_inspect(&a),
+        "build" => cmd_build(&a),
         "help" | "--help" | "-h" => {
             print!("{HELP}");
             Ok(())
@@ -100,8 +109,11 @@ fn label(de: &str, en: &str) -> serde_json::Value {
 fn cmd_new(a: &Args) -> Result<(), String> {
     let [kind, id] = [0, 1].map(|i| a.positional.get(i).cloned());
     let (Some(kind), Some(id)) = (kind, id) else {
-        return Err("Aufruf: meldori-plugin new <effect|transition|generator> <id>".into());
+        return Err("Aufruf: meldori-plugin new <art> <id>  (effect, transition, generator, audio-effect, wasm-generator)".into());
     };
+    if matches!(kind.as_str(), "audio-effect" | "audio" | "wasm-generator") {
+        return new_rust(a, &kind, &id);
+    }
     let slug = id.rsplit('.').next().unwrap_or(&id).to_string();
     let name = a.flag("name").map(str::to_string).unwrap_or_else(|| {
         let mut n = slug.replace('-', " ");
@@ -135,7 +147,7 @@ fn cmd_new(a: &Args) -> Result<(), String> {
                 { "id": "background", "type": "color", "default": "#19152a", "label": label("Hintergrund", "Background") }
             ]),
         ),
-        other => return Err(format!("Unbekannte Art „{other}“ (effect, transition oder generator)")),
+        other => return Err(format!("Unbekannte Art „{other}“ (effect, transition, generator, audio-effect, wasm-generator)")),
     };
     let manifest = json!({
         "id": id,
@@ -172,7 +184,7 @@ fn load(dir: &Path) -> Result<editor_plugins::Plugin, String> {
 }
 
 fn cmd_validate(a: &Args) -> Result<(), String> {
-    let p = load(&a.dir(0))?;
+    let p = load(&a.plugin_dir(0))?;
     let m = &p.manifest;
     println!("OK: {} {} ({:?}, {} Parameter)", m.id, m.version, m.kind, m.params.len());
     Ok(())
@@ -231,11 +243,22 @@ fn parse_sets(a: &Args, m: &Manifest) -> Result<BTreeMap<String, Vec<f64>>, Stri
 }
 
 fn cmd_preview(a: &Args) -> Result<(), String> {
-    let dir = a.dir(0);
+    let dir = a.plugin_dir(0);
     let p = load(&dir)?;
     let m = &p.manifest;
     let values = parse_sets(a, m)?;
     let time: f32 = a.flag("time").map(|t| t.parse().map_err(|_| "--time braucht Sekunden")).transpose()?.unwrap_or(1.0);
+    if m.kind == PluginKind::AudioEffect {
+        return preview_audio(&p, &values, &dir, a);
+    }
+    if let Some(module) = &p.wasm {
+        let mut g = editor_wasm::WasmGenerator::new(module, m.param_count(), std::time::Duration::from_secs(5)).map_err(|e| e.to_string())?;
+        let px = g.render(W, H, time, &m.flat_params(&values)).map_err(|e| e.to_string())?;
+        let out = a.flag("out").map(PathBuf::from).unwrap_or_else(|| dir.join("preview.png"));
+        write_strip(&out, &[px])?;
+        println!("Vorschau gespeichert: {}", out.display());
+        return Ok(());
+    }
     let mut c = Compositor::new().map_err(|e| e.to_string())?;
     let key = p.cache_key();
     let program = || EffectProgram { key: &key, shader: &p.shader, passes: m.passes, params: m.pack_params(&values) };
@@ -244,7 +267,7 @@ fn cmd_preview(a: &Args) -> Result<(), String> {
 
     // Bilder nebeneinander: Effekt = vorher | nachher, Übergang = 0 % … 100 %, Generator = eins
     let frames: Vec<Vec<u8>> = match m.kind {
-        PluginKind::AudioEffect => return preview_audio(&p, &values, &dir, a),
+        PluginKind::AudioEffect => unreachable!(),
         PluginKind::VideoEffect => vec![
             c.compose(W, H, &[Item::Layer(layer(&a_img, vec![]))], time).map_err(|e| e.to_string())?,
             c.compose(W, H, &[Item::Layer(layer(&a_img, vec![program()]))], time).map_err(|e| e.to_string())?,
@@ -295,7 +318,7 @@ fn load_key(a: &Args) -> Result<DeveloperKey, String> {
 }
 
 fn cmd_pack(a: &Args) -> Result<(), String> {
-    let dir = a.dir(0);
+    let dir = a.plugin_dir(0);
     let key = if a.has("sign") { Some(load_key(a)?) } else { None };
     let m = load(&dir)?.manifest;
     let out = a.flag("out").map(PathBuf::from).unwrap_or_else(|| PathBuf::from(format!("{}-{}.{}", m.id, m.version, pack::EXTENSION)));
@@ -340,6 +363,161 @@ fn cmd_inspect(a: &Args) -> Result<(), String> {
     Ok(())
 }
 
-fn preview_audio(_p: &editor_plugins::Plugin, _values: &BTreeMap<String, Vec<f64>>, _dir: &Path, _a: &Args) -> Result<(), String> {
-    Err("Audio-Vorschau folgt".into())
+// ---------------------------------------------------------------- Rust/WASM
+
+/// Pfad zum Rust-SDK-Crate (aus dem Repository, in dem die CLI gebaut wurde).
+fn sdk_crate_path() -> String {
+    let p = Path::new(env!("CARGO_MANIFEST_DIR")).join("..").join("rust").join("meldori-plugin-sdk");
+    std::fs::canonicalize(&p).unwrap_or(p).to_string_lossy().trim_start_matches(r"\\?\").replace('\\', "/")
+}
+
+fn new_rust(a: &Args, kind: &str, id: &str) -> Result<(), String> {
+    let slug = id.rsplit('.').next().unwrap_or(id).to_string();
+    let name = a.flag("name").map(str::to_string).unwrap_or_else(|| {
+        let mut n = slug.replace('-', " ");
+        n[..1].make_ascii_uppercase();
+        n
+    });
+    let audio = kind != "wasm-generator";
+    let (kind_str, code, category, params) = if audio {
+        (
+            "audio-effect",
+            include_str!("../templates/audio.rs"),
+            "audio",
+            json!([
+                { "id": "gain", "type": "float", "min": -24, "max": 12, "default": 0, "step": 0.5, "label": label("Lautstärke (dB)", "Gain (dB)") },
+                { "id": "pan", "type": "float", "min": -1, "max": 1, "default": 0, "label": label("Panorama", "Pan") }
+            ]),
+        )
+    } else {
+        (
+            "generator",
+            include_str!("../templates/wasm-generator.rs"),
+            "generator",
+            json!([
+                { "id": "rings", "type": "float", "min": 1, "max": 10, "default": 3, "label": label("Ringe", "Rings") },
+                { "id": "color", "type": "color", "default": "#aa8bff", "label": label("Farbe", "Color") }
+            ]),
+        )
+    };
+    let manifest = json!({
+        "id": id, "name": { "de": name, "en": name }, "version": "0.1.0", "apiVersion": 1, "kind": kind_str,
+        "author": { "name": "Dein Name" }, "license": "MIT", "category": category, "tags": [],
+        "entry": { "wasm": "plugin.wasm" }, "params": params
+    });
+    Manifest::parse(&manifest.to_string()).map_err(|e| e.to_string())?;
+    let dir = a.flag("dir").map(PathBuf::from).unwrap_or_else(|| PathBuf::from(&slug));
+    if dir.exists() && std::fs::read_dir(&dir).map_err(|e| e.to_string())?.next().is_some() {
+        return Err(format!("Ordner {} ist nicht leer", dir.display()));
+    }
+    let crate_name = format!("meldori-plugin-{slug}");
+    let cargo = format!(
+        "[package]\nname = \"{crate_name}\"\nversion = \"0.1.0\"\nedition = \"2024\"\npublish = false\n\n[lib]\ncrate-type = [\"cdylib\"]\n\n\
+         [dependencies]\nmeldori-plugin-sdk = {{ path = \"{}\" }}\n\n\
+         [profile.release]\nopt-level = 3\nlto = true\ncodegen-units = 1\npanic = \"abort\"\nstrip = true\n\n\
+         # Eigenständig, nicht Teil eines umgebenden Workspaces\n[workspace]\n",
+        sdk_crate_path()
+    );
+    let w = |p: PathBuf, c: &str| std::fs::write(p, c).map_err(|e| e.to_string());
+    std::fs::create_dir_all(dir.join("src")).map_err(|e| e.to_string())?;
+    std::fs::create_dir_all(dir.join("plugin")).map_err(|e| e.to_string())?;
+    w(dir.join("Cargo.toml"), &cargo)?;
+    w(dir.join("src").join("lib.rs"), code)?;
+    w(dir.join(".gitignore"), "/target\n")?;
+    w(dir.join("plugin").join("manifest.json"), &(serde_json::to_string_pretty(&manifest).unwrap() + "\n"))?;
+    println!("Plugin angelegt in {}", dir.display());
+    println!("Weiter: `meldori-plugin build {}` (einmalig vorher: rustup target add wasm32-unknown-unknown)", dir.display());
+    println!("Als Entwickler-Ordner in Meldori: {}", dir.join("plugin").display());
+    Ok(())
+}
+
+fn cmd_build(a: &Args) -> Result<(), String> {
+    let dir = a.dir(0);
+    let toml = std::fs::read_to_string(dir.join("Cargo.toml")).map_err(|_| format!("Keine Cargo.toml in {}", dir.display()))?;
+    let name = toml
+        .lines()
+        .find_map(|l| l.trim().strip_prefix("name").map(|r| r.trim_start_matches([' ', '=']).trim().trim_matches('"').to_string()))
+        .ok_or("Paketname in Cargo.toml nicht gefunden")?;
+    let status = std::process::Command::new("cargo")
+        .args(["build", "--release", "--target", "wasm32-unknown-unknown"])
+        .current_dir(&dir)
+        .status()
+        .map_err(|e| format!("cargo nicht gefunden: {e}"))?;
+    if !status.success() {
+        return Err("Bauen fehlgeschlagen".into());
+    }
+    let wasm = dir.join("target").join("wasm32-unknown-unknown").join("release").join(format!("{}.wasm", name.replace('-', "_")));
+    let dest = dir.join("plugin").join("plugin.wasm");
+    std::fs::copy(&wasm, &dest).map_err(|e| format!("{}: {e}", wasm.display()))?;
+    let p = load(&dir.join("plugin"))?;
+    println!("OK: {} ({:.1} KB) → {}", p.manifest.id, std::fs::metadata(&dest).map(|m| m.len()).unwrap_or(0) as f64 / 1024.0, dest.display());
+    Ok(())
+}
+
+/// Testton: Klicks (zeigen Hall/Echo), ein Akkord (zeigt Klangfarbe) und Rauschen, 4 s Stereo.
+fn test_sound(rate: usize) -> Vec<f32> {
+    let mut out = vec![0f32; rate * 4 * 2];
+    let mut seed = 1u32;
+    for i in 0..rate * 4 {
+        let t = i as f32 / rate as f32;
+        let mut v = 0.0;
+        if (0.5..1.5).contains(&t) {
+            let env = ((t - 0.5) * 20.0).min(1.0) * (1.5 - t).min(0.1) * 10.0;
+            v += [220.0, 277.18, 329.63].iter().map(|f| (t * f * std::f32::consts::TAU).sin()).sum::<f32>() * 0.2 * env;
+        }
+        if (2.0..2.6).contains(&t) {
+            seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            v += ((seed >> 9) as f32 / (1u32 << 23) as f32 - 0.5) * 0.4;
+        }
+        if i == 0 || i == rate * 3 {
+            v = 0.9;
+        }
+        out[i * 2] = v;
+        out[i * 2 + 1] = v;
+    }
+    out
+}
+
+fn write_wav(path: &Path, samples: &[f32], rate: u32) -> Result<(), String> {
+    let data: Vec<u8> = samples.iter().flat_map(|s| ((s.clamp(-1.0, 1.0) * 32767.0) as i16).to_le_bytes()).collect();
+    let mut f = Vec::with_capacity(44 + data.len());
+    f.extend_from_slice(b"RIFF");
+    f.extend_from_slice(&(36 + data.len() as u32).to_le_bytes());
+    f.extend_from_slice(b"WAVEfmt ");
+    f.extend_from_slice(&16u32.to_le_bytes());
+    f.extend_from_slice(&1u16.to_le_bytes());
+    f.extend_from_slice(&2u16.to_le_bytes());
+    f.extend_from_slice(&rate.to_le_bytes());
+    f.extend_from_slice(&(rate * 4).to_le_bytes());
+    f.extend_from_slice(&4u16.to_le_bytes());
+    f.extend_from_slice(&16u16.to_le_bytes());
+    f.extend_from_slice(b"data");
+    f.extend_from_slice(&(data.len() as u32).to_le_bytes());
+    f.extend_from_slice(&data);
+    std::fs::write(path, f).map_err(|e| e.to_string())
+}
+
+fn preview_audio(p: &editor_plugins::Plugin, values: &BTreeMap<String, Vec<f64>>, dir: &Path, a: &Args) -> Result<(), String> {
+    const RATE: u32 = 48_000;
+    let module = p.wasm.as_ref().ok_or("Audio-Effekt ohne WASM-Modul")?;
+    let mut fx = editor_wasm::AudioEffect::new(module, RATE, 2, 1024, p.manifest.param_count(), std::time::Duration::from_secs(1)).map_err(|e| e.to_string())?;
+    let dry = test_sound(RATE as usize);
+    let mut wet = dry.clone();
+    let params = p.manifest.flat_params(values);
+    let started = std::time::Instant::now();
+    for block in wet.chunks_mut(2048) {
+        fx.process(block, &params).map_err(|e| e.to_string())?;
+    }
+    let took = started.elapsed();
+    let rms = |s: &[f32]| (s.iter().map(|x| x * x).sum::<f32>() / s.len() as f32).sqrt();
+    let peak = |s: &[f32]| s.iter().fold(0f32, |m, x| m.max(x.abs()));
+    let out = a.flag("out").map(PathBuf::from).unwrap_or_else(|| dir.join("preview.wav"));
+    // Erst trocken, dann mit Effekt – so hört man den Unterschied direkt
+    let mut both = dry.clone();
+    both.extend_from_slice(&wet);
+    write_wav(&out, &both, RATE)?;
+    println!("Testton gespeichert: {} (erst ohne, dann mit Effekt)", out.display());
+    println!("Pegel ohne: Spitze {:.2}, RMS {:.3}   mit: Spitze {:.2}, RMS {:.3}", peak(&dry), rms(&dry), peak(&wet), rms(&wet));
+    println!("Rechenzeit: {:.1} ms für 4 s Ton ({:.0}× schneller als Echtzeit)", took.as_secs_f64() * 1000.0, 4.0 / took.as_secs_f64().max(1e-6));
+    Ok(())
 }

@@ -11,6 +11,7 @@ use crate::decode::{AudioChunk, AudioDecoder, DecodeError, VideoDecoder, VideoFr
 use crate::source::{AudioSource, VideoSource};
 use editor_core::project::{Clip, Generator, ParamName, Project, TextAlign, TextAnimation, TextSpec, TrackKind, plugin_values};
 use editor_render::text::{TextAlignment, TextImage, TextRenderer, TextStyle};
+use editor_plugin_api::PluginKind;
 use editor_plugins::Registry;
 use editor_render::{Compositor, EffectProgram, Item, Layer, RenderError, place, place_exact};
 use editor_core::time::{TICKS_PER_SECOND, Time};
@@ -28,6 +29,9 @@ const SLOW_FRAME: std::time::Duration = std::time::Duration::from_millis(1000);
 const STRIKES: u32 = 3;
 
 const BLOCK: usize = 1024;
+/// Zeitlimit pro Audio-Block (1024 Samples ≈ 21 ms): wer länger braucht, hängt vermutlich.
+const WASM_AUDIO_LIMIT: std::time::Duration = std::time::Duration::from_millis(250);
+const WASM_GENERATOR_LIMIT: std::time::Duration = std::time::Duration::from_millis(1000);
 /// Liegt das Ziel höchstens so weit vor dem letzten Bild, wird vorwärts decodiert statt gesucht.
 const FORWARD_LIMIT: Time = Time(2 * TICKS_PER_SECOND);
 
@@ -49,10 +53,11 @@ pub fn timeline_player(
 ) -> Result<crate::player::Player, crate::player::PlayerError> {
     let duration = project.read().unwrap().timeline.duration();
     let pv = project.clone();
+    let plugins_audio = plugins.clone();
     let video: crate::source::VideoFactory =
         Box::new(move || Ok(Box::new(TimelineVideo::new(pv, plugins, max_w, max_h)) as Box<dyn VideoSource>));
     let audio: crate::source::AudioFactory =
-        Box::new(move |rate| Ok(Box::new(TimelineAudio::new(project, rate)) as Box<dyn AudioSource>));
+        Box::new(move |rate| Ok(Box::new(TimelineAudio::new(project, plugins_audio, rate)) as Box<dyn AudioSource>));
     crate::player::Player::from_sources(duration, Some(video), Some(audio), audio_out, start)
 }
 
@@ -104,6 +109,15 @@ pub struct TimelineVideo {
     text_cache: HashMap<String, TextImage>,
     /// Durchsichtige Leinwand als Quelle für Generator-Plugins.
     blank: Vec<u8>,
+    /// Laufende WASM-Generatoren pro Clip (Schlüssel des Plugins, Instanz) und ihr letztes Bild.
+    wasm_gens: HashMap<String, (String, editor_wasm::WasmGenerator)>,
+    wasm_frames: HashMap<String, Vec<u8>>,
+}
+
+/// Was auf einer Spur zu sehen ist: ein Clip oder ein Übergang zwischen zwei Clips.
+enum Slot<'p> {
+    Clip(&'p Clip),
+    Transition(&'p Clip, &'p Clip, &'p editor_core::project::Transition, f64),
 }
 
 /// Animationszustand eines Textclips zu einem Zeitpunkt.
@@ -185,6 +199,8 @@ impl TimelineVideo {
             text: None,
             text_cache: HashMap::new(),
             blank: vec![0; (width * height * 4) as usize],
+            wasm_gens: HashMap::new(),
+            wasm_frames: HashMap::new(),
         }
     }
 
@@ -217,10 +233,6 @@ impl TimelineVideo {
         let project = self.project.clone();
 
         // Was pro Spur zu sehen ist, von unten nach oben: ein Clip oder ein Übergang zwischen zwei Clips
-        enum Slot<'p> {
-            Clip(&'p Clip),
-            Transition(&'p Clip, &'p Clip, &'p editor_core::project::Transition, f64),
-        }
         let slots: Vec<Slot> = project
             .timeline
             .tracks
@@ -282,6 +294,7 @@ impl TimelineVideo {
                 text_frames.insert(c.id.clone(), frame);
             }
         }
+        self.render_wasm_generators(&slots, t, w, h);
 
         if self.compositor.is_none() {
             self.compositor = Some(Compositor::new().map_err(|e| eprintln!("GPU nicht verfügbar, einfache Vorschau: {e}")).ok());
@@ -295,6 +308,7 @@ impl TimelineVideo {
         let clips = &self.clips;
         let text_cache = &self.text_cache;
         let blank = &self.blank;
+        let wasm_frames = &self.wasm_frames;
         let layer = |clip: &Clip, used: &mut Vec<String>| -> Option<Layer> {
             let p = |n| clip.prop_at(n, t) as f32;
             let src_t = clip.source_time(t);
@@ -306,6 +320,11 @@ impl TimelineVideo {
                     let img = text_cache.get(&tf.key)?;
                     let c = place_exact(w as f32, h as f32, img.width as f32, img.height as f32, p(ParamName::X) * k + tf.dx, p(ParamName::Y) * k + tf.dy, p(ParamName::Scale) * tf.scale, p(ParamName::Rotation));
                     (&img.rgba, img.width, img.height, c, p(ParamName::Opacity) * tf.opacity)
+                }
+                Some(Generator::Plugin { plugin_id, .. }) if registry.get(plugin_id).is_some_and(|p| p.wasm.is_some()) => {
+                    let px = wasm_frames.get(&clip.id)?;
+                    let c = place_exact(w as f32, h as f32, w as f32, h as f32, p(ParamName::X) * k, p(ParamName::Y) * k, p(ParamName::Scale), p(ParamName::Rotation));
+                    (px.as_slice(), w, h, c, p(ParamName::Opacity))
                 }
                 Some(Generator::Plugin { plugin_id, params, .. }) => {
                     let plugin = registry.get(plugin_id)?;
@@ -330,7 +349,7 @@ impl TimelineVideo {
                 .iter()
                 .filter(|fx| fx.enabled)
                 .filter_map(|fx| {
-                    let plugin = registry.get(&fx.plugin_id)?;
+                    let plugin = registry.get(&fx.plugin_id).filter(|p| p.manifest.kind == PluginKind::VideoEffect)?;
                     used.push(fx.plugin_id.clone());
                     Some(EffectProgram {
                         key: key_of(&fx.plugin_id)?,
@@ -402,6 +421,53 @@ impl TimelineVideo {
             self.strike(&used_plugins, 1, "Zu langsam – automatisch deaktiviert");
         }
         self.finish(t, rgba, active)
+    }
+
+    /// WASM-Generatoren laufen auf der CPU; ihr Bild wird vor dem Zusammensetzen erzeugt.
+    fn render_wasm_generators(&mut self, slots: &[Slot], t: Time, w: u32, h: u32) {
+        let mut frames = HashMap::new();
+        let mut failed = vec![];
+        {
+            let registry = self.plugins.read().unwrap();
+            for slot in slots {
+                let clips: Vec<&Clip> = match slot {
+                    Slot::Clip(c) => vec![c],
+                    Slot::Transition(a, b, ..) => vec![a, b],
+                };
+                for c in clips {
+                    let Some(Generator::Plugin { plugin_id, params, .. }) = &c.generator else { continue };
+                    let Some(plugin) = registry.get(plugin_id) else { continue };
+                    let Some(module) = &plugin.wasm else { continue };
+                    let key = plugin.cache_key();
+                    if self.wasm_gens.get(&c.id).is_none_or(|(k, _)| *k != key) {
+                        match editor_wasm::WasmGenerator::new(module, plugin.manifest.param_count(), WASM_GENERATOR_LIMIT) {
+                            Ok(g) => {
+                                self.wasm_gens.insert(c.id.clone(), (key, g));
+                            }
+                            Err(e) => {
+                                failed.push((plugin_id.clone(), e.to_string()));
+                                continue;
+                            }
+                        }
+                    }
+                    let values = plugin.manifest.flat_params(&plugin_values(params, c.source_time(t)));
+                    let local = (t - c.start).as_seconds_f64() as f32;
+                    match self.wasm_gens.get_mut(&c.id).unwrap().1.render(w, h, local, &values) {
+                        Ok(px) => {
+                            frames.insert(c.id.clone(), px);
+                        }
+                        Err(e) => failed.push((plugin_id.clone(), e.to_string())),
+                    }
+                }
+            }
+        }
+        // Instanzen nicht mehr sichtbarer Clips freigeben
+        self.wasm_gens.retain(|id, _| frames.contains_key(id));
+        self.wasm_frames = frames;
+        for (id, reason) in failed {
+            eprintln!("WASM-Generator {id} abgeschaltet: {reason}");
+            self.plugins.write().unwrap().disable(&id, &reason);
+        }
     }
 
     /// Wächter: Auffälligkeit für die beteiligten Plugins zählen, ab [`STRIKES`] abschalten.
@@ -486,16 +552,52 @@ struct ClipAudio {
 
 pub struct TimelineAudio {
     shared: SharedProject,
+    plugins: SharedPlugins,
     project: Arc<Project>,
     rate: u32,
     pos: Time,
     clips: HashMap<String, ClipAudio>,
+    /// Laufende Audio-Effekte pro Effekt-ID (Schlüssel des Plugins, Instanz mit Zustand).
+    fx: HashMap<String, (String, editor_wasm::AudioEffect)>,
 }
 
 impl TimelineAudio {
-    pub fn new(shared: SharedProject, rate: u32) -> Self {
+    pub fn new(shared: SharedProject, plugins: SharedPlugins, rate: u32) -> Self {
         let project = shared.read().unwrap().clone();
-        Self { shared, project, rate, pos: Time::ZERO, clips: HashMap::new() }
+        Self { shared, plugins, project, rate, pos: Time::ZERO, clips: HashMap::new(), fx: HashMap::new() }
+    }
+
+    /// Wendet die Audio-Effekte eines Clips auf `buf` an (Stereo, verschränkt).
+    fn apply_effects(&mut self, clip: &Clip, buf: &mut [f32], at: Time) {
+        let mut failed = vec![];
+        {
+            let registry = self.plugins.read().unwrap();
+            for fx in clip.effects.iter().filter(|f| f.enabled) {
+                let Some(plugin) = registry.get(&fx.plugin_id).filter(|p| p.manifest.kind == PluginKind::AudioEffect) else { continue };
+                let Some(module) = &plugin.wasm else { continue };
+                let key = plugin.cache_key();
+                if self.fx.get(&fx.id).is_none_or(|(k, _)| *k != key) {
+                    match editor_wasm::AudioEffect::new(module, self.rate, 2, BLOCK as u32, plugin.manifest.param_count(), WASM_AUDIO_LIMIT) {
+                        Ok(inst) => {
+                            self.fx.insert(fx.id.clone(), (key, inst));
+                        }
+                        Err(e) => {
+                            failed.push((fx.plugin_id.clone(), e.to_string()));
+                            continue;
+                        }
+                    }
+                }
+                let values = plugin.manifest.flat_params(&plugin_values(&fx.params, clip.source_time(at)));
+                if let Err(e) = self.fx.get_mut(&fx.id).unwrap().1.process(buf, &values) {
+                    failed.push((fx.plugin_id.clone(), e.to_string()));
+                    self.fx.remove(&fx.id);
+                }
+            }
+        }
+        for (id, reason) in failed {
+            eprintln!("Audio-Plugin {id} abgeschaltet: {reason}");
+            self.plugins.write().unwrap().disable(&id, &reason);
+        }
     }
 
     fn tick(&self) -> i64 {
@@ -538,10 +640,14 @@ impl TimelineAudio {
                 None => ca.eof = true,
             }
         }
-        for s in &mut out[offset * 2..(offset + count) * 2] {
-            *s += ca.buf.pop_front().unwrap_or(0.0) * volume;
-        }
+        let mut samples: Vec<f32> = (0..count * 2).map(|_| ca.buf.pop_front().unwrap_or(0.0)).collect();
         ca.next_src = ca.next_src + Time((count as f64 * src_tick).round() as i64);
+        if clip.effects.iter().any(|f| f.enabled) {
+            self.apply_effects(clip, &mut samples, from);
+        }
+        for (o, s) in out[offset * 2..(offset + count) * 2].iter_mut().zip(samples) {
+            *o += s * volume;
+        }
         Ok(())
     }
 }
@@ -550,6 +656,10 @@ impl AudioSource for TimelineAudio {
     fn seek(&mut self, t: Time) -> Result<(), DecodeError> {
         self.pos = t;
         self.clips.clear();
+        // Nach einem Sprung keinen alten Nachhall weiterklingen lassen
+        for (_, fx) in self.fx.values_mut() {
+            let _ = fx.reset();
+        }
         Ok(())
     }
 
@@ -573,6 +683,7 @@ impl AudioSource for TimelineAudio {
             self.mix_clip(clip, &mut out, block_end)?;
         }
         self.clips.retain(|id, _| active.iter().any(|c| &c.id == id));
+        self.fx.retain(|id, _| active.iter().any(|c| c.effects.iter().any(|f| &f.id == id)));
         for s in &mut out {
             *s = s.clamp(-1.0, 1.0);
         }
@@ -663,10 +774,75 @@ mod tests {
         (s.iter().map(|x| x * x).sum::<f32>() / s.len() as f32).sqrt()
     }
 
+    /// Nur der Ton auf der Audiospur, mit einem Audio-Effekt.
+    fn tone_with_effect(plugin_id: &str, params: &[(&str, f64)]) -> Project {
+        let mut p = Project::new();
+        let tone = p.add_media(test_media("tone_48k_mono.wav"), probe(&test_media("tone_48k_mono.wav")).unwrap()).id.clone();
+        let at = p.timeline.tracks[1].id.clone();
+        p.apply(&Edit::AddClip { track_id: at, media_id: tone, start: Time::ZERO, source_in: None, source_out: Some(secs(2.0)) }).unwrap();
+        let clip_id = p.timeline.tracks[1].clips[0].id.clone();
+        let params = params.iter().map(|(k, v)| (k.to_string(), vec![*v])).collect();
+        p.apply(&Edit::AddEffect { clip_id, plugin_id: plugin_id.into(), plugin_version: "1.0.0".into(), params, index: None }).unwrap();
+        p
+    }
+
+    fn render_audio(a: &mut TimelineAudio) -> Vec<f32> {
+        a.seek(Time::ZERO).unwrap();
+        let mut all = vec![];
+        while let Some(c) = a.next_chunk().unwrap() {
+            all.extend(c.samples);
+        }
+        all
+    }
+
+    #[test]
+    fn audio_effects_change_the_sound() {
+        let mut plain = tone_with_effect("meldori.compressor", &[]);
+        plain.timeline.tracks[1].clips[0].effects[0].enabled = false;
+        let dry = render_audio(&mut TimelineAudio::new(shared(plain), plugins(), 48_000));
+        let p = tone_with_effect("meldori.compressor", &[("threshold", -40.0), ("ratio", 20.0)]);
+        let wet = render_audio(&mut TimelineAudio::new(shared(p), plugins(), 48_000));
+        assert_eq!(dry.len(), wet.len());
+        let (d, w) = (rms(&dry[48_000..]), rms(&wet[48_000..]));
+        assert!(w < d * 0.6 && w > 0.001, "Kompressor: {d} → {w}");
+    }
+
+    #[test]
+    fn hanging_audio_plugin_is_stopped_and_disabled() {
+        let root = std::env::temp_dir().join(format!("meldori-hang-{}", std::process::id()));
+        let dir = root.join("hang");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("manifest.json"), r#"{"id":"test.hang","name":{"de":"Hängt"},"version":"1.0.0","apiVersion":1,"kind":"audio-effect","author":{"name":"T"},"entry":{"wasm":"plugin.wasm"}}"#).unwrap();
+        let wasm = wat::parse_str(
+            r#"(module (memory (export "memory") 1)
+              (func (export "meldori_init") (param i32 i32 i32) (result i32) i32.const 0)
+              (func (export "meldori_params") (result i32) i32.const 0)
+              (func (export "meldori_buffer") (result i32) i32.const 1024)
+              (func (export "meldori_reset"))
+              (func (export "meldori_process") (param i32) (loop $l (br $l))))"#,
+        )
+        .unwrap();
+        std::fs::write(dir.join("plugin.wasm"), wasm).unwrap();
+        let reg = Registry::load(&[(editor_plugins::builtin_dir_in_repo(), editor_plugins::Origin::Builtin), (root, editor_plugins::Origin::User)]);
+        assert!(reg.errors().is_empty(), "{:?}", reg.errors());
+        let plugins = Arc::new(RwLock::new(reg));
+        let mut p = tone_with_effect("test.hang", &[]);
+        p.timeline.tracks[1].clips[0].effects[0].plugin_version = "1.0.0".into();
+        let mut a = TimelineAudio::new(shared(p), plugins.clone(), 48_000);
+        let started = std::time::Instant::now();
+        let out = render_audio(&mut a);
+        assert!(started.elapsed() < std::time::Duration::from_secs(3), "{:?}", started.elapsed());
+        assert!((out.len() as f64 / 96_000.0 - 2.0).abs() < 0.05, "Ton läuft weiter");
+        assert!(rms(&out[48_000..]) > 0.02, "nach dem Abschalten ist der Ton ohne Effekt zu hören");
+        let r = plugins.read().unwrap();
+        assert!(r.get("test.hang").is_none());
+        assert!(r.errors().iter().any(|e| e.message.contains("Zeitlimit")), "{:?}", r.errors());
+    }
+
     #[test]
     fn mixes_audio_of_video_and_audio_track() {
         let p = project();
-        let mut a = TimelineAudio::new(shared((*p).clone()), 48_000);
+        let mut a = TimelineAudio::new(shared((*p).clone()), plugins(), 48_000);
         a.seek(Time::ZERO).unwrap();
         let mut all = vec![];
         while let Some(c) = a.next_chunk().unwrap() {
@@ -686,7 +862,7 @@ mod tests {
     #[test]
     fn audio_seek_mid_clip() {
         let p = project();
-        let mut a = TimelineAudio::new(shared((*p).clone()), 48_000);
+        let mut a = TimelineAudio::new(shared((*p).clone()), plugins(), 48_000);
         a.seek(secs(4.5)).unwrap();
         let c = a.next_chunk().unwrap().unwrap();
         assert_eq!(c.pts, secs(4.5));
@@ -748,7 +924,7 @@ mod tests {
         p.apply(&Edit::SetParam { clip_id: tone, param: ParamName::Volume, value: 0.0, at: Time::ZERO }).unwrap();
         let video = p.timeline.tracks[0].clips[0].id.clone();
         p.apply(&Edit::SetSpeed { clip_id: video, speed: 2.0 }).unwrap(); // 2 s Quelle → 1 s
-        let mut a = TimelineAudio::new(shared(p), 48_000);
+        let mut a = TimelineAudio::new(shared(p), plugins(), 48_000);
         a.seek(Time::ZERO).unwrap();
         let mut all = vec![];
         while let Some(c) = a.next_chunk().unwrap() {

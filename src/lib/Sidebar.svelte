@@ -20,7 +20,7 @@
     ondraggenerator: (item: { preset?: TextPreset; plugin?: PluginInfo } | null) => void;
   } = $props();
 
-  let tab = $state<'media' | 'text' | 'video-effect' | 'transition'>('media');
+  let tab = $state<'media' | 'text' | 'video-effect' | 'transition' | 'audio-effect'>('media');
 </script>
 
 <div class="side">
@@ -29,6 +29,7 @@
     <button class:active={tab === 'text'} onclick={() => (tab = 'text')}>{t('text.tab')}</button>
     <button class:active={tab === 'video-effect'} onclick={() => (tab = 'video-effect')}>{t('plugins.effects')}</button>
     <button class:active={tab === 'transition'} onclick={() => (tab = 'transition')}>{t('plugins.transitions')}</button>
+    <button class:active={tab === 'audio-effect'} onclick={() => (tab = 'audio-effect')}>{t('plugins.audio')}</button>
   </nav>
   {#if tab === 'media'}
     <MediaPool {ondragmedia} {onappend} />

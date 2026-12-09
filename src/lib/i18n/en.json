@@ -153,5 +153,10 @@
   "plugins.devOff": "Off",
   "plugins.devActive": "Changes to plugins in this folder are reloaded instantly. Errors appear below and as a notice.",
   "plugins.devHint": "For plugin development: a folder of plugins (or a single plugin) is watched and reloaded on every change.",
-  "plugins.dropPack": "Plugin package detected"
+  "plugins.dropPack": "Plugin package detected",
+  "plugins.audio": "Audio",
+  "plugins.hintAudio": "Drag onto a clip with sound or double-click. Runs as WebAssembly in a sandbox.",
+  "plugins.noAudio": "This clip has no sound.",
+  "plugins.noVideo": "This clip has no picture – use an audio effect.",
+  "plugins.kind.audio-effect": "Audio effect"
 }

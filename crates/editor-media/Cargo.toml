@@ -12,5 +12,9 @@ editor-core.workspace = true
 editor-audio.workspace = true
 editor-render.workspace = true
 editor-plugins.workspace = true
+editor-wasm.workspace = true
 editor-plugin-api.workspace = true
 image = { version = "0.25.10", default-features = false, features = ["jpeg"] }
+
+[dev-dependencies]
+wat = "1.264.0"

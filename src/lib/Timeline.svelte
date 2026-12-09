@@ -395,7 +395,14 @@
       return null;
     })();
     if (!sel) return toast(t('plugins.selectClip'));
-    if (p.kind === 'video-effect') await addEffect(sel.clip.id, p.id);
+    const m = media(sel.clip.mediaId);
+    if (p.kind === 'audio-effect') {
+      if (sel.clip.generator || !m?.info.audio) return toast(t('plugins.noAudio'));
+      await addEffect(sel.clip.id, p.id);
+    } else if (p.kind === 'video-effect') {
+      if (!sel.clip.generator && !m?.info.video) return toast(t('plugins.noVideo'));
+      await addEffect(sel.clip.id, p.id);
+    }
     else if (!sel.prev) toast(t('inspector.transitionNone'));
     else await setTransition(sel.clip, p.id, clipDuration(sel.prev));
     selection.clips = [sel.clip.id];

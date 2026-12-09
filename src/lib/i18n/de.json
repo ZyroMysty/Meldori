@@ -153,5 +153,10 @@
   "plugins.devOff": "Aus",
   "plugins.devActive": "Änderungen an Plugins in diesem Ordner werden sofort neu geladen. Fehler erscheinen unten und als Hinweis.",
   "plugins.devHint": "Für Plugin-Entwicklung: Ein Ordner mit Plugins (oder ein einzelnes Plugin) wird beobachtet und bei jeder Änderung neu geladen.",
-  "plugins.dropPack": "Plugin-Paket erkannt"
+  "plugins.dropPack": "Plugin-Paket erkannt",
+  "plugins.audio": "Audio",
+  "plugins.hintAudio": "Auf einen Clip mit Ton ziehen oder doppelklicken. Läuft als WebAssembly in einer Sandbox.",
+  "plugins.noAudio": "Dieser Clip hat keinen Ton.",
+  "plugins.noVideo": "Dieser Clip hat kein Bild – nimm einen Audio-Effekt.",
+  "plugins.kind.audio-effect": "Audio-Effekt"
 }

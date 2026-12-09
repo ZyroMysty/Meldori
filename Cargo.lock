@@ -1379,10 +1379,12 @@ dependencies = [
  "editor-plugin-api",
  "editor-plugins",
  "editor-render",
+ "editor-wasm",
  "ffmpeg-next",
  "image",
  "serde",
  "thiserror 2.0.21",
+ "wat",
 ]
 
 [[package]]
@@ -2964,6 +2966,7 @@ dependencies = [
  "editor-plugin-api",
  "editor-plugins",
  "editor-render",
+ "editor-wasm",
  "png",
  "serde_json",
 ]

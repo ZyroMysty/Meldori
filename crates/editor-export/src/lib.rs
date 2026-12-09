@@ -368,7 +368,7 @@ fn run(
     out.octx.write_header()?;
 
     let shared = Arc::new(RwLock::new(project.clone()));
-    let mut audio_src = TimelineAudio::new(shared.clone(), SAMPLE_RATE);
+    let mut audio_src = TimelineAudio::new(shared.clone(), plugins.clone(), SAMPLE_RATE);
     audio_src.seek(from).map_err(|e| ExportError::Render(e.to_string()))?;
     let total_samples = ((to - from).0 as i128 * SAMPLE_RATE as i128 / TICKS_PER_SECOND as i128) as i64;
     let mut audio_buf: VecDeque<f32> = VecDeque::new();

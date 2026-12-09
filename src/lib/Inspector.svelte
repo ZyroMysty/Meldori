@@ -189,7 +189,7 @@
         <header>
           <input type="checkbox" checked={fx.enabled} title={t('inspector.enabled')}
             onchange={(e) => edit({ type: 'setEffectEnabled', clipId: clip.id, effectId: fx.id, enabled: (e.target as HTMLInputElement).checked })} />
-          <strong>{pluginName(fx.pluginId)}</strong>
+          <strong>{plugin?.kind === 'audio-effect' ? '♪ ' : ''}{pluginName(fx.pluginId)}</strong>
           <button disabled={i === 0} onclick={() => edit({ type: 'moveEffect', clipId: clip.id, effectId: fx.id, index: i - 1 })} aria-label="↑">↑</button>
           <button disabled={i === (clip.effects?.length ?? 0) - 1} onclick={() => edit({ type: 'moveEffect', clipId: clip.id, effectId: fx.id, index: i + 1 })} aria-label="↓">↓</button>
           <button onclick={() => edit({ type: 'removeEffect', clipId: clip.id, effectId: fx.id })} aria-label={t('inspector.remove')}>✕</button>

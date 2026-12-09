@@ -82,7 +82,7 @@ export type ParamSpec = { id: string; label: Localized; animatable?: boolean } &
 export interface PluginInfo {
   id: string;
   version: string;
-  kind: 'video-effect' | 'transition' | 'generator';
+  kind: 'video-effect' | 'transition' | 'generator' | 'audio-effect';
   name: Localized;
   category: string | null;
   origin: PluginOrigin;

@@ -27,3 +27,7 @@ ffmpeg-next = { version = "9.1", default-features = false, features = ["codec", 
 # Build-Skripte und Proc-Macros daher auch im Debug-Profil optimiert bauen.
 [profile.dev.build-override]
 opt-level = 3
+
+# Fremde Bibliotheken ohne Debug-Symbole: sonst wird die PDB-Datei für den Windows-Linker zu groß (LNK1318).
+[profile.dev.package."*"]
+debug = false
