@@ -203,6 +203,25 @@ pub fn project_save(path: Option<PathBuf>, app: AppHandle, editor: State<'_, Edi
     Ok(editor.view())
 }
 
+/// Projektformat ändern (Seitenverhältnis/Auflösung, Bildrate). Gehört nicht zur Rückgängig-Historie.
+#[tauri::command]
+pub fn project_set_format(width: u32, height: u32, fps_num: u32, fps_den: u32, app: AppHandle, editor: State<'_, Editor>) -> Result<ProjectView, String> {
+    if !(16..=8192).contains(&width) || !(16..=8192).contains(&height) || fps_num == 0 || fps_den == 0 {
+        return Err("Ungültiges Format".into());
+    }
+    {
+        let mut doc = editor.doc.lock().unwrap();
+        let s = &mut doc.project.settings;
+        s.width = width & !1;
+        s.height = height & !1;
+        s.frame_rate = editor_core::time::FrameRate::new(fps_num, fps_den);
+        doc.touch();
+    }
+    // Leinwandgröße ändert sich → Vorschau neu aufbauen
+    rebuild(&app, &editor);
+    Ok(editor.view())
+}
+
 /// Gibt es eine Wiederherstellungsdatei von einem Absturz?
 #[tauri::command]
 pub fn recovery_available(app: AppHandle) -> bool {

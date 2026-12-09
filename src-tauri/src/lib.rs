@@ -1,6 +1,7 @@
 //! App-Crate: nur Tauri-Befehle und Verdrahtung. Logik gehört in die `editor-*`-Crates.
 
 mod editor;
+mod export;
 mod playback;
 mod plugins;
 
@@ -17,6 +18,7 @@ pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .manage(editor::Editor::default())
+        .manage(export::Exports::default())
         .setup(|app| {
             let handle = app.handle().clone();
             let plugins = plugins::Plugins::load(&handle);
@@ -44,6 +46,10 @@ pub fn run() {
             plugins::plugins_list,
             plugins::app_ready,
             plugins::fonts_list,
+            export::export_start,
+            export::export_cancel,
+            export::export_frame_png,
+            editor::project_set_format,
             playback::player_play,
             playback::player_pause,
             playback::player_seek,

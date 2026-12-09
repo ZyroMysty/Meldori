@@ -22,3 +22,4 @@ editor-audio.workspace = true
 editor-plugins.workspace = true
 editor-plugin-api.workspace = true
 editor-render.workspace = true
+editor-export.workspace = true
