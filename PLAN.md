@@ -280,6 +280,9 @@ fn effect(uv: vec2<f32>) -> vec4<f32> {
   Start ohne Dritt-Plugins, wenn der letzte Start abgestürzt ist).
 
 ### 6.6 WASM-Schnittstelle (API v1, ab Phase 8)
+> **Umgesetzt anders als hier skizziert:** schlankes Kern-Modul-ABI ohne Importe statt Component
+> Model – siehe Abschnitt 13 und `sdk/docs/wasm.md`. Die Skizze unten bleibt als Ideensammlung.
+
 - Laufzeit **wasmtime** mit **Component Model**; Schnittstelle als WIT-Datei in `meldori-plugin-api`.
 - Grenzen: Speicherlimit (z. B. 256 MB), **Epoch-Interruption** als Zeitlimit, keine WASI-Dateisystem-
   und Netzwerkzugriffe. Zugriff nur auf das, was der Host übergibt.
@@ -509,6 +512,12 @@ daher ist der Umstieg später ohne App-Änderung möglich.
 - **Bezeichner im Code** sind namensneutral (Crates `editor-*`), der Produktname steht nur in
   `tauri.conf.json`, `package.json` und den i18n-Dateien → Umbenennen ist einfach.
 - **Plugins in 1.0:** nur kostenlos.
+- **WASM-Schnittstelle (Phase 8):** statt Component Model/WIT ein schlankes Kern-Modul-ABI
+  (Exporte `meldori_*`, Daten im Speicher des Moduls, **keine Importe erlaubt**). Gründe: kleinste
+  Angriffsfläche (ein Plugin kann gar nichts vom Host aufrufen), kein Kopieren von Audio pro Block,
+  jede Sprache mit `wasm32`-Ziel nutzbar, keine Zusatzwerkzeuge (wit-bindgen/cargo-component).
+  Für Rust gibt es `sdk/rust/meldori-plugin-sdk`. Beschreibung: `sdk/docs/wasm.md`.
+  Grenzen: 64 MB (Audio) bzw. 256 MB (Generator) Speicher, 250 ms pro Audio-Block, 1 s pro Bild.
 
 ### Noch offen
 1. ~~Name und Logo~~ → **Meldori** (Pocket Creature). Ökosystem-Namen: Meldori Hub (Katalog), Meldori Forge (Entwicklerportal), Meldori SDK, Meldori Packs; Dateien `.meld` (Projekt), `.meldpack` (Plugin).

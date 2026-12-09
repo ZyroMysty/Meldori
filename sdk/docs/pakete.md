@@ -6,8 +6,8 @@ Ein `.meldpack` ist eine ZIP-Datei mit dem Inhalt des Plugin-Ordners:
 
 ```
 manifest.json
-shader.wgsl
-icon.png, preview.png/.webp, README.md, LICENSE   (optional)
+shader.wgsl oder plugin.wasm
+icon.png, preview.png/.webp/.wav, README.md, LICENSE   (optional)
 assets/…                                          (Bilder, .cube-LUTs, Schriften)
 i18n/de.json, i18n/en.json                        (optional)
 SIGNATURES.json                                   (wird beim Signieren angelegt)

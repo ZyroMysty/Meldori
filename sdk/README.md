@@ -1,12 +1,14 @@
 # Meldori SDK
 
-Mit dem SDK baust du eigene Effekte, Übergänge und Generatoren für Meldori. Plugins bestehen nur
-aus einer Beschreibung (`manifest.json`) und einem Shader (`shader.wgsl`, die Shader-Sprache von
-WebGPU). Es gibt keinen nativen Code: ein Plugin kann weder auf Dateien noch aufs Internet zugreifen.
+Mit dem SDK baust du eigene Effekte, Übergänge, Generatoren und Audio-Effekte für Meldori. Ein
+Plugin besteht aus einer Beschreibung (`manifest.json`) und entweder einem Shader (`shader.wgsl`,
+die Shader-Sprache von WebGPU) oder einem WebAssembly-Modul (`plugin.wasm`, z. B. aus Rust). Es gibt
+keinen nativen Code: ein Plugin kann weder auf Dateien noch aufs Internet zugreifen.
 
 - [Einstieg in 10 Minuten](#einstieg-in-10-minuten)
 - [Shader-API](docs/shader-api.md): was dein Shader bekommt und zurückgibt
 - [Parameter](docs/parameter.md): Regler, Farben, Punkte und Auswahllisten
+- [WebAssembly-Plugins](docs/wasm.md): Audio-Effekte und Generatoren in Rust oder anderen Sprachen
 - [Pakete und Signaturen](docs/pakete.md): `.meldpack`, Entwickler-Schlüssel, Installation
 - Beispiele: alle mitgelieferten Plugins in [`plugins-builtin/`](../plugins-builtin)
 
@@ -22,9 +24,10 @@ Die Datei liegt dann unter `target/release/meldori-plugin.exe`.
 
 | Befehl | Was er tut |
 |---|---|
-| `new <effect\|transition\|generator> <id>` | legt ein Plugin aus einer Vorlage an |
+| `new <art> <id>` | legt ein Plugin aus einer Vorlage an: `effect`, `transition`, `generator` (Shader), `audio-effect`, `wasm-generator` (Rust) |
+| `build [ordner]` | baut ein Rust-Plugin zu `plugin/plugin.wasm` |
 | `validate [ordner]` | prüft Manifest und Shader genau wie die App |
-| `preview [ordner] [-o bild.png] [--set id=wert]` | rendert ein Testbild |
+| `preview [ordner] [-o datei] [--set id=wert]` | rendert ein Testbild (PNG) bzw. einen Testton (WAV) |
 | `pack [ordner] [--sign]` | prüft und packt zu `<id>-<version>.meldpack` |
 | `keygen` | erzeugt deinen Entwickler-Schlüssel |
 | `sign datei.meldpack` | signiert ein Paket |
@@ -83,7 +86,7 @@ mehrfach vorhanden, gewinnt die höhere Version.
 
 ## Regeln
 
-- Erlaubte Dateien im Paket: `manifest.json`, `*.wgsl`, `icon.png`, `preview.png`/`preview.webp`,
+- Erlaubte Dateien im Paket: `manifest.json`, `*.wgsl`, `*.wasm`, `icon.png`, `preview.png`/`.webp`/`.wav`/`.ogg`,
   `README.md`, `LICENSE`, `i18n/*.json` und unter `assets/` Bilder, `.cube`-LUTs und Schriften.
   Alles andere wird abgelehnt.
 - Höchstens 200 Dateien, 20 MB pro Datei und 50 MB insgesamt.
