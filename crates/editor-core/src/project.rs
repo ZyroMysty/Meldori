@@ -9,6 +9,7 @@ use crate::anim::Param;
 use crate::media::MediaInfo;
 use crate::time::{FrameRate, TICKS_PER_SECOND, Time};
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 use std::path::PathBuf;
 
 pub const SCHEMA_VERSION: u32 = 1;
@@ -68,10 +69,56 @@ pub struct Clip {
     pub speed: f64,
     #[serde(default)]
     pub props: ClipProps,
+    /// Effektkette, wird von oben nach unten angewendet.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub effects: Vec<EffectInstance>,
+    /// Übergang vom vorherigen Clip derselben Spur (nur wirksam, wenn dieser direkt anschließt).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub transition_in: Option<Transition>,
 }
 
 fn one() -> f64 {
     1.0
+}
+
+fn yes() -> bool {
+    true
+}
+
+/// Parameterwerte eines Plugins: pro Name die Komponenten (1 Zahl, 2 bei Punkt, 4 bei Farbe),
+/// jede einzeln animierbar.
+pub type PluginParams = BTreeMap<String, Vec<Param>>;
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EffectInstance {
+    pub id: String,
+    pub plugin_id: String,
+    pub plugin_version: String,
+    #[serde(default = "yes")]
+    pub enabled: bool,
+    #[serde(default)]
+    pub params: PluginParams,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Transition {
+    pub plugin_id: String,
+    pub plugin_version: String,
+    /// Gesamtdauer; der Übergang liegt mittig über dem Schnitt.
+    pub duration: Time,
+    #[serde(default)]
+    pub params: PluginParams,
+}
+
+/// Werte aller Parameter zum Quellzeitpunkt `t`.
+pub fn plugin_values(params: &PluginParams, t: Time) -> BTreeMap<String, Vec<f64>> {
+    params.iter().map(|(k, v)| (k.clone(), v.iter().map(|p| p.at(t)).collect())).collect()
+}
+
+fn constant_params(values: &BTreeMap<String, Vec<f64>>) -> PluginParams {
+    values.iter().map(|(k, v)| (k.clone(), v.iter().map(|x| Param::constant(*x)).collect())).collect()
 }
 
 /// Animierbare Eigenschaften eines Clips.
@@ -195,6 +242,27 @@ impl Track {
     fn sort(&mut self) {
         self.clips.sort_by_key(|c| c.start);
     }
+
+    /// Clip direkt vor `clips[index]`, falls er genau am Start anschließt.
+    pub fn previous_adjacent(&self, index: usize) -> Option<&Clip> {
+        let b = self.clips.get(index)?;
+        let a = self.clips.get(index.checked_sub(1)?)?;
+        ((a.end() - b.start).0.abs() <= 1).then_some(a)
+    }
+
+    /// Aktiver Übergang zum Zeitpunkt `t`: (vorheriger Clip, Clip mit Übergang, Übergang, Fortschritt 0–1).
+    pub fn transition_at(&self, t: Time) -> Option<(&Clip, &Clip, &Transition, f64)> {
+        self.clips.iter().enumerate().find_map(|(i, b)| {
+            let tr = b.transition_in.as_ref()?;
+            let half = Time(tr.duration.0 / 2);
+            let begin = b.start - half;
+            if t < begin || t >= begin + tr.duration {
+                return None;
+            }
+            let a = self.previous_adjacent(i)?;
+            Some((a, b, tr, (t - begin).0 as f64 / tr.duration.0 as f64))
+        })
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
@@ -262,6 +330,20 @@ pub enum Edit {
     AddTrack { kind: TrackKind },
     /// Nur leere Spuren, und nicht die letzte ihrer Art.
     RemoveTrack { track_id: String },
+    /// Effekt anhängen (oder an `index` einfügen). `params` sind die Startwerte (Standardwerte des Plugins).
+    AddEffect { clip_id: String, plugin_id: String, plugin_version: String, params: BTreeMap<String, Vec<f64>>, index: Option<usize> },
+    RemoveEffect { clip_id: String, effect_id: String },
+    MoveEffect { clip_id: String, effect_id: String, index: usize },
+    SetEffectEnabled { clip_id: String, effect_id: String, enabled: bool },
+    /// Komponente eines Effektparameters setzen (animiert → Keyframe am Zeitpunkt `at`).
+    SetEffectParam { clip_id: String, effect_id: String, name: String, component: usize, value: f64, at: Time },
+    /// Keyframe für alle Komponenten eines Effektparameters setzen bzw. entfernen.
+    AddEffectKeyframe { clip_id: String, effect_id: String, name: String, at: Time },
+    RemoveEffectKeyframe { clip_id: String, effect_id: String, name: String, at: Time },
+    /// Übergang vom vorherigen (direkt anschließenden) Clip setzen oder ersetzen.
+    SetTransition { clip_id: String, plugin_id: String, plugin_version: String, duration: Time, params: BTreeMap<String, Vec<f64>> },
+    SetTransitionParam { clip_id: String, name: String, component: usize, value: f64 },
+    RemoveTransition { clip_id: String },
     /// Mehrere Bearbeitungen als ein Schritt (z. B. alle Clips am Abspielkopf teilen).
     Batch { edits: Vec<Edit> },
 }
@@ -281,6 +363,16 @@ impl Edit {
             Edit::SetSpeed { .. } => "Geschwindigkeit ändern",
             Edit::AddTrack { .. } => "Spur hinzufügen",
             Edit::RemoveTrack { .. } => "Spur entfernen",
+            Edit::AddEffect { .. } => "Effekt hinzufügen",
+            Edit::RemoveEffect { .. } => "Effekt entfernen",
+            Edit::MoveEffect { .. } => "Effekt verschieben",
+            Edit::SetEffectEnabled { .. } => "Effekt ein/aus",
+            Edit::SetEffectParam { .. } => "Effekt einstellen",
+            Edit::AddEffectKeyframe { .. } => "Keyframe setzen",
+            Edit::RemoveEffectKeyframe { .. } => "Keyframe entfernen",
+            Edit::SetTransition { .. } => "Übergang setzen",
+            Edit::SetTransitionParam { .. } => "Übergang einstellen",
+            Edit::RemoveTransition { .. } => "Übergang entfernen",
             Edit::Batch { edits } => edits.first().map_or("Bearbeiten", Edit::label),
         }
     }
@@ -304,6 +396,10 @@ pub enum EditError {
     InvalidValue,
     #[error("Spur kann nicht entfernt werden")]
     TrackNotRemovable,
+    #[error("Unbekannter Effekt: {0}")]
+    UnknownEffect(String),
+    #[error("Ein Übergang braucht einen direkt vorangehenden Clip")]
+    NoPreviousClip,
 }
 
 impl Project {
@@ -406,6 +502,8 @@ impl Project {
                     source_out: sout,
                     speed: 1.0,
                     props: ClipProps::default(),
+                    effects: vec![],
+                    transition_in: None,
                 });
                 track.sort();
             }
@@ -453,7 +551,7 @@ impl Project {
                 let id = self.new_id("c");
                 let track = &mut self.timeline.tracks[ti];
                 track.clips[ci].source_out = cut;
-                track.clips.insert(ci + 1, Clip { id, start: *at, source_in: cut, ..c });
+                track.clips.insert(ci + 1, Clip { id, start: *at, source_in: cut, transition_in: None, ..c });
             }
             Edit::SetParam { clip_id, param, value, at } => {
                 let (lo, hi) = param.range();
@@ -519,6 +617,100 @@ impl Project {
                 }
                 self.timeline.tracks.remove(ti);
             }
+            Edit::AddEffect { clip_id, plugin_id, plugin_version, params, index } => {
+                let id = self.new_id("e");
+                let c = self.clip_mut(clip_id)?;
+                let fx = EffectInstance { id, plugin_id: plugin_id.clone(), plugin_version: plugin_version.clone(), enabled: true, params: constant_params(params) };
+                let i = index.unwrap_or(c.effects.len()).min(c.effects.len());
+                c.effects.insert(i, fx);
+            }
+            Edit::RemoveEffect { clip_id, effect_id } => {
+                let c = self.clip_mut(clip_id)?;
+                let i = effect_index(c, effect_id)?;
+                c.effects.remove(i);
+            }
+            Edit::MoveEffect { clip_id, effect_id, index } => {
+                let c = self.clip_mut(clip_id)?;
+                let i = effect_index(c, effect_id)?;
+                let fx = c.effects.remove(i);
+                let to = (*index).min(c.effects.len());
+                c.effects.insert(to, fx);
+            }
+            Edit::SetEffectEnabled { clip_id, effect_id, enabled } => {
+                let c = self.clip_mut(clip_id)?;
+                let i = effect_index(c, effect_id)?;
+                c.effects[i].enabled = *enabled;
+            }
+            Edit::SetEffectParam { clip_id, effect_id, name, component, value, at } => {
+                if !value.is_finite() || *component > 3 {
+                    return Err(EditError::InvalidValue);
+                }
+                let tol = Time(self.min_len().0 / 2);
+                let c = self.clip_mut(clip_id)?;
+                let src = c.source_time(*at);
+                let i = effect_index(c, effect_id)?;
+                let comps = c.effects[i].params.entry(name.clone()).or_default();
+                while comps.len() <= *component {
+                    comps.push(Param::constant(0.0));
+                }
+                let p = &mut comps[*component];
+                if p.is_animated() {
+                    p.set_keyframe(src, *value, tol);
+                } else {
+                    p.value = *value;
+                }
+            }
+            Edit::AddEffectKeyframe { clip_id, effect_id, name, at } | Edit::RemoveEffectKeyframe { clip_id, effect_id, name, at } => {
+                let add = matches!(edit, Edit::AddEffectKeyframe { .. });
+                let tol = Time(self.min_len().0 / 2);
+                let c = self.clip_mut(clip_id)?;
+                let src = c.source_time(*at);
+                let i = effect_index(c, effect_id)?;
+                let comps = c.effects[i].params.get_mut(name).ok_or(EditError::InvalidValue)?;
+                let mut changed = false;
+                for p in comps {
+                    if add {
+                        let v = p.at(src);
+                        p.set_keyframe(src, v, tol);
+                        changed = true;
+                    } else {
+                        changed |= p.remove_keyframe(src, tol);
+                    }
+                }
+                if !changed {
+                    return Err(EditError::InvalidValue);
+                }
+            }
+            Edit::SetTransition { clip_id, plugin_id, plugin_version, duration, params } => {
+                let (ti, ci) = self.timeline.find_clip(clip_id).ok_or_else(|| EditError::UnknownClip(clip_id.clone()))?;
+                let track = &self.timeline.tracks[ti];
+                let b = &track.clips[ci];
+                let a = track.previous_adjacent(ci).ok_or(EditError::NoPreviousClip)?;
+                let max = a.duration().min(b.duration());
+                if *duration < Time(self.min_len().0 * 2) || *duration > max {
+                    return Err(EditError::InvalidRange);
+                }
+                let t = Transition { plugin_id: plugin_id.clone(), plugin_version: plugin_version.clone(), duration: *duration, params: constant_params(params) };
+                self.timeline.tracks[ti].clips[ci].transition_in = Some(t);
+            }
+            Edit::SetTransitionParam { clip_id, name, component, value } => {
+                if !value.is_finite() || *component > 3 {
+                    return Err(EditError::InvalidValue);
+                }
+                let c = self.clip_mut(clip_id)?;
+                let t = c.transition_in.as_mut().ok_or(EditError::InvalidValue)?;
+                let comps = t.params.entry(name.clone()).or_default();
+                while comps.len() <= *component {
+                    comps.push(Param::constant(0.0));
+                }
+                comps[*component].value = *value;
+            }
+            Edit::RemoveTransition { clip_id } => {
+                let c = self.clip_mut(clip_id)?;
+                if c.transition_in.take().is_none() {
+                    return Err(EditError::InvalidValue);
+                }
+            }
             Edit::DeleteClips { clip_ids, ripple } => {
                 for id in clip_ids {
                     let (ti, ci) = self.timeline.find_clip(id).ok_or_else(|| EditError::UnknownClip(id.clone()))?;
@@ -536,6 +728,10 @@ impl Project {
         }
         Ok(())
     }
+}
+
+fn effect_index(c: &Clip, id: &str) -> Result<usize, EditError> {
+    c.effects.iter().position(|e| e.id == id).ok_or_else(|| EditError::UnknownEffect(id.into()))
 }
 
 #[cfg(test)]
@@ -753,6 +949,69 @@ mod tests {
         let json = r#"{"id":"c1","mediaId":"m1","start":0,"sourceIn":0,"sourceOut":10}"#;
         let c: Clip = serde_json::from_str(json).unwrap();
         assert_eq!((c.speed, c.props.scale.value), (1.0, 1.0));
+    }
+
+    fn vals(pairs: &[(&str, &[f64])]) -> BTreeMap<String, Vec<f64>> {
+        pairs.iter().map(|(k, v)| (k.to_string(), v.to_vec())).collect()
+    }
+
+    #[test]
+    fn effect_chain_add_move_toggle_remove() {
+        let (mut p, v, _) = setup();
+        let c = add(&mut p, &v, "m3", 0.0).unwrap();
+        let add_fx = |p: &mut Project, id: &str| {
+            p.apply(&Edit::AddEffect { clip_id: c.clone(), plugin_id: id.into(), plugin_version: "1.0.0".into(), params: vals(&[("amount", &[0.5])]), index: None }).unwrap();
+            format!("e{}", p.next_id)
+        };
+        let blur = add_fx(&mut p, "meldori.gaussian-blur");
+        let bw = add_fx(&mut p, "meldori.black-white");
+        p.apply(&Edit::MoveEffect { clip_id: c.clone(), effect_id: bw.clone(), index: 0 }).unwrap();
+        let order: Vec<_> = p.timeline.clip(&c).unwrap().effects.iter().map(|e| e.id.clone()).collect();
+        assert_eq!(order, [bw.clone(), blur.clone()]);
+        p.apply(&Edit::SetEffectEnabled { clip_id: c.clone(), effect_id: blur.clone(), enabled: false }).unwrap();
+        assert!(!p.timeline.clip(&c).unwrap().effects[1].enabled);
+        p.apply(&Edit::RemoveEffect { clip_id: c.clone(), effect_id: bw }).unwrap();
+        assert_eq!(p.timeline.clip(&c).unwrap().effects.len(), 1);
+        assert!(matches!(p.apply(&Edit::RemoveEffect { clip_id: c, effect_id: "e999".into() }), Err(EditError::UnknownEffect(_))));
+    }
+
+    #[test]
+    fn effect_params_keyframes_and_split_copies_effects() {
+        let (mut p, v, _) = setup();
+        let c = add(&mut p, &v, "m3", 0.0).unwrap();
+        p.apply(&Edit::AddEffect { clip_id: c.clone(), plugin_id: "x.y".into(), plugin_version: "1.0.0".into(), params: vals(&[("color", &[1.0, 0.0, 0.0, 1.0])]), index: None }).unwrap();
+        let e = p.timeline.clip(&c).unwrap().effects[0].id.clone();
+        p.apply(&Edit::AddEffectKeyframe { clip_id: c.clone(), effect_id: e.clone(), name: "color".into(), at: Time::ZERO }).unwrap();
+        p.apply(&Edit::SetEffectParam { clip_id: c.clone(), effect_id: e.clone(), name: "color".into(), component: 1, value: 1.0, at: secs(4.0) }).unwrap();
+        let clip = p.timeline.clip(&c).unwrap();
+        let mid = plugin_values(&clip.effects[0].params, secs(2.0));
+        assert_eq!(mid["color"], vec![1.0, 0.5, 0.0, 1.0], "nur Grün ist animiert");
+        p.apply(&Edit::SplitClip { clip_id: c, at: secs(5.0) }).unwrap();
+        assert_eq!(p.timeline.tracks[0].clips[1].effects.len(), 1);
+    }
+
+    #[test]
+    fn transitions_need_adjacent_clip() {
+        let (mut p, v, _) = setup();
+        let a = add(&mut p, &v, "m3", 0.0).unwrap();
+        let b = add(&mut p, &v, "m3", 10.0).unwrap();
+        let lone = add(&mut p, &v, "m3", 25.0).unwrap();
+        let set = |p: &mut Project, clip: &str, d: f64| {
+            p.apply(&Edit::SetTransition { clip_id: clip.into(), plugin_id: "meldori.crossfade".into(), plugin_version: "1.0.0".into(), duration: secs(d), params: BTreeMap::new() })
+        };
+        assert_eq!(set(&mut p, &a, 1.0), Err(EditError::NoPreviousClip), "erster Clip");
+        assert_eq!(set(&mut p, &lone, 1.0), Err(EditError::NoPreviousClip), "Lücke davor");
+        assert_eq!(set(&mut p, &b, 30.0), Err(EditError::InvalidRange), "länger als die Clips");
+        set(&mut p, &b, 1.0).unwrap();
+        let track = &p.timeline.tracks[0];
+        assert!(track.transition_at(secs(9.4)).is_none());
+        let (ca, cb, _, progress) = track.transition_at(secs(10.25)).unwrap();
+        assert_eq!((ca.id.as_str(), cb.id.as_str()), (a.as_str(), b.as_str()));
+        assert!((progress - 0.75).abs() < 1e-9);
+        // Teilen von B: der hintere Teil bekommt keinen Übergang
+        p.apply(&Edit::SplitClip { clip_id: b.clone(), at: secs(15.0) }).unwrap();
+        assert!(p.timeline.tracks[0].clips[2].transition_in.is_none());
+        p.apply(&Edit::RemoveTransition { clip_id: b }).unwrap();
     }
 
     #[test]
