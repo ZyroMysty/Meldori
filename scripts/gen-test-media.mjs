@@ -21,6 +21,8 @@ const files = {
     '-f', 'lavfi', '-i', 'testsrc2=size=1280x720:rate=30000/1001:duration=5',
     '-c:v', 'libvpx-vp9', '-b:v', '1M', '-deadline', 'realtime', '-cpu-used', '8',
   ],
+  // Einzelbild
+  'still_640x360.png': ['-f', 'lavfi', '-i', 'testsrc2=size=640x360:rate=1:duration=1', '-frames:v', '1'],
   // Nur Ton (WAV, 48 kHz Mono)
   'tone_48k_mono.wav': ['-f', 'lavfi', '-i', 'sine=frequency=880:sample_rate=48000:duration=3'],
 };

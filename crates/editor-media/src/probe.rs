@@ -1,34 +1,9 @@
 //! Medien einlesen: Dauer, Video- und Audio-Eigenschaften einer Datei.
 
+pub use editor_core::media::{AudioInfo, MediaInfo, VideoInfo};
 use editor_core::time::{FrameRate, Time};
 use ffmpeg_next as ffmpeg;
-use serde::Serialize;
 use std::path::Path;
-
-#[derive(Debug, Clone, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct VideoInfo {
-    pub width: u32,
-    pub height: u32,
-    pub frame_rate: FrameRate,
-    pub codec: String,
-}
-
-#[derive(Debug, Clone, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct AudioInfo {
-    pub sample_rate: u32,
-    pub channels: u16,
-    pub codec: String,
-}
-
-#[derive(Debug, Clone, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct MediaInfo {
-    pub duration: Time,
-    pub video: Option<VideoInfo>,
-    pub audio: Option<AudioInfo>,
-}
 
 #[derive(Debug, thiserror::Error)]
 pub enum ProbeError {
@@ -43,6 +18,9 @@ pub enum ProbeError {
 pub fn probe(path: &Path) -> Result<MediaInfo, ProbeError> {
     crate::init();
     let ictx = ffmpeg::format::input(path).map_err(ProbeError::Open)?;
+    // Einzelbilder kommen über die Bild-Demuxer (image2, png_pipe, jpeg_pipe …).
+    let format_name = ictx.format().name().to_string();
+    let still = format_name.contains("image2") || format_name.ends_with("_pipe");
 
     let video = ictx.streams().best(ffmpeg::media::Type::Video).and_then(|s| {
         let ctx = ffmpeg::codec::context::Context::from_parameters(s.parameters()).ok()?;
@@ -54,7 +32,7 @@ pub fn probe(path: &Path) -> Result<MediaInfo, ProbeError> {
         } else {
             FrameRate::new(30, 1)
         };
-        Some(VideoInfo { width: dec.width(), height: dec.height(), frame_rate, codec })
+        Some(VideoInfo { width: dec.width(), height: dec.height(), frame_rate, codec, still })
     });
 
     let audio = ictx.streams().best(ffmpeg::media::Type::Audio).and_then(|s| {
@@ -104,6 +82,15 @@ mod tests {
         let info = probe(&test_media("tone_48k_mono.wav")).unwrap();
         assert!(info.video.is_none());
         assert_eq!(info.audio.unwrap().channels, 1);
+    }
+
+    #[test]
+    fn detects_still_image() {
+        let info = probe(&test_media("still_640x360.png")).unwrap();
+        let v = info.video.unwrap();
+        assert!(v.still);
+        assert_eq!((v.width, v.height), (640, 360));
+        assert!(!probe(&test_media("h264_1080p30_aac.mp4")).unwrap().video.unwrap().still);
     }
 
     #[test]
