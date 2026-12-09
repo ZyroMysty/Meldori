@@ -82,7 +82,7 @@
               <option value={k}>{t(`plugins.kind.${k}`)}</option>
             {/each}
           </select>
-          <button onclick={refreshCatalog} disabled={catalog.loading} title={t('catalog.refresh')}>↻</button>
+          <button onclick={refreshCatalog} disabled={catalog.loading} title={t('catalog.refresh')} aria-label={t('catalog.refresh')}>↻</button>
         </div>
         {#if catalog.error}<p class="error">{catalog.error}</p>{/if}
         <div class="list">

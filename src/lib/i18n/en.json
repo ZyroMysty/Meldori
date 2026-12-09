@@ -204,5 +204,10 @@
   "update.later": "Later",
   "update.install": "Install now",
   "update.saveFirst": "The project has unsaved changes. Save before updating?",
-  "update.badge": "Update {v}"
+  "update.badge": "Update {v}",
+  "preview.label": "Video preview",
+  "timeline.label": "Timeline. Arrow keys move the playhead by one frame, Home and End jump to start and end, S splits, Delete removes.",
+  "settings.crashLog": "Crash log",
+  "settings.crashLogHint": "Meldori ran into an error before. The log helps with debugging; it contains no project content.",
+  "settings.crashLogShow": "Show in folder"
 }

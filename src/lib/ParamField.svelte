@@ -31,7 +31,7 @@
 <div class="field">
   <div class="label">
     {#if canKey}
-      <button class="kf" class:on={keyframeHere} class:animated onclick={onkeyframe} title="Keyframe">◆</button>
+      <button class="kf" class:on={keyframeHere} class:animated onclick={onkeyframe} title="Keyframe" aria-label="Keyframe" aria-pressed={keyframeHere}>◆</button>
     {:else}<span class="kf-space"></span>{/if}
     <span class="name">{label(spec.label)}</span>
     {#if spec.type === 'float' || spec.type === 'int' || spec.type === 'angle'}

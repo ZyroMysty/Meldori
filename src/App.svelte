@@ -93,6 +93,8 @@
           backspace: () => timeline.remove(e.shiftKey),
           arrowleft: () => timeline.step(-1),
           arrowright: () => timeline.step(1),
+          home: () => timeline.jump('start'),
+          end: () => timeline.jump('end'),
           '+': () => timeline.zoom(1.25),
           '-': () => timeline.zoom(0.8),
         };
@@ -116,9 +118,9 @@
       <button onclick={store.openProject} title="Strg+O">{t('file.open')}</button>
       <button onclick={() => store.saveProject()} title="Strg+S">{t('file.save')}</button>
       <span class="sep"></span>
-      <button onclick={store.undo} disabled={!view?.history.undo} title={`${t('edit.undo')}: ${view?.history.undo ?? '–'} (Strg+Z)`}>↶</button>
-      <button onclick={store.redo} disabled={!view?.history.redo} title={`${t('edit.redo')}: ${view?.history.redo ?? '–'} (Strg+Y)`}>↷</button>
-      <button onclick={() => timeline.split()} title={`${t('edit.split')} (S)`}>✂</button>
+      <button onclick={store.undo} disabled={!view?.history.undo} title={`${t('edit.undo')}: ${view?.history.undo ?? '–'} (Strg+Z)`} aria-label={t('edit.undo')}>↶</button>
+      <button onclick={store.redo} disabled={!view?.history.redo} title={`${t('edit.redo')}: ${view?.history.redo ?? '–'} (Strg+Y)`} aria-label={t('edit.redo')}>↷</button>
+      <button onclick={() => timeline.split()} title={`${t('edit.split')} (S)`} aria-label={t('edit.split')}>✂</button>
     </nav>
     {#if gplWarning}<span class="warn">{t('status.gpl')}</span>{/if}
     <span class="spacer"></span>

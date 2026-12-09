@@ -58,7 +58,26 @@
       "../third_party/ffmpeg/LICENSE.txt": "licenses/FFmpeg-LICENSE.txt",
       "../plugins-builtin/": "plugins-builtin/"
     },
-    "createUpdaterArtifacts": true
+    "createUpdaterArtifacts": true,
+    "publisher": "Meldori",
+    "copyright": "© 2026 Meldori",
+    "shortDescription": "Einfacher, erweiterbarer Video-Editor",
+    "longDescription": "Meldori ist ein einfacher Video-Editor. Effekte, Übergänge und Audio-Effekte sind Plugins, die sich ohne App-Update nachinstallieren lassen.",
+    "category": "Video",
+    "windows": {
+      "webviewInstallMode": {
+        "type": "embedBootstrapper"
+      },
+      "nsis": {
+        "installMode": "currentUser",
+        "languages": [
+          "German",
+          "English"
+        ],
+        "displayLanguageSelector": false,
+        "installerIcon": "icons/icon.ico"
+      }
+    }
   },
   "plugins": {
     "updater": {

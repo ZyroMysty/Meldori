@@ -15,6 +15,33 @@ fn ffmpeg_info() -> Result<FfmpegInfo, String> {
     editor_media::ffmpeg_info().map_err(|e| e.to_string())
 }
 
+/// Schreibt Abstürze (Rust-Panics, auch in Hintergrund-Threads) mit Ablauf in `crash.log`.
+/// Die Datei bleibt klein: über 1 MB wird sie neu begonnen.
+fn install_crash_log(path: std::path::PathBuf) {
+    let default = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        use std::io::Write;
+        if std::fs::metadata(&path).is_ok_and(|m| m.len() > 1024 * 1024) {
+            let _ = std::fs::remove_file(&path);
+        }
+        if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(&path) {
+            let secs = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
+            let thread = std::thread::current().name().unwrap_or("?").to_string();
+            let version = env!("CARGO_PKG_VERSION");
+            let trace = std::backtrace::Backtrace::force_capture();
+            let _ = writeln!(f, "--- Meldori {version} · Unix-Zeit {secs} · Thread „{thread}“\n{info}\n{trace}");
+        }
+        default(info);
+    }));
+}
+
+/// Ordner mit dem Absturzprotokoll (für „Über Meldori“).
+#[tauri::command]
+fn crash_log_path(app: tauri::AppHandle) -> Option<String> {
+    let p = app.path().app_data_dir().ok()?.join("crash.log");
+    p.exists().then(|| p.to_string_lossy().into_owned())
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let args: Vec<String> = std::env::args().collect();
@@ -40,6 +67,10 @@ pub fn run() {
         .manage(plugins::PendingOpen(std::sync::Mutex::new(plugins::files_in_args(&args))))
         .setup(|app| {
             let handle = app.handle().clone();
+            if let Ok(dir) = app.path().app_data_dir() {
+                let _ = std::fs::create_dir_all(&dir);
+                install_crash_log(dir.join("crash.log"));
+            }
             // Katalog zuerst: setzt die vertrauten Schlüssel, bevor Plugins geprüft werden
             app.manage(catalog::Catalog::init(&handle));
             let plugins = plugins::Plugins::load(&handle);
@@ -58,6 +89,7 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             ffmpeg_info,
+            crash_log_path,
             editor::project_get,
             editor::import_media,
             editor::edit,

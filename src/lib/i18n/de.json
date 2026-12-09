@@ -204,5 +204,10 @@
   "update.later": "Später",
   "update.install": "Jetzt installieren",
   "update.saveFirst": "Das Projekt hat ungespeicherte Änderungen. Vor dem Update speichern?",
-  "update.badge": "Update {v}"
+  "update.badge": "Update {v}",
+  "preview.label": "Vorschau des Videos",
+  "timeline.label": "Timeline. Pfeiltasten bewegen den Abspielkopf um ein Bild, Pos1 und Ende springen an Anfang und Ende, S teilt, Entf löscht.",
+  "settings.crashLog": "Absturzprotokoll",
+  "settings.crashLogHint": "Meldori hatte schon einmal einen Fehler. Das Protokoll hilft bei der Fehlersuche; es enthält keine Projektinhalte.",
+  "settings.crashLogShow": "Im Ordner zeigen"
 }

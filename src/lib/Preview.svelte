@@ -71,7 +71,7 @@
 
 <section>
   <div class="stage">
-    <canvas bind:this={canvas} width="960" height="540"></canvas>
+    <canvas bind:this={canvas} width="960" height="540" aria-label={t('preview.label')}></canvas>
     {#if empty}<p class="hint">{t('preview.empty')}</p>{/if}
     {#if fps > 0}<span class="fps">{fps} fps</span>{/if}
   </div>

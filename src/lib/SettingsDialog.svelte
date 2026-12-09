@@ -1,6 +1,7 @@
 <script lang="ts">
   import { getVersion } from '@tauri-apps/api/app';
-  import { openUrl } from '@tauri-apps/plugin-opener';
+  import { openUrl, revealItemInDir } from '@tauri-apps/plugin-opener';
+  import { invoke } from '@tauri-apps/api/core';
   import { saveSettings, settings, type PreviewQuality } from './settings.svelte';
   import { checkForUpdate, updater } from './updater.svelte';
   import { i18n, setLocale, t } from './i18n/index.svelte';
@@ -11,6 +12,9 @@
   getVersion().then((v) => (version = v));
   let ffmpeg = $state<{ version: string; license: string } | null>(null);
   ffmpegInfo().then((i) => (ffmpeg = { version: i.avcodecVersion, license: i.license }));
+
+  let crashLog = $state<string | null>(null);
+  invoke<string | null>('crash_log_path').then((p) => (crashLog = p));
 
   const qualities: PreviewQuality[] = ['full', 'half', 'quarter'];
   const autosaveSteps = [0, 15, 30, 60, 120, 300];
@@ -67,6 +71,11 @@
         <button onclick={() => openUrl('https://www.ffmpeg.org/legal.html')}>{t('settings.ffmpegLegal')}</button>
       </div>
       <p class="hint">{t('settings.otherLibs')}</p>
+      {#if crashLog}
+        <h3>{t('settings.crashLog')}</h3>
+        <p class="hint">{t('settings.crashLogHint')}</p>
+        <div class="row"><button onclick={() => revealItemInDir(crashLog!)}>{t('settings.crashLogShow')}</button></div>
+      {/if}
     </div>
   {/if}
 </Dialog>

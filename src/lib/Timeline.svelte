@@ -1,7 +1,7 @@
 <script lang="ts">
   // Timeline als Canvas (schnell auch bei vielen Clips). Ziehen/Trimmen wird hier nur
   // angezeigt; erst beim Loslassen geht eine Bearbeitung an Rust.
-  import { TICKS_PER_SECOND, clipDuration, clipEnd, formatTime, playerSeek, type Clip, type Track } from './api';
+  import { TICKS_PER_SECOND, clipDuration, clipEnd, formatTime, playerSeek, timelineDuration, type Clip, type Track } from './api';
   import { edit, editor, playhead, selection, toast } from './store.svelte';
   import { addEffect, pluginName, setTransition } from './plugins.svelte';
   import { addPluginGenerator, addTextPreset, type TextPreset } from './text.svelte';
@@ -499,6 +499,11 @@
     seekTo(Math.max(0, playhead.position * TICKS_PER_SECOND + frames * frameTicks));
   }
 
+  /** Abspielkopf an Anfang oder Ende der Timeline. */
+  export function jump(where: 'start' | 'end') {
+    seekTo(where === 'start' || !project ? 0 : timelineDuration(project));
+  }
+
   export function zoom(factor: number) {
     pxPerSec = Math.min(800, Math.max(4, pxPerSec * factor));
   }
@@ -540,6 +545,7 @@
 <div class="timeline" bind:this={wrap}>
   <canvas
     bind:this={canvas}
+    aria-label={t('timeline.label')}
     style="width:{width}px;height:{height}px"
     {onpointerdown}
     {onpointermove}
