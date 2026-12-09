@@ -16,6 +16,8 @@ pub enum DecodeError {
     Ffmpeg(#[from] ffmpeg::Error),
     #[error("Datei hat keinen {0}-Stream")]
     NoStream(&'static str),
+    #[error("Bild: {0}")]
+    Image(String),
 }
 
 pub type Result<T> = std::result::Result<T, DecodeError>;

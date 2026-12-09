@@ -3,6 +3,7 @@
 pub mod decode;
 pub mod player;
 pub mod probe;
+pub mod thumbnail;
 
 use ffmpeg_next as ffmpeg;
 use serde::Serialize;
