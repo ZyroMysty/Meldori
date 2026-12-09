@@ -289,7 +289,7 @@ impl TimelineVideo {
         let plugins = self.plugins.clone();
         let registry = plugins.read().unwrap();
         let mut used_plugins: Vec<String> = vec![];
-        let keys: Vec<String> = registry.list().map(|p| format!("{}@{}", p.manifest.id, p.manifest.version)).collect();
+        let keys: Vec<String> = registry.list().map(|p| p.cache_key()).collect();
         let key_of = |id: &str| keys.iter().find(|k| k.split('@').next() == Some(id)).map(String::as_str);
 
         let clips = &self.clips;

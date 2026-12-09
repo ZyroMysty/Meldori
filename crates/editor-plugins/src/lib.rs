@@ -4,7 +4,10 @@
 //! Plugins enthalten keinen nativen Code – nur WGSL, das hier mit naga geprüft wird, bevor die
 //! Grafikkarte es je sieht.
 
+pub mod pack;
+
 use editor_plugin_api::{Manifest, parse_version, prelude_lines, shader_source};
+use pack::Trust;
 use serde::Serialize;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -19,6 +22,8 @@ pub enum Origin {
     Builtin,
     /// Vom Benutzer installiert (Katalog oder Datei)
     User,
+    /// Entwickler-Ordner (wird bei Änderungen neu geladen)
+    Dev,
 }
 
 #[derive(Debug, Clone)]
@@ -28,11 +33,20 @@ pub struct Plugin {
     pub origin: Origin,
     /// Fertiger Shader (Vorspann + Plugin-Code + Host-Teil), bereits geprüft.
     pub shader: String,
+    pub trust: Trust,
 }
 
 impl Plugin {
     pub fn id(&self) -> &str {
         &self.manifest.id
+    }
+
+    /// Eindeutiger Schlüssel für Shader-Caches: ändert sich mit Version und Shader-Inhalt.
+    pub fn cache_key(&self) -> String {
+        use std::hash::{Hash, Hasher};
+        let mut h = std::collections::hash_map::DefaultHasher::new();
+        self.shader.hash(&mut h);
+        format!("{}@{}#{:x}", self.manifest.id, self.manifest.version, h.finish())
     }
 }
 
@@ -57,7 +71,8 @@ impl Registry {
         let mut r = Registry::default();
         for (root, origin) in roots {
             let Ok(entries) = std::fs::read_dir(root) else { continue };
-            let mut dirs: Vec<PathBuf> = entries.flatten().map(|e| e.path()).filter(|p| p.is_dir()).collect();
+            let hidden = |p: &PathBuf| p.file_name().is_some_and(|n| n.to_string_lossy().starts_with('.'));
+            let mut dirs: Vec<PathBuf> = entries.flatten().map(|e| e.path()).filter(|p| p.is_dir() && !hidden(p)).collect();
             dirs.sort();
             for dir in dirs {
                 // Auch ein unerwarteter Fehler in einem Plugin darf das Laden der anderen nicht stoppen.
@@ -113,8 +128,13 @@ fn load_plugin(dir: &Path, origin: Origin) -> LoadResult {
     let manifest = Manifest::parse(&json).map_err(|e| (None, e.to_string()))?;
     let id = Some(manifest.id.clone());
     let code = read_limited(&dir.join(&manifest.entry.shader), MAX_SHADER).map_err(|e| (id.clone(), e))?;
-    let shader = validate_shader(&manifest, &code).map_err(|e| (id, e))?;
-    Ok(Plugin { manifest, dir: dir.to_path_buf(), origin, shader })
+    let shader = validate_shader(&manifest, &code).map_err(|e| (id.clone(), e))?;
+    let trust = match origin {
+        Origin::Builtin => Trust::Builtin,
+        Origin::Dev => Trust::Dev,
+        Origin::User => pack::verify_dir(dir).map_err(|e| (id, e.to_string()))?,
+    };
+    Ok(Plugin { manifest, dir: dir.to_path_buf(), origin, shader, trust })
 }
 
 /// Prüft den Plugin-Shader mit naga. Fehlerzeilen beziehen sich auf die Plugin-Datei.
