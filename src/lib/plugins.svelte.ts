@@ -17,17 +17,20 @@ export const installing = $state<{ path: string | null; preview: api.InstallPrev
   busy: false,
 });
 
-let shownDevErrors = new Set<string>();
+let shownErrors: Set<string> | null = null;
 
 async function refreshList() {
   Object.assign(plugins, await api.pluginsList());
-  // Fehler im Entwickler-Ordner sofort zeigen (z. B. Tippfehler im Shader beim Speichern)
+  // Neue Fehler sofort zeigen: Tippfehler im Entwickler-Ordner, vom Wächter abgeschaltete Plugins.
+  // Beim Start nur die aus dem Entwickler-Ordner (der Rest steht in der Plugin-Liste).
   const norm = (p: string) => p.replace(/\\/g, '/').toLowerCase();
   const dev = plugins.devFolder && norm(plugins.devFolder);
-  const devErrors = dev ? plugins.errors.filter((e) => norm(e.dir).startsWith(dev)).map((e) => `${e.id ?? e.dir.split(/[\\/]/).pop()}: ${e.message}`) : [];
-  const fresh = devErrors.filter((m) => !shownDevErrors.has(m));
+  const text = (e: api.PluginList['errors'][number]) => `${e.id ?? e.dir.split(/[\\/]/).pop()}: ${e.message}`;
+  const all = plugins.errors.map(text);
+  shownErrors ??= new Set(plugins.errors.filter((e) => !dev || !norm(e.dir).startsWith(dev)).map(text));
+  const fresh = all.filter((m) => !shownErrors!.has(m));
   if (fresh.length) toast(fresh[0]);
-  shownDevErrors = new Set(devErrors);
+  shownErrors = new Set(all);
 }
 
 export async function loadPlugins() {

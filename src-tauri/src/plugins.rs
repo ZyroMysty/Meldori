@@ -276,13 +276,20 @@ fn snapshot(dir: &Path) -> Vec<(PathBuf, u64, Option<SystemTime>)> {
     out
 }
 
-/// Beobachtet den Entwickler-Ordner und lädt die Plugins bei Änderungen neu.
+/// Beobachtet den Entwickler-Ordner und lädt die Plugins bei Änderungen neu. Meldet außerdem,
+/// wenn der Wächter (Vorschau, Ton, Export) ein Plugin abgeschaltet hat.
 pub fn watch_dev_folder(app: AppHandle) {
     std::thread::spawn(move || {
         let mut last: Option<(PathBuf, Vec<_>)> = None;
+        let mut errors = usize::MAX;
         loop {
             std::thread::sleep(Duration::from_millis(500));
             let plugins = app.state::<Plugins>();
+            let n = plugins.registry.read().unwrap().errors().len();
+            if errors != usize::MAX && n != errors {
+                let _ = app.emit("plugins-changed", ());
+            }
+            errors = n;
             let Some(dir) = plugins.dev.lock().unwrap().clone() else {
                 last = None;
                 continue;
