@@ -12,6 +12,8 @@ editor-core = { path = "crates/editor-core" }
 editor-media = { path = "crates/editor-media" }
 editor-audio = { path = "crates/editor-audio" }
 editor-render = { path = "crates/editor-render" }
+editor-plugin-api = { path = "crates/editor-plugin-api" }
+editor-plugins = { path = "crates/editor-plugins" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 thiserror = "2"
