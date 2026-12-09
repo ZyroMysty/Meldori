@@ -2,6 +2,7 @@
 
 mod editor;
 mod playback;
+mod plugins;
 
 use editor_media::FfmpegInfo;
 use tauri::Manager;
@@ -16,9 +17,11 @@ pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .manage(editor::Editor::default())
-        .manage(playback::Playback::new())
         .setup(|app| {
             let handle = app.handle().clone();
+            let plugins = plugins::Plugins::load(&handle);
+            app.manage(playback::Playback::new(plugins.registry.clone()));
+            app.manage(plugins);
             app.state::<playback::Playback>().reload(app.state::<editor::Editor>().project());
             editor::start_autosave(handle);
             Ok(())
@@ -37,6 +40,8 @@ pub fn run() {
             editor::recovery_restore,
             editor::recovery_discard,
             editor::media_thumbnail,
+            plugins::plugins_list,
+            plugins::app_ready,
             playback::player_play,
             playback::player_pause,
             playback::player_seek,
@@ -48,6 +53,7 @@ pub fn run() {
             // Normales Beenden: keine Wiederherstellung nötig.
             if let tauri::RunEvent::Exit = event {
                 editor::clear_autosave(app);
+                app.state::<plugins::Plugins>().clear_lock();
             }
         });
 }

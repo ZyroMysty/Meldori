@@ -878,6 +878,8 @@ dependencies = [
  "editor-audio",
  "editor-core",
  "editor-media",
+ "editor-plugin-api",
+ "editor-plugins",
  "serde",
  "serde_json",
  "tauri",
@@ -917,6 +919,8 @@ version = "0.1.0"
 dependencies = [
  "editor-audio",
  "editor-core",
+ "editor-plugin-api",
+ "editor-plugins",
  "editor-render",
  "ffmpeg-next",
  "image",

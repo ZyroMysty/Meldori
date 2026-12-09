@@ -9,14 +9,22 @@
 
 use crate::decode::{AudioChunk, AudioDecoder, DecodeError, VideoDecoder, VideoFrame};
 use crate::source::{AudioSource, VideoSource};
-use editor_core::project::{Clip, ParamName, Project, TrackKind};
-use editor_render::{Compositor, Layer, place};
+use editor_core::project::{Clip, ParamName, Project, TrackKind, plugin_values};
+use editor_plugins::Registry;
+use editor_render::{Compositor, EffectProgram, Item, Layer, RenderError, place};
 use editor_core::time::{TICKS_PER_SECOND, Time};
 use std::collections::{HashMap, VecDeque};
 use std::sync::{Arc, RwLock};
 
 /// Projekt, das während der Wiedergabe ausgetauscht werden kann (Bearbeitungen live sehen).
 pub type SharedProject = Arc<RwLock<Arc<Project>>>;
+/// Geladene Plugins; der Wächter kann darin Plugins abschalten.
+pub type SharedPlugins = Arc<RwLock<Registry>>;
+
+/// Ein Bild, das länger als das dauert, macht die beteiligten Plugins verdächtig.
+const SLOW_FRAME: std::time::Duration = std::time::Duration::from_millis(1000);
+/// Ab so vielen Auffälligkeiten wird ein Plugin abgeschaltet.
+const STRIKES: u32 = 3;
 
 const BLOCK: usize = 1024;
 /// Liegt das Ziel höchstens so weit vor dem letzten Bild, wird vorwärts decodiert statt gesucht.
@@ -32,6 +40,7 @@ pub fn canvas_size(project: &Project, max_w: u32, max_h: u32) -> (u32, u32) {
 /// Player für die Timeline ab Position `start`.
 pub fn timeline_player(
     project: SharedProject,
+    plugins: SharedPlugins,
     audio_out: Option<Arc<editor_audio::AudioOutput>>,
     max_w: u32,
     max_h: u32,
@@ -40,7 +49,7 @@ pub fn timeline_player(
     let duration = project.read().unwrap().timeline.duration();
     let pv = project.clone();
     let video: crate::source::VideoFactory =
-        Box::new(move || Ok(Box::new(TimelineVideo::new(pv, max_w, max_h)) as Box<dyn VideoSource>));
+        Box::new(move || Ok(Box::new(TimelineVideo::new(pv, plugins, max_w, max_h)) as Box<dyn VideoSource>));
     let audio: crate::source::AudioFactory =
         Box::new(move |rate| Ok(Box::new(TimelineAudio::new(project, rate)) as Box<dyn AudioSource>));
     crate::player::Player::from_sources(duration, Some(video), Some(audio), audio_out, start)
@@ -78,6 +87,9 @@ impl ClipVideo {
 }
 
 pub struct TimelineVideo {
+    plugins: SharedPlugins,
+    /// Auffälligkeiten pro Plugin-ID (Wächter).
+    strikes: HashMap<String, u32>,
     shared: SharedProject,
     project: Arc<Project>,
     width: u32,
@@ -89,73 +101,189 @@ pub struct TimelineVideo {
 }
 
 impl TimelineVideo {
-    pub fn new(shared: SharedProject, max_w: u32, max_h: u32) -> Self {
+    pub fn new(shared: SharedProject, plugins: SharedPlugins, max_w: u32, max_h: u32) -> Self {
         let project = shared.read().unwrap().clone();
         let (width, height) = canvas_size(&project, max_w, max_h);
-        Self { shared, project, width, height, next_index: 0, clips: HashMap::new(), compositor: None }
+        Self { plugins, strikes: HashMap::new(), shared, project, width, height, next_index: 0, clips: HashMap::new(), compositor: None }
+    }
+
+    /// Quellzeit eines Clips für `t`, auf vorhandenes Material begrenzt (Übergänge reichen über
+    /// die Clipgrenzen hinaus; fehlt dort Material, steht das Rand-Bild).
+    fn clamped_source(&self, clip: &Clip, t: Time) -> Time {
+        let src = clip.source_time(t);
+        let Some(m) = self.project.media(&clip.media_id) else { return src };
+        if m.info.is_still() {
+            return src.max(Time::ZERO);
+        }
+        let last = m.info.duration - self.project.settings.frame_rate.frame_duration().unwrap_or(Time(1));
+        src.clamp(Time::ZERO, last.max(Time::ZERO))
+    }
+
+    fn ensure_decoder(&mut self, clip: &Clip, t: Time) -> Result<(), DecodeError> {
+        let Some(media) = self.project.media(&clip.media_id).filter(|m| !m.missing) else { return Ok(()) };
+        if !self.clips.contains_key(&clip.id) {
+            let dec = VideoDecoder::open(&media.path, self.width, self.height)?;
+            self.clips.insert(clip.id.clone(), ClipVideo { dec, still: media.info.is_still(), shown: None, next: None });
+        }
+        let src = self.clamped_source(clip, t);
+        self.clips.get_mut(&clip.id).unwrap().frame_at(src)?;
+        Ok(())
     }
 
     fn render(&mut self, t: Time) -> Result<VideoFrame, DecodeError> {
         self.project = self.shared.read().unwrap().clone();
         let (w, h) = (self.width, self.height);
         let project = self.project.clone();
-        // Aktive Clips von unten nach oben
-        let active: Vec<&Clip> = project
+
+        // Was pro Spur zu sehen ist, von unten nach oben: ein Clip oder ein Übergang zwischen zwei Clips
+        enum Slot<'p> {
+            Clip(&'p Clip),
+            Transition(&'p Clip, &'p Clip, &'p editor_core::project::Transition, f64),
+        }
+        let slots: Vec<Slot> = project
             .timeline
             .tracks
             .iter()
             .rev()
             .filter(|tr| tr.kind == TrackKind::Video && !tr.muted)
-            .filter_map(|tr| tr.clip_at(t))
-            .filter(|c| project.media(&c.media_id).is_some_and(|m| !m.missing))
+            .filter_map(|tr| match tr.transition_at(t) {
+                Some((a, b, tr_, p)) => Some(Slot::Transition(a, b, tr_, p)),
+                None => tr.clip_at(t).map(Slot::Clip),
+            })
             .collect();
-
-        // Decoder vorbereiten und auf den richtigen Zeitpunkt bringen
-        for clip in &active {
-            if !self.clips.contains_key(&clip.id) {
-                let media = project.media(&clip.media_id).unwrap();
-                let dec = VideoDecoder::open(&media.path, w, h)?;
-                self.clips.insert(clip.id.clone(), ClipVideo { dec, still: media.info.is_still(), shown: None, next: None });
+        let mut active: Vec<String> = vec![];
+        for slot in &slots {
+            let clips: Vec<&Clip> = match slot {
+                Slot::Clip(c) => vec![c],
+                Slot::Transition(a, b, ..) => vec![a, b],
+            };
+            for c in clips {
+                self.ensure_decoder(c, t)?;
+                active.push(c.id.clone());
             }
-            self.clips.get_mut(&clip.id).unwrap().frame_at(clip.source_time(t))?;
         }
 
         if self.compositor.is_none() {
             self.compositor = Some(Compositor::new().map_err(|e| eprintln!("GPU nicht verfügbar, einfache Vorschau: {e}")).ok());
         }
+        let plugins = self.plugins.clone();
+        let registry = plugins.read().unwrap();
         let k = w as f32 / project.settings.width as f32; // Projektpixel → Leinwandpixel
-        let layers: Vec<Layer> = active
-            .iter()
-            .filter_map(|clip| {
-                let f = self.clips.get(&clip.id)?.shown.as_ref()?;
-                let p = |n| clip.prop_at(n, t) as f32;
-                Some(Layer {
-                    rgba: &f.rgba,
-                    width: f.width,
-                    height: f.height,
-                    corners: place(w as f32, h as f32, f.width as f32, f.height as f32, p(ParamName::X) * k, p(ParamName::Y) * k, p(ParamName::Scale), p(ParamName::Rotation)),
-                    opacity: p(ParamName::Opacity),
-                })
-            })
-            .collect();
+        let mut used_plugins: Vec<String> = vec![];
+        let keys: Vec<String> = registry.list().map(|p| format!("{}@{}", p.manifest.id, p.manifest.version)).collect();
+        let key_of = |id: &str| keys.iter().find(|k| k.split('@').next() == Some(id)).map(String::as_str);
 
-        let rgba = match self.compositor.as_mut().unwrap() {
-            Some(c) => c.compose(w, h, &layers),
-            None => {
+        let clips = &self.clips;
+        let layer = |clip: &Clip, used: &mut Vec<String>| -> Option<Layer> {
+            let f = clips.get(&clip.id)?.shown.as_ref()?;
+            let p = |n| clip.prop_at(n, t) as f32;
+            let src_t = clip.source_time(t);
+            let effects = clip
+                .effects
+                .iter()
+                .filter(|fx| fx.enabled)
+                .filter_map(|fx| {
+                    let plugin = registry.get(&fx.plugin_id)?;
+                    used.push(fx.plugin_id.clone());
+                    Some(EffectProgram {
+                        key: key_of(&fx.plugin_id)?,
+                        shader: &plugin.shader,
+                        passes: plugin.manifest.passes,
+                        params: plugin.manifest.pack_params(&plugin_values(&fx.params, src_t)),
+                    })
+                })
+                .collect();
+            Some(Layer {
+                rgba: &f.rgba,
+                width: f.width,
+                height: f.height,
+                corners: place(w as f32, h as f32, f.width as f32, f.height as f32, p(ParamName::X) * k, p(ParamName::Y) * k, p(ParamName::Scale), p(ParamName::Rotation)),
+                opacity: p(ParamName::Opacity),
+                effects,
+            })
+        };
+        let mut items: Vec<Item> = vec![];
+        for slot in &slots {
+            match slot {
+                Slot::Clip(c) => items.extend(layer(c, &mut used_plugins).map(Item::Layer)),
+                Slot::Transition(a, b, tr, progress) => {
+                    let (la, lb) = (layer(a, &mut used_plugins), layer(b, &mut used_plugins));
+                    match (registry.get(&tr.plugin_id), key_of(&tr.plugin_id)) {
+                        (Some(plugin), Some(key)) => {
+                            used_plugins.push(tr.plugin_id.clone());
+                            let program = EffectProgram {
+                                key,
+                                shader: &plugin.shader,
+                                passes: 1,
+                                params: plugin.manifest.pack_params(&plugin_values(&tr.params, Time::ZERO)),
+                            };
+                            items.push(Item::Transition { a: la, b: lb, program, progress: *progress as f32 });
+                        }
+                        // Plugin fehlt → harter Schnitt
+                        _ => items.extend(if t < b.start { la } else { lb }.map(Item::Layer)),
+                    }
+                }
+            }
+        }
+
+        let started = std::time::Instant::now();
+        let composed = match self.compositor.as_mut().unwrap() {
+            Some(c) => Some(c.compose(w, h, &items, t.as_seconds_f64() as f32)),
+            None => None,
+        };
+        let elapsed = started.elapsed();
+        let rgba = match composed {
+            Some(Ok(rgba)) => rgba,
+            other => {
+                // Keine GPU oder Grafikkarte verloren: einfache Vorschau der obersten Ebene
+                let lost = matches!(other, Some(Err(RenderError::DeviceLost)));
                 let mut rgba = vec![0u8; (w * h * 4) as usize];
                 rgba.chunks_exact_mut(4).for_each(|px| px[3] = 255);
-                if let Some(top) = layers.last() {
+                if let Some(Item::Layer(top)) = items.last() {
                     blit_centered(top.rgba, top.width, top.height, &mut rgba, w, h);
                 }
-                rgba
+                drop(items);
+                drop(registry);
+                if lost {
+                    self.compositor = None; // beim nächsten Bild neu anlegen
+                    self.strike(&used_plugins, 2, "Grafikkarte wurde zurückgesetzt");
+                }
+                return self.finish(t, rgba, active);
             }
         };
-        drop(layers);
+        let rejected: Vec<String> = self.compositor.as_mut().unwrap().as_mut().map(|c| std::mem::take(&mut c.rejected)).unwrap_or_default().into_iter().map(|(k, _)| k).collect();
+        drop(items);
+        drop(registry);
+        for key in rejected {
+            let id = key.split('@').next().unwrap_or_default().to_string();
+            self.plugins.write().unwrap().disable(&id, "Shader von der Grafikkarte abgelehnt");
+        }
+        if elapsed > SLOW_FRAME && !used_plugins.is_empty() {
+            self.strike(&used_plugins, 1, "Zu langsam – automatisch deaktiviert");
+        }
+        self.finish(t, rgba, active)
+    }
 
+    /// Wächter: Auffälligkeit für die beteiligten Plugins zählen, ab [`STRIKES`] abschalten.
+    fn strike(&mut self, plugin_ids: &[String], weight: u32, reason: &str) {
+        let mut ids = plugin_ids.to_vec();
+        ids.sort();
+        ids.dedup();
+        for id in ids {
+            let n = self.strikes.entry(id.clone()).or_default();
+            *n += weight;
+            if *n >= STRIKES {
+                eprintln!("Plugin {id} abgeschaltet: {reason}");
+                self.plugins.write().unwrap().disable(&id, reason);
+            }
+        }
+    }
+
+    fn finish(&mut self, t: Time, rgba: Vec<u8>, active: Vec<String>) -> Result<VideoFrame, DecodeError> {
         // Decoder von Clips, die gerade nicht laufen, freigeben (außer den nächsten pro Spur).
-        let keep: Vec<String> = active.iter().map(|c| c.id.clone()).chain(self.upcoming_clips(t)).collect();
+        let keep: Vec<String> = active.into_iter().chain(self.upcoming_clips(t)).collect();
         self.clips.retain(|id, _| keep.contains(id));
-        Ok(VideoFrame { pts: t, width: w, height: h, rgba })
+        Ok(VideoFrame { pts: t, width: self.width, height: self.height, rgba })
     }
 
     /// Pro Videospur der nächste Clip nach `t` (Decoder schon vorhalten).
@@ -330,6 +458,15 @@ mod tests {
         Arc::new(RwLock::new(Arc::new(p)))
     }
 
+    fn plugins() -> SharedPlugins {
+        let r = Registry::load(&[(editor_plugins::builtin_dir_in_repo(), editor_plugins::Origin::Builtin)]);
+        Arc::new(RwLock::new(r))
+    }
+
+    fn video(p: Project) -> TimelineVideo {
+        TimelineVideo::new(shared(p), plugins(), 480, 270)
+    }
+
     fn project() -> Arc<Project> {
         let mut p = Project::new();
         let v = p.add_media(test_media("h264_1080p30_aac.mp4"), probe(&test_media("h264_1080p30_aac.mp4")).unwrap()).id.clone();
@@ -349,7 +486,7 @@ mod tests {
     #[test]
     fn plays_clips_gap_and_still_in_order() {
         let p = project();
-        let mut v = TimelineVideo::new(shared((*p).clone()), 480, 270);
+        let mut v = video((*p).clone());
         let first = v.seek(Time::ZERO).unwrap().unwrap();
         assert_eq!((first.width, first.height), (480, 270));
         assert!(!is_black(&first));
@@ -368,7 +505,7 @@ mod tests {
     #[test]
     fn seek_shows_same_frame_as_sequential_playback() {
         let p = project();
-        let mut seq = TimelineVideo::new(shared((*p).clone()), 480, 270);
+        let mut seq = video((*p).clone());
         seq.seek(Time::ZERO).unwrap();
         let mut at_1s = None;
         for i in 1..=30 {
@@ -377,7 +514,7 @@ mod tests {
                 at_1s = Some(f);
             }
         }
-        let mut jump = TimelineVideo::new(shared((*p).clone()), 480, 270);
+        let mut jump = video((*p).clone());
         let f = jump.seek(secs(1.0)).unwrap().unwrap();
         assert_eq!(f.rgba, at_1s.unwrap().rgba);
     }
@@ -419,7 +556,7 @@ mod tests {
 
     #[test]
     fn timeline_player_starts_at_given_position() {
-        let player = timeline_player(shared((*project()).clone()), None, 480, 270, secs(3.5)).unwrap();
+        let player = timeline_player(shared((*project()).clone()), plugins(), None, 480, 270, secs(3.5)).unwrap();
         player.wait_frame_ready(std::time::Duration::from_secs(2));
         assert_eq!(player.duration(), secs(5.0));
         let f = player.current_frame().unwrap();
@@ -454,7 +591,7 @@ mod tests {
 
         let mut without = p.clone();
         set(&mut without, ParamName::Opacity, 0.0, 0.0);
-        let render = |p: &Project, t: f64| TimelineVideo::new(shared(p.clone()), 480, 270).seek(secs(t)).unwrap().unwrap();
+        let render = |p: &Project, t: f64| video(p.clone()).seek(secs(t)).unwrap().unwrap();
         let start = diff_centroid_x(&render(&p, 0.0), &render(&without, 0.0)).expect("Bild-in-Bild sichtbar");
         let mid = diff_centroid_x(&render(&p, 0.75), &render(&without, 0.75)).unwrap();
         let end = diff_centroid_x(&render(&p, 1.5), &render(&without, 1.5)).unwrap();
@@ -485,7 +622,7 @@ mod tests {
     #[test]
     fn live_project_update_shows_new_state() {
         let handle = shared((*project()).clone());
-        let mut v = TimelineVideo::new(handle.clone(), 480, 270);
+        let mut v = TimelineVideo::new(handle.clone(), plugins(), 480, 270);
         let before = v.seek(secs(0.5)).unwrap().unwrap();
         let mut p = (**handle.read().unwrap()).clone();
         let clip = p.timeline.tracks[0].clips[0].id.clone();
@@ -493,6 +630,51 @@ mod tests {
         *handle.write().unwrap() = Arc::new(p);
         let after = v.seek(secs(0.5)).unwrap().unwrap();
         assert!(!is_black(&before) && is_black(&after), "Änderung sofort sichtbar");
+    }
+
+    fn saturation(f: &VideoFrame) -> f64 {
+        let s: f64 = f.rgba.chunks_exact(4).map(|p| (p[0].max(p[1]).max(p[2]) - p[0].min(p[1]).min(p[2])) as f64).sum();
+        s / (f.width * f.height) as f64
+    }
+
+    #[test]
+    fn effect_plugins_apply_and_missing_ones_are_skipped() {
+        let mut p = (*project()).clone();
+        let clip = p.timeline.tracks[0].clips[0].id.clone();
+        let colorful = saturation(&video(p.clone()).seek(secs(0.5)).unwrap().unwrap());
+        for id in ["meldori.black-white", "test.gibt-es-nicht"] {
+            p.apply(&Edit::AddEffect { clip_id: clip.clone(), plugin_id: id.into(), plugin_version: "1.0.0".into(), params: Default::default(), index: None }).unwrap();
+        }
+        let grey = saturation(&video(p.clone()).seek(secs(0.5)).unwrap().unwrap());
+        assert!(colorful > 50.0 && grey < 2.0, "bunt {colorful}, grau {grey}");
+        let fx = p.timeline.tracks[0].clips[0].effects[0].id.clone();
+        p.apply(&Edit::SetEffectEnabled { clip_id: clip, effect_id: fx, enabled: false }).unwrap();
+        assert!(saturation(&video(p).seek(secs(0.5)).unwrap().unwrap()) > 50.0, "ausgeschaltet");
+    }
+
+    #[test]
+    fn transition_dips_through_color() {
+        let mut p = (*project()).clone();
+        let vt = p.timeline.tracks[0].id.clone();
+        // Lücke schließen: Bild direkt an das Video (endet bei 2 s)
+        let img = p.timeline.tracks[0].clips[1].id.clone();
+        p.apply(&Edit::MoveClip { clip_id: img.clone(), track_id: vt, start: secs(2.0) }).unwrap();
+        let mut white = std::collections::BTreeMap::new();
+        white.insert("color".to_string(), vec![1.0, 1.0, 1.0, 1.0]);
+        p.apply(&Edit::SetTransition { clip_id: img, plugin_id: "meldori.dip-to-color".into(), plugin_version: "1.0.0".into(), duration: secs(1.0), params: white }).unwrap();
+        let f = video(p).seek(secs(2.0)).unwrap().unwrap();
+        assert!(f.rgba.chunks_exact(4).all(|px| px[0] > 245 && px[1] > 245 && px[2] > 245), "Mitte des Übergangs ist weiß");
+    }
+
+    #[test]
+    fn watchdog_disables_plugin_after_strikes() {
+        let mut v = video((*project()).clone());
+        let ids = vec!["meldori.glitch".to_string()];
+        v.strike(&ids, 1, "test");
+        v.strike(&ids, 1, "test");
+        assert!(v.plugins.read().unwrap().get("meldori.glitch").is_some());
+        v.strike(&ids, 1, "test");
+        assert!(v.plugins.read().unwrap().get("meldori.glitch").is_none());
     }
 
     #[test]

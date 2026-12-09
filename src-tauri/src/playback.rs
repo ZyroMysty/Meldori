@@ -4,7 +4,7 @@ use editor_audio::AudioOutput;
 use editor_core::project::Project;
 use editor_core::time::Time;
 use editor_media::player::Player;
-use editor_media::timeline::{SharedProject, timeline_player};
+use editor_media::timeline::{SharedPlugins, SharedProject, timeline_player};
 use std::sync::{Arc, Mutex, RwLock};
 use tauri::State;
 use tauri::ipc::Response;
@@ -16,13 +16,14 @@ const PREVIEW_H: u32 = 540;
 const HEADER_LEN: usize = 24;
 
 pub struct Playback {
+    plugins: SharedPlugins,
     audio: Option<Arc<AudioOutput>>,
     player: Mutex<Option<Player>>,
     project: Mutex<Option<SharedProject>>,
 }
 
 impl Playback {
-    pub fn new() -> Self {
+    pub fn new(plugins: SharedPlugins) -> Self {
         let audio = match AudioOutput::open() {
             Ok(a) => Some(Arc::new(a)),
             Err(e) => {
@@ -30,7 +31,7 @@ impl Playback {
                 None
             }
         };
-        Self { audio, player: Mutex::new(None), project: Mutex::new(None) }
+        Self { plugins, audio, player: Mutex::new(None), project: Mutex::new(None) }
     }
 
     /// Zeigt eine geänderte Timeline: Projekt austauschen und aktuelles Bild neu berechnen.
@@ -60,7 +61,7 @@ impl Playback {
         let pos = pos.min(project.timeline.duration());
         let shared: SharedProject = Arc::new(RwLock::new(Arc::new(project)));
         *self.project.lock().unwrap() = Some(shared.clone());
-        match timeline_player(shared, self.audio.clone(), PREVIEW_W, PREVIEW_H, pos) {
+        match timeline_player(shared, self.plugins.clone(), self.audio.clone(), PREVIEW_W, PREVIEW_H, pos) {
             Ok(p) => {
                 if playing {
                     p.play();

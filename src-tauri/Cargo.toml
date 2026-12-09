@@ -19,3 +19,5 @@ editor-core.workspace = true
 editor-media.workspace = true
 tauri-plugin-dialog = "2.9.0"
 editor-audio.workspace = true
+editor-plugins.workspace = true
+editor-plugin-api.workspace = true
