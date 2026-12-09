@@ -7,7 +7,7 @@
   import TextEditor from './TextEditor.svelte';
   import { label, pluginById, pluginName } from './plugins.svelte';
   import { catalog, catalogEntry, installFromCatalog } from './catalog.svelte';
-  import type { EffectInstance, ParamSpec } from './api';
+  import type { EffectInstance, Easing, ParamSpec } from './api';
   import { t } from './i18n/index.svelte';
 
   type Row = { name: ParamName; label: string; min: number; max: number; step: number; unit: string; factor: number };
@@ -53,6 +53,10 @@
     if (live) editLive(e, `${c.id}-${row.name}-${group}`);
     else edit(e);
   }
+
+  const EASINGS: Easing[] = ['linear', 'easeIn', 'easeOut', 'easeInOut', 'hold'];
+  const keyframeAt = (c: Clip, n: ParamName) =>
+    (c.props[n].keyframes ?? []).find((k) => Math.abs(k.time - sourceTime(c, at)) <= frameTicks / 2);
 
   function toggleKeyframe(c: Clip, n: ParamName) {
     edit({ type: keyframeHere(c, n) ? 'removeKeyframe' : 'addKeyframe', clipId: c.id, param: n, at });
@@ -150,6 +154,8 @@
             class:on={keyframeHere(clip, row.name)}
             class:animated
             title={keyframeHere(clip, row.name) ? t('inspector.removeKey') : t('inspector.addKey')}
+            aria-label={keyframeHere(clip, row.name) ? t('inspector.removeKey') : t('inspector.addKey')}
+            aria-pressed={keyframeHere(clip, row.name)}
             onclick={() => toggleKeyframe(clip, row.name)}
           >◆</button>
           <span>{row.label}</span>
@@ -164,6 +170,16 @@
           onpointerdown={() => group++}
           oninput={(e) => set(clip, row, Number((e.target as HTMLInputElement).value), true)}
         />
+        {#if keyframeHere(clip, row.name)}
+          {@const kf = keyframeAt(clip, row.name)}
+          <div class="easing">
+            <span>{t('inspector.easing')}</span>
+            <select aria-label={t('inspector.easing')} value={kf?.easing ?? 'linear'}
+              onchange={(e) => edit({ type: 'setKeyframeEasing', clipId: clip.id, param: row.name, at, easing: (e.target as HTMLSelectElement).value as Easing })}>
+              {#each EASINGS as ez}<option value={ez}>{t(`easing.${ez}`)}</option>{/each}
+            </select>
+          </div>
+        {/if}
       </div>
     {/each}
 
@@ -267,4 +283,6 @@
   .fx header button { padding: 0 6px; font-size: 12px; }
   .warn { color: var(--bad); margin: 0; }
   h3.first { border-top: none; padding-top: 0; margin-top: 0; }
+  .easing { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); margin-top: 2px; }
+  .easing select { background: #120f1f; color: var(--text); border: 1px solid var(--border); border-radius: 6px; font: inherit; font-size: 12px; padding: 2px 6px; }
 </style>

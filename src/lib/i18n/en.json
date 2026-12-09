@@ -209,5 +209,11 @@
   "timeline.label": "Timeline. Arrow keys move the playhead by one frame, Home and End jump to start and end, S splits, Delete removes.",
   "settings.crashLog": "Crash log",
   "settings.crashLogHint": "Meldori ran into an error before. The log helps with debugging; it contains no project content.",
-  "settings.crashLogShow": "Show in folder"
+  "settings.crashLogShow": "Show in folder",
+  "inspector.easing": "Curve after",
+  "easing.linear": "Linear",
+  "easing.easeIn": "Ease in",
+  "easing.easeOut": "Ease out",
+  "easing.easeInOut": "Smooth",
+  "easing.hold": "Hold (jump)"
 }

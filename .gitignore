@@ -5,3 +5,4 @@ third_party/
 src-tauri/gen/schemas/
 *.log
 test-media/
+dist-release/

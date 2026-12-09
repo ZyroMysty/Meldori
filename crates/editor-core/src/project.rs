@@ -5,7 +5,7 @@
 //! - Videospuren nehmen Medien mit Bild, Audiospuren Medien mit Ton.
 //! - Jede Änderung läuft über [`Edit`] und [`Project::apply`]; schlägt sie fehl, bleibt alles unverändert.
 
-use crate::anim::Param;
+use crate::anim::{Easing, Param};
 use crate::media::MediaInfo;
 use crate::time::{FrameRate, TICKS_PER_SECOND, Time};
 use serde::{Deserialize, Serialize};
@@ -400,6 +400,8 @@ pub enum Edit {
     /// Keyframe mit dem aktuellen Wert am Zeitpunkt `at` anlegen.
     AddKeyframe { clip_id: String, param: ParamName, at: Time },
     RemoveKeyframe { clip_id: String, param: ParamName, at: Time },
+    /// Verlauf ab einem Keyframe (linear, langsam an/aus, halten …).
+    SetKeyframeEasing { clip_id: String, param: ParamName, at: Time, easing: Easing },
     /// Geschwindigkeit ändern (Clip wird länger/kürzer, Start bleibt).
     SetSpeed { clip_id: String, speed: f64 },
     /// Neue Spur: Videospuren kommen oben dazu, Audiospuren unten.
@@ -442,6 +444,7 @@ impl Edit {
             Edit::SetParam { .. } => "Eigenschaft ändern",
             Edit::AddKeyframe { .. } => "Keyframe setzen",
             Edit::RemoveKeyframe { .. } => "Keyframe entfernen",
+            Edit::SetKeyframeEasing { .. } => "Verlauf ändern",
             Edit::SetSpeed { .. } => "Geschwindigkeit ändern",
             Edit::AddTrack { .. } => "Spur hinzufügen",
             Edit::RemoveTrack { .. } => "Spur entfernen",
@@ -678,6 +681,14 @@ impl Project {
                 let c = self.clip_mut(clip_id)?;
                 let src = c.source_time(*at);
                 if !c.props.get_mut(*param).remove_keyframe(src, Time(tol.0 / 2)) {
+                    return Err(EditError::InvalidValue);
+                }
+            }
+            Edit::SetKeyframeEasing { clip_id, param, at, easing } => {
+                let tol = self.min_len();
+                let c = self.clip_mut(clip_id)?;
+                let src = c.source_time(*at);
+                if !c.props.get_mut(*param).set_easing(src, *easing, Time(tol.0 / 2)) {
                     return Err(EditError::InvalidValue);
                 }
             }
@@ -1185,6 +1196,20 @@ mod tests {
         let s = p.timeline.tracks[0].clips[0].id.clone();
         p.apply(&Edit::SetGeneratorParam { clip_id: s.clone(), name: "color".into(), component: 2, value: 1.0 }).unwrap();
         assert_eq!(p.apply(&Edit::SetText { clip_id: s, text: TextSpec::default() }), Err(EditError::NotText));
+    }
+
+    #[test]
+    fn keyframe_easing_can_be_changed() {
+        let (mut p, v, _) = setup();
+        let clip = add(&mut p, &v, "m3", 0.0).unwrap();
+        p.apply(&Edit::AddKeyframe { clip_id: clip.clone(), param: ParamName::Opacity, at: Time::ZERO }).unwrap();
+        p.apply(&Edit::SetParam { clip_id: clip.clone(), param: ParamName::Opacity, at: secs(2.0), value: 0.0 }).unwrap();
+        let mid = |p: &Project| { let c = p.timeline.clip(&clip).unwrap(); c.prop_at(ParamName::Opacity, c.start + secs(1.0)) };
+        let linear = mid(&p);
+        p.apply(&Edit::SetKeyframeEasing { clip_id: clip.clone(), param: ParamName::Opacity, at: Time::ZERO, easing: Easing::Hold }).unwrap();
+        assert!((linear - 0.5).abs() < 0.01, "{linear}");
+        assert_eq!(mid(&p), 1.0, "Halten: Wert bleibt bis zum nächsten Keyframe");
+        assert!(p.apply(&Edit::SetKeyframeEasing { clip_id: clip, param: ParamName::Opacity, at: secs(1.0), easing: Easing::EaseIn }).is_err());
     }
 
     #[test]

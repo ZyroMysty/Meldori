@@ -87,6 +87,17 @@ impl Param {
     }
 
     /// Entfernt den Keyframe bei `time`. Ohne Keyframes bleibt der Wert von dort konstant.
+    /// Verlauf ab dem Keyframe bei `time` (bis zum nächsten) ändern.
+    pub fn set_easing(&mut self, time: Time, easing: Easing, tolerance: Time) -> bool {
+        match self.keyframes.iter_mut().find(|k| (k.time - time).0.abs() <= tolerance.0) {
+            Some(kf) => {
+                kf.easing = easing;
+                true
+            }
+            None => false,
+        }
+    }
+
     pub fn remove_keyframe(&mut self, time: Time, tolerance: Time) -> bool {
         let before = self.at(time);
         let len = self.keyframes.len();

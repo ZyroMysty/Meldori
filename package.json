@@ -14,7 +14,8 @@
     "setup:ffmpeg": "node scripts/fetch-ffmpeg.mjs",
     "setup:test-media": "node scripts/gen-test-media.mjs",
     "postinstall": "node scripts/fetch-ffmpeg.mjs",
-    "tauri": "tauri"
+    "tauri": "tauri",
+    "release:build": "node scripts/build.mjs"
   },
   "devDependencies": {
     "@sveltejs/vite-plugin-svelte": "^5.1.1",

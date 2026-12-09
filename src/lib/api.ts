@@ -162,6 +162,7 @@ export type Edit =
   | { type: 'deleteClips'; clipIds: string[]; ripple: boolean }
   | { type: 'setParam'; clipId: string; param: ParamName; value: number; at: number }
   | { type: 'addKeyframe'; clipId: string; param: ParamName; at: number }
+  | { type: 'setKeyframeEasing'; clipId: string; param: ParamName; at: number; easing: Easing }
   | { type: 'removeKeyframe'; clipId: string; param: ParamName; at: number }
   | { type: 'setSpeed'; clipId: string; speed: number }
   | { type: 'addTrack'; kind: TrackKind }

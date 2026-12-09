@@ -209,5 +209,11 @@
   "timeline.label": "Timeline. Pfeiltasten bewegen den Abspielkopf um ein Bild, Pos1 und Ende springen an Anfang und Ende, S teilt, Entf löscht.",
   "settings.crashLog": "Absturzprotokoll",
   "settings.crashLogHint": "Meldori hatte schon einmal einen Fehler. Das Protokoll hilft bei der Fehlersuche; es enthält keine Projektinhalte.",
-  "settings.crashLogShow": "Im Ordner zeigen"
+  "settings.crashLogShow": "Im Ordner zeigen",
+  "inspector.easing": "Verlauf danach",
+  "easing.linear": "Gleichmäßig",
+  "easing.easeIn": "Langsam anfangen",
+  "easing.easeOut": "Langsam enden",
+  "easing.easeInOut": "Sanft",
+  "easing.hold": "Halten (Sprung)"
 }
