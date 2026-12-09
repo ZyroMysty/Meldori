@@ -1,0 +1,17 @@
+[package]
+name = "meldori-plugin"
+description = "Meldori SDK: Plugins erstellen, prüfen, packen, signieren und Vorschau rendern"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "meldori-plugin"
+path = "src/main.rs"
+
+[dependencies]
+editor-plugin-api.workspace = true
+editor-plugins.workspace = true
+editor-render.workspace = true
+serde_json.workspace = true
+png = "0.18"

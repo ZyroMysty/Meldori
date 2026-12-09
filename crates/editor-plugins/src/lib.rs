@@ -137,6 +137,11 @@ fn load_plugin(dir: &Path, origin: Origin) -> LoadResult {
     Ok(Plugin { manifest, dir: dir.to_path_buf(), origin, shader, trust })
 }
 
+/// Lädt und prüft einen einzelnen Plugin-Ordner (für das SDK und den Entwickler-Ordner).
+pub fn load_dir(dir: &Path, origin: Origin) -> Result<Plugin, String> {
+    load_plugin(dir, origin).map_err(|(_, e)| e)
+}
+
 /// Prüft den Plugin-Shader mit naga. Fehlerzeilen beziehen sich auf die Plugin-Datei.
 pub fn validate_shader(manifest: &Manifest, code: &str) -> Result<String, String> {
     const MISSING: &str = "Es fehlt `fn effect(uv: vec2<f32>) -> vec4<f32>`";

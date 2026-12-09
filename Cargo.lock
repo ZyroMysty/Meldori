@@ -2653,6 +2653,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "meldori-plugin"
+version = "0.1.0"
+dependencies = [
+ "editor-plugin-api",
+ "editor-plugins",
+ "editor-render",
+ "png",
+ "serde_json",
+]
+
+[[package]]
 name = "memchr"
 version = "2.8.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
