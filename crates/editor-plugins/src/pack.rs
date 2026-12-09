@@ -42,7 +42,8 @@ pub fn allowed_path(path: &str) -> bool {
         return false;
     }
     match lower.split_once('/') {
-        None => matches!(ext, "json" | "wgsl" | "wasm" | "png" | "webp" | "md" | "txt") || lower == "license",
+        // wav/ogg: Hörprobe für Audio-Effekte
+        None => matches!(ext, "json" | "wgsl" | "wasm" | "png" | "webp" | "wav" | "ogg" | "md" | "txt") || lower == "license",
         Some(("assets", _)) => matches!(ext, "png" | "jpg" | "jpeg" | "webp" | "cube" | "ttf" | "otf" | "json" | "wgsl"),
         Some(("i18n", rest)) => !rest.contains('/') && ext == "json",
         _ => false,

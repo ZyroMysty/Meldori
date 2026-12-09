@@ -31,3 +31,17 @@ opt-level = 3
 # Fremde Bibliotheken ohne Debug-Symbole: sonst wird die PDB-Datei für den Windows-Linker zu groß (LNK1318).
 [profile.dev.package."*"]
 debug = false
+
+# WASM-Compiler auch im Debug-Build optimiert: sonst dauert das Laden jedes WASM-Plugins ~1 s.
+[profile.dev.package.cranelift-codegen]
+opt-level = 3
+[profile.dev.package.cranelift-frontend]
+opt-level = 3
+[profile.dev.package.regalloc2]
+opt-level = 3
+[profile.dev.package.wasmparser]
+opt-level = 3
+[profile.dev.package.wasmtime]
+opt-level = 3
+[profile.dev.package.wasmtime-internal-cranelift]
+opt-level = 3
