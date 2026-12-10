@@ -29,8 +29,15 @@ if (!existsSync(key)) throw new Error(`Signierschlüssel fehlt: ${key}`);
 
 // NSIS: eigenes (Umgebung NSIS) oder das, das Tauri früher heruntergeladen hat
 const nsisCandidates = [process.env.NSIS && join(process.env.NSIS, 'makensis.exe'), join(process.env.LOCALAPPDATA ?? '', 'tauri', 'NSIS', 'makensis.exe'), join(process.env.LOCALAPPDATA ?? '', 'tauri', 'NSIS', 'Bin', 'makensis.exe'), 'C:\\Program Files (x86)\\NSIS\\makensis.exe'].filter(Boolean);
-const makensis = nsisCandidates.find((p) => existsSync(p));
-if (!makensis) throw new Error('NSIS (makensis.exe) nicht gefunden – NSIS installieren oder Umgebungsvariable NSIS setzen');
+const inPath = (() => {
+  try {
+    return execFileSync('where', ['makensis'], { encoding: 'utf8' }).split(/\r?\n/)[0].trim();
+  } catch {
+    return null;
+  }
+})();
+const makensis = nsisCandidates.find((p) => existsSync(p)) ?? inPath;
+if (!makensis) throw new Error('NSIS (makensis.exe) nicht gefunden – installieren mit: winget install NSIS.NSIS');
 
 console.log(`Baue ${product} ${version} …`);
 const env = { ...toolEnv(), MELDORI_BUILD_VERSION: version };
