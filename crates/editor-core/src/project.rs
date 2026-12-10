@@ -627,6 +627,8 @@ pub enum EditError {
     UnknownClip(String),
     #[error("Dieses Medium passt nicht auf diese Spur")]
     WrongTrackKind,
+    #[error("Dieser Clip hat keinen (hörbaren) Ton")]
+    NoAudio,
     #[error("An dieser Stelle liegt schon ein Clip")]
     Overlap,
     #[error("Ungültiger Ausschnitt")]
@@ -908,10 +910,13 @@ impl Project {
             Edit::DetachAudio { clip_id } => {
                 let (ti, ci) = self.timeline.find_clip(clip_id).ok_or_else(|| EditError::UnknownClip(clip_id.clone()))?;
                 let c = self.timeline.tracks[ti].clips[ci].clone();
-                if self.timeline.tracks[ti].kind != TrackKind::Audio && !c.hold && c.generator.is_none() {
-                    self.check_kind(&c.media_id, TrackKind::Audio)?;
-                } else {
+                if self.timeline.tracks[ti].kind == TrackKind::Audio || c.hold || c.generator.is_some() {
                     return Err(EditError::WrongTrackKind);
+                }
+                // Schon getrennt (stumm) oder ohne Ton
+                let silent = c.props.volume.keyframes.is_empty() && c.props.volume.value == 0.0;
+                if silent || self.check_kind(&c.media_id, TrackKind::Audio).is_err() {
+                    return Err(EditError::NoAudio);
                 }
                 let free = self.timeline.tracks.iter().position(|t| t.kind == TrackKind::Audio && !t.overlaps(c.start, c.end(), None));
                 let ta = match free {
@@ -1422,8 +1427,9 @@ mod tests {
         assert_eq!(video.props.volume.value, 0.0);
         let det = &p.timeline.tracks[2].clips[0];
         assert_eq!((det.media_id.as_str(), det.start, det.end(), det.props.volume.value), ("m3", secs(1.0), secs(11.0), 0.5));
-        // Audio-Clips lassen sich nicht nochmals trennen
+        // Audio-Clips lassen sich nicht nochmals trennen, der stumme Video-Clip auch nicht
         assert_eq!(p.apply(&Edit::DetachAudio { clip_id: det.id.clone() }), Err(EditError::WrongTrackKind));
+        assert_eq!(p.apply(&Edit::DetachAudio { clip_id: c }), Err(EditError::NoAudio));
     }
 
     #[test]

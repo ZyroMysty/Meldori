@@ -696,6 +696,7 @@ impl Timeline {
                 && m.as_ref().is_some_and(|m| m.info.audio.is_some()))
             .then(|| {
                 let id = id.clone();
+                let silent = c.props.volume.keyframes.is_empty() && c.props.volume.value == 0.0;
                 Item::act(t("menu.detachAudio"), move |a| {
                     if a.edit(Edit::DetachAudio {
                         clip_id: id.clone(),
@@ -704,6 +705,7 @@ impl Timeline {
                     }
                 })
                 .icon("♪")
+                .disabled(silent)
             }),
             Some(Item::Sep),
             Some(Item::act(t("menu.cut"), |a| a.cut()).key("Strg+X")),

@@ -59,6 +59,7 @@ pub fn tools() -> Value {
         tool("move_clip", "Clip verschieben (auch auf eine andere Spur derselben Art).", json!({ "clip_id": s("Clip"), "start": n("neue Startzeit (s)"), "track_id": s("Zielspur, optional") }), &["clip_id", "start"]),
         tool("trim_clip", "Clip kürzen: Startzeit auf der Timeline und Ausschnitt der Quelle (s). Fehlende Werte bleiben.", json!({ "clip_id": s("Clip"), "start": n("Start auf der Timeline"), "source_in": n("Anfang in der Quelle"), "source_out": n("Ende in der Quelle") }), &["clip_id"]),
         tool("split_clip", "Clip(s) an einer Zeit teilen. Ohne clip_id alle Clips unter dieser Zeit.", json!({ "at": n("Zeit (s)"), "clip_id": s("Clip, optional") }), &["at"]),
+        tool("detach_audio", "Ton eines Video-Clips als eigenen Clip auf eine Audiospur legen; der Video-Clip wird stumm.", json!({ "clip_id": s("Video-Clip") }), &["clip_id"]),
         tool("delete_clips", "Clips löschen; mit ripple rücken nachfolgende Clips auf.", json!({ "clip_ids": ids("Clips"), "ripple": b("Lücke schließen") }), &["clip_ids"]),
         tool("set_property", "Eigenschaft eines Clips setzen: x, y (px, 0 = Mitte), scale (1 = eingepasst), rotation (°), opacity (0–1), volume (0–2), cropLeft/cropRight/cropTop/cropBottom (0–0.95). Ist die Eigenschaft animiert, entsteht bei at ein Keyframe.", json!({ "clip_id": s("Clip"), "property": s("Name"), "value": n("Wert"), "at": n("Zeit (s), optional") }), &["clip_id", "property", "value"]),
         tool("add_keyframe", "Keyframe für eine Eigenschaft bei einer Zeit setzen (Wert wird zugleich gesetzt).", json!({ "clip_id": s("Clip"), "property": s("Name wie bei set_property"), "value": n("Wert"), "at": n("Zeit (s)") }), &["clip_id", "property", "value", "at"]),
@@ -246,6 +247,7 @@ pub fn call(host: &Arc<Host>, name: &str, a: &Value) -> Result<Reply, String> {
             }
             edit(Edit::Batch { edits })
         }
+        "detach_audio" => edit(Edit::DetachAudio { clip_id: arg_str(a, "clip_id")?.into() }),
         "delete_clips" => {
             let ids: Vec<String> = a.get("clip_ids").and_then(|v| v.as_array()).ok_or("„clip_ids“ fehlt")?.iter().filter_map(|v| v.as_str().map(String::from)).collect();
             edit(Edit::DeleteClips { clip_ids: ids, ripple: a.get("ripple").and_then(|v| v.as_bool()).unwrap_or(false) })
