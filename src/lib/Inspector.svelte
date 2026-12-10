@@ -12,6 +12,7 @@
   import { openMenu, sep } from './menu.svelte';
   import { settings } from './settings.svelte';
   import { preview } from './previewtools.svelte';
+  import { clipJobs, toggleReverse } from './clipjobs.svelte';
   const CROPS = ['cropLeft', 'cropRight', 'cropTop', 'cropBottom'] as const;
 
   function fxMenu(e: MouseEvent, clip: Clip, fx: EffectInstance, i: number) {
@@ -231,6 +232,13 @@
           <span class="unit">×</span>
         {:else}<span class="value">{clip.speed}×</span>{/if}
       </div>
+      {#if !clip.generator && !clip.hold && media && !media.info.video?.still}
+        <div class="presets">
+          <button class:active={!!clip.reversedFrom} disabled={clip.id in clipJobs} onclick={() => toggleReverse(clip.id, !!clip.reversedFrom)}>
+            ⏪ {clip.id in clipJobs ? `${Math.round(clipJobs[clip.id] * 100)} %` : t('menu.reverse')}
+          </button>
+        </div>
+      {/if}
       <div class="presets">
         {#each [0.5, 1, 1.5, 2, 4] as s}
           <button class:active={clip.speed === s} onclick={() => setSpeed(clip, s)}>{s}×</button>

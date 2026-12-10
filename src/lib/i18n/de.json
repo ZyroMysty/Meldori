@@ -272,5 +272,9 @@
   "preview.cropHandle": "Ziehen: zuschneiden",
   "preview.rotateHandle": "Ziehen: drehen (Umschalt: 15°-Schritte)",
   "preview.scaleHandle": "Ziehen: Größe ändern",
-  "preview.cropDone": "Fertig (Enter)"
+  "preview.cropDone": "Fertig (Enter)",
+  "menu.freeze": "Standbild einfügen (2 s)",
+  "menu.reverse": "Rückwärts",
+  "reverse.done": "Rückwärts fertig",
+  "reverse.failed": "Rückwärts fehlgeschlagen"
 }

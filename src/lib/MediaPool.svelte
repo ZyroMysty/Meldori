@@ -33,7 +33,7 @@
 
   const EXTENSIONS = ['mp4', 'mov', 'mkv', 'webm', 'avi', 'm4v', 'mp3', 'wav', 'aac', 'flac', 'ogg', 'm4a', 'png', 'jpg', 'jpeg', 'webp', 'bmp'];
 
-  const assets = $derived(editor.view?.project.media ?? []);
+  const assets = $derived((editor.view?.project.media ?? []).filter((m) => !m.generated));
   let thumbs = $state<Record<string, string | null>>({});
   let dragOver = $state(false);
   let busy = $state(false);

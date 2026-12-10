@@ -5,6 +5,10 @@ Neue Punkte zuerst unter „Unveröffentlicht“ sammeln. Beim Versionssprung in
 
 ## Unveröffentlicht
 
+- Standbild: Rechtsklick auf einen Videoclip → „Standbild einfügen“ (2 s, Länge änderbar, ohne Ton)
+- Rückwärts: Rechtsklick oder Inspektor → „Rückwärts“; eine umgedrehte Kopie (Bild und Ton)
+  entsteht im Hintergrund mit Fortschritt am Clip, Zurückschalten stellt das Original wieder her
+
 - Clips direkt im Vorschaubild anklicken, verschieben, an den Ecken skalieren und oben drehen;
   magnetische Hilfslinien an Bildmitte und Rändern (Alt: frei), im Profi-Modus mit exakten Werten
 - Zuschneiden: im Bild an den Kanten ziehen oder über den Inspektor; Rechtsklick ins Bild:

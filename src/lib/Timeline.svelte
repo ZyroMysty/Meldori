@@ -13,6 +13,7 @@
   import { revealItemInDir } from '@tauri-apps/plugin-opener';
   import { settings } from './settings.svelte';
   import { preview } from './previewtools.svelte';
+  import { clipJobs, toggleReverse } from './clipjobs.svelte';
   import { PEAKS_PER_SECOND, frameIndex, overview, stripFor, waveFor } from './overview.svelte';
 
   const HEADER_W = 56;
@@ -49,10 +50,11 @@
   const ticksAt = (x: number) => Math.max(0, Math.round(((x - HEADER_W) / pxPerSec + scrollSec) * TICKS_PER_SECOND));
   const trackAt = (y: number) => Math.floor((y - RULER_H) / TRACK_H);
   const media = (id: string) => project?.media.find((m) => m.id === id);
-  const isStill = (c: Clip) => !!c.generator || !!media(c.mediaId)?.info.video?.still;
+  const isStill = (c: Clip) => !!c.generator || !!c.hold || !!media(c.mediaId)?.info.video?.still;
   /** Anzeigename eines Clips (Text, Generator oder Datei). */
   const clipName = (c: Clip) =>
-    c.generator?.type === 'text' ? '“' + c.generator.text.replace(/\n/g, ' ') + '”' : c.generator ? pluginName(c.generator.pluginId) : (media(c.mediaId)?.name ?? '?');
+    (c.hold ? '❄ ' : c.reversedFrom ? '⏪ ' : '') +
+    (c.generator?.type === 'text' ? '“' + c.generator.text.replace(/\n/g, ' ') + '”' : c.generator ? pluginName(c.generator.pluginId) : c.reversedFrom ? (media(c.reversedFrom.mediaId)?.name ?? '?') : (media(c.mediaId)?.name ?? '?'));
 
   // ---------------------------------------------------------------- Einrasten
 
@@ -97,7 +99,7 @@
     const x0 = Math.max(x, HEADER_W);
     const x1 = Math.min(x + w, width);
     if (x1 <= x0) return;
-    const srcAt = (px: number) => (c.sourceIn + ((px - x) / pxPerSec) * TICKS_PER_SECOND * (c.speed ?? 1)) / TICKS_PER_SECOND;
+    const srcAt = (px: number) => (c.hold ? c.sourceIn : c.sourceIn + ((px - x) / pxPerSec) * TICKS_PER_SECOND * (c.speed ?? 1)) / TICKS_PER_SECOND;
     g.save();
     g.beginPath();
     g.roundRect(x, y, w, h, 6);
@@ -239,6 +241,15 @@
         g.fill();
         if (m && !m.missing && w > 8) drawOverview(g, c, m, x, y, w, h, tr.kind === 'audio');
         drawFades(g, c, x, y, w, h);
+        if (c.id in clipJobs) {
+          g.fillStyle = 'rgba(10,8,18,0.6)';
+          g.fillRect(x, y, w, h);
+          g.fillStyle = '#ff8ea8';
+          g.fillRect(x, y + h - 4, w * clipJobs[c.id], 4);
+          g.fillStyle = '#f4f0ff';
+          g.font = '11px "Segoe UI", sans-serif';
+          g.fillText(`⏪ ${Math.round(clipJobs[c.id] * 100)} %`, x + 8, y + h - 10);
+        }
         // Dunkler Rand: aneinanderliegende Clips bleiben unterscheidbar
         g.strokeStyle = 'rgba(10,8,18,0.85)';
         g.lineWidth = 1.5;
@@ -335,7 +346,7 @@
 
   $effect(() => {
     // Abhängigkeiten für das Neuzeichnen
-    void [project, width, height, pxPerSec, scrollSec, selection.clips, drag, dropHint, playhead.position, overview.version, settings.proMode];
+    void [project, width, height, pxPerSec, scrollSec, selection.clips, drag, dropHint, playhead.position, overview.version, settings.proMode, Object.entries(clipJobs)];
     draw();
   });
 
@@ -733,6 +744,10 @@
       sep,
       { label: t('inspector.speed'), icon: '⏱', submenu: speeds.map((sp) => ({ label: `${sp}×`, checked: !many && c.speed === sp, action: () => setSpeedFor(ids, sp) })) },
       !many && (!!c.generator || !!m?.info.video) && { label: t('menu.crop'), icon: '✂', action: () => (preview.cropClip = c.id) },
+      !many && !c.hold && !c.generator && !!m?.info.video && !m.info.video.still && at > c.start && at < clipEnd(c) &&
+        { label: t('menu.freeze'), icon: '❄', action: () => edit({ type: 'insertFreezeFrame', clipId: c.id, at: Math.round(at), duration: 2 * TICKS_PER_SECOND }) },
+      !many && !c.hold && !c.generator && !!m && !m.info.video?.still &&
+        { label: t('menu.reverse'), icon: '⏪', checked: !!c.reversedFrom, disabled: c.id in clipJobs, action: () => toggleReverse(c.id, !!c.reversedFrom) },
       !many && fx > 0 && { label: t('menu.removeEffects').replace('{n}', String(fx)), icon: '✦',
         action: () => edit({ type: 'batch', edits: (c.effects ?? []).map((e) => ({ type: 'removeEffect' as const, clipId: c.id, effectId: e.id })) }) },
       !many && !!c.transitionIn && { label: t('menu.removeTransition'), icon: '⇄', action: () => edit({ type: 'removeTransition', clipId: c.id }) },

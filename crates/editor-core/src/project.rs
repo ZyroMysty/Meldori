@@ -45,6 +45,9 @@ pub struct MediaAsset {
     /// Datei wurde beim Laden nicht gefunden (wird nicht gespeichert).
     #[serde(skip_serializing, default)]
     pub missing: bool,
+    /// Von Meldori erzeugt (z. B. umgedrehte Kopie für „Rückwärts“); im Medienpool ausgeblendet.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub generated: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -690,7 +693,7 @@ impl Project {
         }
         let id = self.new_id("m");
         let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-        self.media.push(MediaAsset { id, path, relative_path: None, name, info, missing: false });
+        self.media.push(MediaAsset { id, path, relative_path: None, name, info, missing: false, generated: false });
         self.media.last().unwrap()
     }
 

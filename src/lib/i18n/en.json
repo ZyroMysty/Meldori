@@ -272,5 +272,9 @@
   "preview.cropHandle": "Drag: crop",
   "preview.rotateHandle": "Drag: rotate (Shift: 15° steps)",
   "preview.scaleHandle": "Drag: resize",
-  "preview.cropDone": "Done (Enter)"
+  "preview.cropDone": "Done (Enter)",
+  "menu.freeze": "Insert freeze frame (2 s)",
+  "menu.reverse": "Reverse",
+  "reverse.done": "Reverse ready",
+  "reverse.failed": "Reverse failed"
 }

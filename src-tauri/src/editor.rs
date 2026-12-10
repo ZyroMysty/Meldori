@@ -16,7 +16,7 @@ use tauri::{AppHandle, Manager, State};
 const AUTOSAVE_EVERY: Duration = Duration::from_secs(30);
 
 pub struct Editor {
-    doc: Mutex<Document>,
+    pub(crate) doc: Mutex<Document>,
     file: Mutex<Option<PathBuf>>,
     thumbs: Mutex<HashMap<String, Vec<u8>>>,
     autosaved_revision: Mutex<u64>,

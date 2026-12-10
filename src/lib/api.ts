@@ -24,6 +24,8 @@ export interface MediaAsset {
   name: string;
   info: MediaInfo;
   missing?: boolean;
+  /** Von Meldori erzeugt (umgedrehte Kopie) – im Medienpool ausgeblendet */
+  generated?: boolean;
 }
 
 export type TrackKind = 'video' | 'audio';
@@ -47,6 +49,10 @@ export interface Clip {
   /** Ein-/Ausblenden (Ticks Timeline-Dauer) */
   fadeIn?: number;
   fadeOut?: number;
+  /** Standbild: zeigt immer das Bild bei sourceIn */
+  hold?: boolean;
+  /** Rückwärts: Ursprung der umgedrehten Kopie */
+  reversedFrom?: { mediaId: string; sourceIn: number; sourceOut: number } | null;
 }
 
 export type TextAnimation = 'none' | 'fade' | 'slideUp' | 'slideLeft' | 'pop' | 'typewriter';
@@ -167,6 +173,7 @@ export type Edit =
   | { type: 'addKeyframe'; clipId: string; param: ParamName; at: number }
   | { type: 'setTrackMuted'; trackId: string; muted: boolean }
   | { type: 'setFades'; clipId: string; fadeIn: number; fadeOut: number }
+  | { type: 'insertFreezeFrame'; clipId: string; at: number; duration: number }
   | { type: 'placeMedia'; mediaId: string; trackId: string; start: number }
   | { type: 'pasteClips'; items: { trackId: string; clip: Clip }[]; start: number; targetTrack?: string | null }
   | { type: 'setKeyframeEasing'; clipId: string; param: ParamName; at: number; easing: Easing }

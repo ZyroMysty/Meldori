@@ -4,6 +4,7 @@ mod catalog;
 mod editor;
 mod export;
 mod overview;
+mod reverse;
 mod playback;
 mod plugins;
 mod settings;
@@ -126,6 +127,7 @@ pub fn run() {
             editor::media_remove,
             overview::media_filmstrip,
             overview::media_waveform,
+            reverse::clip_reverse,
             playback::player_play,
             playback::player_pause,
             playback::player_seek,
