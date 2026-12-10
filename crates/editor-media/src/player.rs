@@ -69,6 +69,9 @@ struct VideoState {
     seek_to: Option<Time>,
     eof: bool,
     stop: bool,
+    /// Nur beim Abspielen vorausrechnen; im Pausezustand reicht ein Bild Vorrat
+    /// (jedes Bild ist bei voller Vorschau 8 MB groß).
+    playing: bool,
 }
 
 struct VideoWorker {
@@ -124,7 +127,7 @@ impl VideoWorker {
                         cv.notify_all();
                         continue;
                     }
-                    if st.eof || st.queue.len() >= VIDEO_QUEUE {
+                    if st.eof || st.queue.len() >= if st.playing { VIDEO_QUEUE } else { 1 } {
                         drop(cv.wait(st).unwrap());
                         continue;
                     }
@@ -148,6 +151,12 @@ impl VideoWorker {
             .expect("Thread konnte nicht starten");
         rx.recv().expect("Video-Thread beendet")?;
         Ok(Self { state, thread: Some(thread) })
+    }
+
+    fn set_playing(&self, playing: bool) {
+        let (lock, cv) = &*self.state;
+        lock.lock().unwrap().playing = playing;
+        cv.notify_all();
     }
 
     fn seek(&self, t: Time) {
@@ -371,6 +380,9 @@ impl Player {
         if let Some(a) = &self.audio {
             a.out.set_playing(true);
         }
+        if let Some(v) = &self.video {
+            v.set_playing(true);
+        }
     }
 
     pub fn pause(&self) {
@@ -379,6 +391,9 @@ impl Player {
         c.started = None;
         if let Some(a) = &self.audio {
             a.out.set_playing(false);
+        }
+        if let Some(v) = &self.video {
+            v.set_playing(false);
         }
     }
 

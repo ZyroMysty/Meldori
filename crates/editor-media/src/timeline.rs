@@ -99,8 +99,10 @@ struct ClipVideo {
     display: Option<VideoFrame>,
 }
 
-/// So viele Bilder bleiben für Rücksprünge erhalten (Vorschaugröße, also klein).
+/// So viele Bilder bleiben höchstens für Rücksprünge erhalten …
 const RECENT_FRAMES: usize = 12;
+/// … und zusammen höchstens so viele Bytes (bei voller Vorschau also etwa 6 Bilder).
+const RECENT_BYTES: usize = 48 << 20;
 
 impl ClipVideo {
     fn new(dec: VideoDecoder, still: bool) -> Self {
@@ -136,8 +138,9 @@ impl ClipVideo {
         while self.next.as_ref().is_some_and(|n| n.pts <= t) {
             if let Some(old) = self.shown.take() {
                 self.recent.push_back(old);
-                if self.recent.len() > RECENT_FRAMES {
-                    self.recent.pop_front();
+                let mut bytes: usize = self.recent.iter().map(|f| f.rgba.len()).sum();
+                while self.recent.len() > RECENT_FRAMES || (self.recent.len() > 2 && bytes > RECENT_BYTES) {
+                    bytes -= self.recent.pop_front().map_or(0, |f| f.rgba.len());
                 }
             }
             self.shown = self.next.take();
