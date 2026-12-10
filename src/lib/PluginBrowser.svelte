@@ -1,9 +1,13 @@
 <script lang="ts">
-  import { label, plugins } from './plugins.svelte';
+  import { label, manager, plugins } from './plugins.svelte';
+  import { openMenu, sep } from './menu.svelte';
   import { t } from './i18n/index.svelte';
   import type { PluginInfo } from './api';
 
-  let { kind, ondrag, onapply }: { kind: PluginInfo['kind']; ondrag: (p: PluginInfo | null) => void; onapply: (p: PluginInfo) => void } = $props();
+  import { startDrag } from './dnd.svelte';
+
+  let { kind, onapply }: { kind: PluginInfo['kind']; onapply: (p: PluginInfo) => void } = $props();
+  const icon = (k: PluginInfo['kind']) => (k === 'transition' ? '⇄' : k === 'audio-effect' ? '♪' : k === 'generator' ? '◆' : '✦');
 
   let search = $state('');
   const list = $derived(
@@ -21,16 +25,18 @@
   <ul>
     {#each list as p (p.id)}
       <li
-        draggable="true"
-        ondragstart={(e) => {
-          e.dataTransfer?.setData('text/plain', p.id);
-          ondrag(p);
-        }}
-        ondragend={() => ondrag(null)}
+        onpointerdown={(e) => startDrag(e, { kind: 'plugin', plugin: p }, label(p.name), icon(p.kind))}
         ondblclick={() => onapply(p)}
+        oncontextmenu={(e) =>
+          openMenu(e, [
+            { label: p.kind === 'generator' ? t('menu.addToTimeline') : t('menu.applyToSelection'), icon: icon(p.kind), action: () => onapply(p) },
+            sep,
+            { label: `${p.id} · ${p.version}`, disabled: true, action: () => {} },
+            { label: t('plugins.manage'), action: () => (manager.open = true) },
+          ])}
         title={`${p.id} ${p.version}`}
       >
-        <span class="icon">{kind === 'transition' ? '⇄' : kind === 'audio-effect' ? '♪' : '✦'}</span>
+        <span class="icon">{icon(p.kind)}</span>
         <span>{label(p.name)}</span>
         {#if p.origin !== 'builtin'}<span class="tag">{p.origin === 'dev' ? 'dev' : t('plugins.user')}</span>{/if}
       </li>

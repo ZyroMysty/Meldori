@@ -7,6 +7,10 @@
   import { addPluginGenerator, addTextPreset, type TextPreset } from './text.svelte';
   import type { PluginInfo } from './api';
   import { t } from './i18n/index.svelte';
+  import { registerDropTarget, type DragPayload } from './dnd.svelte';
+  import { openMenu, sep, type MenuItem } from './menu.svelte';
+  import { clipboard } from './clipboard.svelte';
+  import { revealItemInDir } from '@tauri-apps/plugin-opener';
 
   const HEADER_W = 56;
   const RULER_H = 26;
@@ -126,6 +130,8 @@
       tr.clips.forEach((c0) => {
         const { clip: c, ti } = clipView(c0, ti0);
         const m = media(c.mediaId);
+        // Stumme/ausgeblendete Spur: Clips blass
+        g.globalAlpha = tracks[ti]?.muted ? 0.4 : 1;
         const x = xOf(c.start);
         const w = Math.max(2, (clipDuration(c) / TICKS_PER_SECOND) * pxPerSec);
         const y = RULER_H + ti * TRACK_H + 4;
@@ -180,6 +186,7 @@
           g.lineTo(kx - 4, y + h - 6);
           g.fill();
         }
+        g.globalAlpha = 1;
       }),
     );
     g.restore();
@@ -194,6 +201,10 @@
       // Videospuren von unten zählen (V2 liegt über V1), Audiospuren von oben
       const n = tr.kind === 'video' ? tracks.slice(ti).filter((x) => x.kind === 'video').length : tracks.slice(0, ti + 1).filter((x) => x.kind === 'audio').length;
       g.fillText(`${tr.kind === 'video' ? 'V' : 'A'}${n}`, 18, y + TRACK_H / 2 + 4);
+      if (tr.muted) {
+        g.font = '12px "Segoe UI Emoji", sans-serif';
+        g.fillText(tr.kind === 'video' ? '🚫' : '🔇', 16, y + TRACK_H / 2 + 20);
+      }
     });
 
     // Abspielkopf
@@ -255,12 +266,13 @@
     playerSeek(s);
   }
 
-  function pos(e: PointerEvent | MouseEvent | DragEvent) {
+  function pos(e: PointerEvent | MouseEvent) {
     const r = canvas.getBoundingClientRect();
     return { x: e.clientX - r.left, y: e.clientY - r.top };
   }
 
   function onpointerdown(e: PointerEvent) {
+    if (e.button !== 0) return; // Rechtsklick → Menü (oncontextmenu)
     const { x, y } = pos(e);
     canvas.setPointerCapture(e.pointerId);
     if (y < RULER_H) {
@@ -360,21 +372,6 @@
     return { ti, len };
   }
 
-  let dragMediaId: string | null = null;
-  export function setDraggedMedia(id: string | null) {
-    dragMediaId = id;
-  }
-
-  let dragPlugin: PluginInfo | null = null;
-  export function setDraggedPlugin(p: PluginInfo | null) {
-    dragPlugin = p;
-  }
-
-  let dragGenerator: { preset?: TextPreset; plugin?: PluginInfo } | null = null;
-  export function setDraggedGenerator(g: typeof dragGenerator) {
-    dragGenerator = g;
-  }
-
   /** Clip unter dem Mauszeiger und sein direkter Vorgänger. */
   function clipAt(x: number, y: number) {
     const h = hit(x, y);
@@ -408,70 +405,220 @@
     selection.clips = [sel.clip.id];
   }
 
-  function ondragover(e: DragEvent) {
-    if (dragGenerator) {
-      e.preventDefault();
-      const { x, y } = pos(e);
+  // ---------------------------------------------------------------- Ablegen (eigenes Ziehen)
+
+  const GEN_LEN = 5 * TICKS_PER_SECOND;
+  const isGenerator = (p: DragPayload) => p.kind === 'text' || (p.kind === 'plugin' && p.plugin.kind === 'generator');
+
+  function local(cx: number, cy: number) {
+    const r = canvas.getBoundingClientRect();
+    return { x: cx - r.left, y: cy - r.top };
+  }
+
+  /** Wohin würde das Gezogene fallen? Setzt die Markierung und sagt, ob es hier geht. */
+  function dragOver(p: DragPayload, cx: number, cy: number): boolean {
+    const { x, y } = local(cx, cy);
+    if (p.kind === 'media') {
+      const pl = placement(p.id, y);
+      dropHint = pl && pl.ti >= 0 ? { trackIndex: pl.ti, start: snapClip(ticksAt(x), pl.len, ''), len: pl.len } : null;
+    } else if (isGenerator(p)) {
       const ti = trackAt(y);
-      dropHint = { trackIndex: tracks[ti]?.kind === 'video' ? ti : 0, start: snapClip(ticksAt(x), 5 * TICKS_PER_SECOND, ''), len: 5 * TICKS_PER_SECOND };
-      return;
-    }
-    if (dragPlugin) {
-      e.preventDefault();
-      const { x, y } = pos(e);
+      const vi = tracks[ti]?.kind === 'video' ? ti : tracks.findIndex((tr) => tr.kind === 'video');
+      dropHint = { trackIndex: Math.max(0, vi), start: snapClip(ticksAt(x), GEN_LEN, ''), len: GEN_LEN };
+    } else {
       const target = clipAt(x, y);
       dropHint = target ? { trackIndex: target.ti, start: target.clip.start, len: clipDuration(target.clip) } : null;
-      return;
     }
-    if (!dragMediaId) return;
-    e.preventDefault();
-    const { x, y } = pos(e);
-    const p = placement(dragMediaId, y);
-    if (!p || p.ti < 0) return;
-    dropHint = { trackIndex: p.ti, start: snapClip(ticksAt(x), p.len, ''), len: p.len };
+    return dropHint !== null;
   }
 
-  async function ondrop(e: DragEvent) {
-    e.preventDefault();
+  async function dropAt(p: DragPayload, cx: number, cy: number) {
     const hint = dropHint;
     dropHint = null;
-    if (dragGenerator && hint) {
-      const g = dragGenerator;
-      dragGenerator = null;
+    const { x, y } = local(cx, cy);
+    if (p.kind === 'media') {
+      if (hint) await placeMedia(p.id, hint.trackIndex, hint.start);
+    } else if (isGenerator(p)) {
+      if (!hint) return;
       const track = tracks[hint.trackIndex];
       const trackId = track?.kind === 'video' ? track.id : null;
-      if (g.preset) await addTextPreset(g.preset, hint.start, trackId);
-      else if (g.plugin) await addPluginGenerator(g.plugin.id, hint.start, trackId);
-      return;
-    }
-    if (dragPlugin) {
-      const { x, y } = pos(e);
+      if (p.kind === 'text') await addTextPreset(p.preset, hint.start, trackId);
+      else await addPluginGenerator(p.plugin.id, hint.start, trackId);
+    } else if (p.kind === 'plugin') {
       const target = clipAt(x, y);
-      const p = dragPlugin;
-      dragPlugin = null;
-      if (target) await applyPlugin(p, target);
-      return;
+      if (target) await applyPlugin(p.plugin, target);
     }
-    if (!dragMediaId || !hint) return;
-    await addToTrack(dragMediaId, hint.trackIndex, hint.start);
-    dragMediaId = null;
   }
 
-  /** Legt ein Medium ab; ist die Stelle belegt, landet es am Ende der Spur. */
-  export async function addToTrack(mediaId: string, trackIndex: number, start: number) {
+  /** Dateien aus dem Explorer, über der Timeline losgelassen: nacheinander ab der Stelle ablegen. */
+  async function dropMedia(ids: string[], cx: number, cy: number) {
+    let start: number | null = null;
+    for (const id of ids) {
+      if (!dragOver({ kind: 'media', id }, cx, cy) || !dropHint) continue;
+      const hint: { trackIndex: number; start: number; len: number } = dropHint;
+      dropHint = null;
+      await placeMedia(id, hint.trackIndex, start ?? hint.start);
+      start = (start ?? hint.start) + hint.len;
+    }
+  }
+
+  $effect(() =>
+    registerDropTarget({ el: () => wrap, over: dragOver, leave: () => (dropHint = null), drop: dropAt, dropMedia }),
+  );
+
+  /** Medium genau an `start` ablegen; ist die Spur dort belegt, auf eine freie oder neue Spur. */
+  async function placeMedia(mediaId: string, trackIndex: number, start: number) {
     const tr = tracks[trackIndex];
     if (!tr) return;
-    const base = { type: 'addClip' as const, trackId: tr.id, mediaId };
-    if (await edit({ ...base, start: Math.round(start) })) return;
-    const end = Math.max(0, ...tr.clips.map(clipEnd));
-    await edit({ ...base, start: end });
+    const before = new Set(tracks.flatMap((t) => t.clips.map((c) => c.id)));
+    if (await edit({ type: 'placeMedia', mediaId, trackId: tr.id, start: Math.round(start) })) {
+      const added = tracks.flatMap((t) => t.clips).filter((c) => !before.has(c.id)).map((c) => c.id);
+      if (added.length) selection.clips = added;
+    }
   }
 
   /** Doppelklick im Medienpool: ans Ende der passenden Spur. */
   export async function append(mediaId: string) {
     const p = placement(mediaId, -1);
     if (!p || p.ti < 0) return toast(t('timeline.noTrack'));
-    await addToTrack(mediaId, p.ti, Math.max(0, ...tracks[p.ti].clips.map(clipEnd)));
+    await placeMedia(mediaId, p.ti, Math.max(0, ...tracks[p.ti].clips.map(clipEnd)));
+  }
+
+  /** Medium am Abspielkopf einfügen (belegt → freie oder neue Spur). */
+  export async function insertAtPlayhead(mediaId: string) {
+    const p = placement(mediaId, -1);
+    if (!p || p.ti < 0) return toast(t('timeline.noTrack'));
+    await placeMedia(mediaId, p.ti, Math.round(playhead.position * TICKS_PER_SECOND));
+  }
+
+  // ---------------------------------------------------------------- Bearbeiten
+
+  const allClips = () => tracks.flatMap((tr) => tr.clips.map((clip) => ({ trackId: tr.id, clip })));
+  const selected = () => allClips().filter((x) => selection.clips.includes(x.clip.id));
+  const cloneClip = (c: Clip): Clip => JSON.parse(JSON.stringify(c));
+
+  export function copy() {
+    const items = selected();
+    if (!items.length) return false;
+    clipboard.items = items.map((x) => ({ trackId: x.trackId, clip: cloneClip(x.clip) }));
+    toast(t('timeline.copied').replace('{n}', String(items.length)));
+    return true;
+  }
+
+  export async function cut() {
+    if (copy()) await remove(false);
+  }
+
+  /** Einfügen bei `at` (Standard: Abspielkopf); neue Clips werden ausgewählt. */
+  export async function paste(at?: number, targetTrack?: string) {
+    if (!clipboard.items.length) return toast(t('timeline.clipboardEmpty'));
+    const before = new Set(allClips().map((x) => x.clip.id));
+    const start = Math.round(at ?? playhead.position * TICKS_PER_SECOND);
+    if (await edit({ type: 'pasteClips', items: clipboard.items, start, targetTrack: targetTrack ?? null })) {
+      selection.clips = allClips().filter((x) => !before.has(x.clip.id)).map((x) => x.clip.id);
+    }
+  }
+
+  /** Auswahl direkt hinter sich selbst kopieren. */
+  export async function duplicate() {
+    const items = selected();
+    if (!items.length) return;
+    const end = Math.max(...items.map((x) => clipEnd(x.clip)));
+    const before = new Set(allClips().map((x) => x.clip.id));
+    const copies = items.map((x) => ({ trackId: x.trackId, clip: cloneClip(x.clip) }));
+    if (await edit({ type: 'pasteClips', items: copies, start: end + (Math.min(...items.map((x) => x.clip.start)) - Math.min(...items.map((x) => x.clip.start))), targetTrack: null })) {
+      selection.clips = allClips().filter((x) => !before.has(x.clip.id)).map((x) => x.clip.id);
+    }
+  }
+
+  export function selectAll() {
+    selection.clips = allClips().map((x) => x.clip.id);
+  }
+
+  function setSpeedFor(ids: string[], speed: number) {
+    return edit({ type: 'batch', edits: ids.map((clipId) => ({ type: 'setSpeed' as const, clipId, speed })) });
+  }
+
+  /** Ganze Timeline in die Breite einpassen. */
+  export function fit() {
+    const dur = project ? timelineDuration(project) / TICKS_PER_SECOND : 0;
+    pxPerSec = dur > 0 ? Math.min(800, Math.max(4, (width - HEADER_W - 24) / dur)) : 60;
+    scrollSec = 0;
+  }
+
+  const trackLabel = (ti: number) => {
+    const tr = tracks[ti];
+    const n = tr.kind === 'video' ? tracks.slice(ti).filter((x) => x.kind === 'video').length : tracks.slice(0, ti + 1).filter((x) => x.kind === 'audio').length;
+    return `${tr.kind === 'video' ? 'V' : 'A'}${n}`;
+  };
+
+  function trackMenu(ti: number, at: number): (MenuItem | false)[] {
+    const tr = tracks[ti];
+    const sameKind = tracks.filter((x) => x.kind === tr.kind).length;
+    return [
+      clipboard.items.length > 0 && { label: t('menu.pasteHere'), icon: '📋', shortcut: '', action: () => paste(at, tr.id) },
+      { label: t('menu.selectAll'), shortcut: 'Strg+A', action: selectAll },
+      sep,
+      { label: tr.kind === 'video' ? t('menu.hideTrack') : t('menu.muteTrack'), checked: tr.muted, icon: tr.kind === 'video' ? '👁' : '🔇',
+        action: () => edit({ type: 'setTrackMuted', trackId: tr.id, muted: !tr.muted }) },
+      { label: t('menu.removeTrack').replace('{name}', trackLabel(ti)), danger: true, disabled: tr.clips.length > 0 || sameKind <= 1,
+        action: () => edit({ type: 'removeTrack', trackId: tr.id }) },
+      sep,
+      { label: t('timeline.addVideo'), action: () => addTrack('video') },
+      { label: t('timeline.addAudio'), action: () => addTrack('audio') },
+      { label: t('timeline.removeEmpty'), action: removeEmptyTracks },
+    ];
+  }
+
+  function clipMenu(c: Clip, ti: number): (MenuItem | false)[] {
+    const ids = selection.clips.includes(c.id) ? selection.clips : [c.id];
+    const many = ids.length > 1;
+    const m = media(c.mediaId);
+    const at = playhead.position * TICKS_PER_SECOND;
+    const canSplit = tracks.flatMap((tr) => tr.clips).some((x) => ids.includes(x.id) && x.start < at && at < clipEnd(x));
+    const fx = c.effects?.length ?? 0;
+    const speeds = [0.25, 0.5, 0.75, 1, 1.5, 2, 4];
+    return [
+      { label: t('edit.split'), icon: '✂', shortcut: 'S', disabled: !canSplit, action: split },
+      { label: t('menu.duplicate'), icon: '⧉', shortcut: 'Strg+D', action: duplicate },
+      sep,
+      { label: t('menu.cut'), shortcut: 'Strg+X', action: cut },
+      { label: t('menu.copy'), shortcut: 'Strg+C', action: copy },
+      { label: t('menu.paste'), shortcut: 'Strg+V', disabled: !clipboard.items.length, action: () => paste() },
+      sep,
+      { label: t('inspector.speed'), icon: '⏱', submenu: speeds.map((sp) => ({ label: `${sp}×`, checked: !many && c.speed === sp, action: () => setSpeedFor(ids, sp) })) },
+      !many && fx > 0 && { label: t('menu.removeEffects').replace('{n}', String(fx)), icon: '✦',
+        action: () => edit({ type: 'batch', edits: (c.effects ?? []).map((e) => ({ type: 'removeEffect' as const, clipId: c.id, effectId: e.id })) }) },
+      !many && !!c.transitionIn && { label: t('menu.removeTransition'), icon: '⇄', action: () => edit({ type: 'removeTransition', clipId: c.id }) },
+      !many && !!m && !m.missing && { label: t('menu.reveal'), icon: '📁', action: () => revealItemInDir(m.path) },
+      sep,
+      { label: many ? t('menu.deleteN').replace('{n}', String(ids.length)) : t('menu.delete'), icon: '🗑', shortcut: 'Entf', danger: true, action: () => remove(false) },
+      { label: t('menu.rippleDelete'), shortcut: 'Umschalt+Entf', danger: true, action: () => remove(true) },
+      sep,
+      { label: t('menu.trackSubmenu').replace('{name}', trackLabel(ti)), submenu: trackMenu(ti, c.start).filter((x): x is MenuItem => !!x) },
+    ];
+  }
+
+  function oncontextmenu(e: MouseEvent) {
+    const { x, y } = pos(e);
+    if (y < RULER_H) {
+      const at = ticksAt(x);
+      return openMenu(e, [
+        { label: t('menu.playheadHere'), icon: '▾', action: () => seekTo(at) },
+        sep,
+        { label: t('menu.fit'), action: fit },
+        { label: t('menu.zoomIn'), shortcut: '+', action: () => zoom(1.25) },
+        { label: t('menu.zoomOut'), shortcut: '−', action: () => zoom(0.8) },
+      ]);
+    }
+    const ti = trackAt(y);
+    if (!tracks[ti]) return openMenu(e, [{ label: t('timeline.addVideo'), action: () => addTrack('video') }, { label: t('timeline.addAudio'), action: () => addTrack('audio') }]);
+    const h = x >= HEADER_W ? hit(x, y) : null;
+    if (h) {
+      if (!selection.clips.includes(h.clip.id)) selection.clips = [h.clip.id];
+      return openMenu(e, clipMenu(h.clip, h.ti));
+    }
+    openMenu(e, trackMenu(ti, x >= HEADER_W ? snap(ticksAt(x), null) : Math.round(playhead.position * TICKS_PER_SECOND)));
   }
 
   // ---------------------------------------------------------------- Tastatur
@@ -551,9 +698,7 @@
     {onpointermove}
     {onpointerup}
     {onwheel}
-    {ondragover}
-    {ondrop}
-    ondragleave={() => (dropHint = null)}
+    {oncontextmenu}
   ></canvas>
   {#if tracks.every((tr) => tr.clips.length === 0)}
     <p class="hint">{t('timeline.empty')}</p>

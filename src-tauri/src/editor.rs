@@ -227,6 +227,17 @@ pub fn project_set_format(width: u32, height: u32, fps_num: u32, fps_den: u32, a
     Ok(editor.view())
 }
 
+/// Medium aus dem Projekt entfernen (nur wenn kein Clip es benutzt). Gehört nicht zur Rückgängig-Historie.
+#[tauri::command]
+pub fn media_remove(id: String, editor: State<'_, Editor>) -> Result<ProjectView, String> {
+    {
+        let mut doc = editor.doc.lock().unwrap();
+        doc.project.remove_media(&id).map_err(|e| e.to_string())?;
+        doc.touch();
+    }
+    Ok(editor.view())
+}
+
 /// Gibt es eine Wiederherstellungsdatei von einem Absturz?
 #[tauri::command]
 pub fn recovery_available(app: AppHandle) -> bool {

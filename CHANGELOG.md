@@ -5,6 +5,13 @@ Neue Punkte zuerst unter „Unveröffentlicht“ sammeln. Beim Versionssprung in
 
 ## Unveröffentlicht
 
+- Ziehen in die Timeline funktioniert jetzt zuverlässig (Medien, Texte, Formen, Effekte, Übergänge);
+  ist die Stelle belegt, landet der Clip auf einer freien oder neuen Spur statt am Spurende
+- Dateien aus dem Explorer direkt auf die Timeline ziehen: sie landen genau dort
+- Rechtsklick-Menüs für Clips, Spuren, Lineal, Medien, Effekte, Inspektor und Vorschau
+- Clips kopieren, ausschneiden, einfügen und duplizieren (Strg+C/X/V/D), alles auswählen (Strg+A)
+- Spuren stummschalten bzw. ausblenden; unbenutzte Medien aus dem Projekt entfernen
+
 ## 1.0.0 – 2026-12-09
 
 Erste Version von Meldori.

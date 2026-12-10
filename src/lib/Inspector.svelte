@@ -9,6 +9,23 @@
   import { catalog, catalogEntry, installFromCatalog } from './catalog.svelte';
   import type { EffectInstance, Easing, ParamSpec } from './api';
   import { t } from './i18n/index.svelte';
+  import { openMenu, sep } from './menu.svelte';
+
+  function fxMenu(e: MouseEvent, clip: Clip, fx: EffectInstance, i: number) {
+    const plugin = pluginById(fx.pluginId);
+    const count = clip.effects?.length ?? 0;
+    openMenu(e, [
+      { label: fx.enabled ? t('menu.disable') : t('menu.enable'), checked: fx.enabled,
+        action: () => edit({ type: 'setEffectEnabled', clipId: clip.id, effectId: fx.id, enabled: !fx.enabled }) },
+      { label: t('menu.moveUp'), icon: '↑', disabled: i === 0, action: () => edit({ type: 'moveEffect', clipId: clip.id, effectId: fx.id, index: i - 1 }) },
+      { label: t('menu.moveDown'), icon: '↓', disabled: i >= count - 1, action: () => edit({ type: 'moveEffect', clipId: clip.id, effectId: fx.id, index: i + 1 }) },
+      !!plugin && { label: t('menu.resetEffect'), icon: '↺',
+        action: () => edit({ type: 'batch', edits: plugin.params.flatMap((spec) => (plugin.defaults[spec.id] ?? []).map((value, component) =>
+          ({ type: 'setEffectParam' as const, clipId: clip.id, effectId: fx.id, name: spec.id, component, value, at }))) }) },
+      sep,
+      { label: t('inspector.remove'), icon: '🗑', danger: true, action: () => edit({ type: 'removeEffect', clipId: clip.id, effectId: fx.id }) },
+    ]);
+  }
 
   type Row = { name: ParamName; label: string; min: number; max: number; step: number; unit: string; factor: number };
 
@@ -203,7 +220,7 @@
     {#each clip.effects ?? [] as fx, i (fx.id)}
       {@const plugin = pluginById(fx.pluginId)}
       <section class="fx" class:off={!fx.enabled}>
-        <header>
+        <header role="group" aria-label={pluginName(fx.pluginId)} oncontextmenu={(e) => fxMenu(e, clip, fx, i)}>
           <input type="checkbox" checked={fx.enabled} title={t('inspector.enabled')}
             onchange={(e) => edit({ type: 'setEffectEnabled', clipId: clip.id, effectId: fx.id, enabled: (e.target as HTMLInputElement).checked })} />
           <strong>{plugin?.kind === 'audio-effect' ? '♪ ' : ''}{pluginName(fx.pluginId)}</strong>

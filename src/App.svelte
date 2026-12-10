@@ -22,6 +22,10 @@
   import { checkForUpdate, updater } from './lib/updater.svelte';
   import SettingsDialog from './lib/SettingsDialog.svelte';
   import UpdateDialog from './lib/UpdateDialog.svelte';
+  import ContextMenu from './lib/ContextMenu.svelte';
+  import DragGhost from './lib/DragGhost.svelte';
+  import { contextMenu } from './lib/menu.svelte';
+  import { dnd } from './lib/dnd.svelte';
   import { pendingFiles } from './lib/api';
 
   let preview: Preview;
@@ -85,6 +89,11 @@
           o: store.openProject,
           n: store.newProject,
           b: () => timeline.split(),
+          c: () => timeline.copy(),
+          x: () => timeline.cut(),
+          v: () => timeline.paste(),
+          d: () => timeline.duplicate(),
+          a: () => timeline.selectAll(),
         }
       : {
           ' ': () => preview.toggle(),
@@ -106,7 +115,13 @@
   }
 </script>
 
-<svelte:window onkeydown={onkey} />
+<svelte:window
+  onkeydown={onkey}
+  oncontextmenu={(e) => {
+    // Kein Browser-Menü („Neu laden“, „Untersuchen“); in Textfeldern bleibt Kopieren/Einfügen.
+    if (!(e.target instanceof Element && e.target.closest('input, textarea'))) e.preventDefault();
+  }}
+/>
 
 <div class="app">
   <header>
@@ -138,11 +153,9 @@
   </header>
   <main>
     <Sidebar
-      ondragmedia={(id) => timeline.setDraggedMedia(id)}
       onappend={(id) => timeline.append(id)}
-      ondragplugin={(p) => timeline.setDraggedPlugin(p)}
+      oninsert={(id) => timeline.insertAtPlayhead(id)}
       onapplyplugin={(p) => timeline.applyPlugin(p)}
-      ondraggenerator={(g) => timeline.setDraggedGenerator(g)}
     />
     <Preview bind:this={preview} {duration} />
     <Inspector />
@@ -153,6 +166,8 @@
   {#if installing.path}<InstallDialog />{/if}
   {#if settings.open}<SettingsDialog />{/if}
   {#if updater.dialogOpen}<UpdateDialog />{/if}
+  {#if contextMenu.open}<ContextMenu />{/if}
+  {#if dnd.active}<DragGhost />{/if}
   {#if editor.toast}<div class="toast" role="status">{editor.toast}</div>{/if}
 </div>
 

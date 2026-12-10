@@ -1,6 +1,31 @@
 <script lang="ts">
-  import { formatTime, playerFrame, playerPause, playerPlay, playerSeek } from './api';
-  import { playhead } from './store.svelte';
+  import { exportFramePng, formatTime, playerFrame, playerPause, playerPlay, playerSeek } from './api';
+  import { editor, playhead, toast } from './store.svelte';
+  import { openMenu, sep } from './menu.svelte';
+  import { saveSettings, settings, type PreviewQuality } from './settings.svelte';
+  import { save } from '@tauri-apps/plugin-dialog';
+
+  async function savePng() {
+    const name = editor.view?.file?.split(/[\\/]/).pop()?.replace(/\.meld$/i, '') ?? 'Meldori';
+    const path = await save({ defaultPath: `${name}.png`, filters: [{ name: 'PNG', extensions: ['png'] }] });
+    if (!path) return;
+    try {
+      await exportFramePng(path, playhead.position, 1080);
+      toast(t('export.pngSaved'));
+    } catch (e) {
+      toast(String(e));
+    }
+  }
+
+  function stageMenu(e: MouseEvent) {
+    const qs: PreviewQuality[] = ['full', 'half', 'quarter'];
+    openMenu(e, [
+      { label: playhead.playing ? t('preview.pause') : t('preview.play'), icon: playhead.playing ? '❚❚' : '▶', shortcut: 'Leertaste', disabled: empty, action: toggle },
+      { label: t('menu.savePng'), icon: '🖼', disabled: empty, action: savePng },
+      sep,
+      { label: t('settings.preview'), submenu: qs.map((q) => ({ label: t(`settings.preview.${q}`), checked: settings.previewQuality === q, action: () => saveSettings({ previewQuality: q }) })) },
+    ]);
+  }
   import { t } from './i18n/index.svelte';
 
   let { duration }: { duration: number } = $props();
@@ -70,7 +95,7 @@
 </script>
 
 <section>
-  <div class="stage">
+  <div class="stage" role="presentation" oncontextmenu={stageMenu}>
     <canvas bind:this={canvas} width="960" height="540" aria-label={t('preview.label')}></canvas>
     {#if empty}<p class="hint">{t('preview.empty')}</p>{/if}
     {#if fps > 0}<span class="fps">{fps} fps</span>{/if}

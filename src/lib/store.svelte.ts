@@ -52,7 +52,7 @@ export async function importPaths(paths: string[]): Promise<string[]> {
   if (paths.length === 0) return [];
   const r = await api.importMedia(paths);
   editor.view = r.view;
-  if (r.failed.length) toast(`${t('media.failed')} ${r.failed.map((f) => f.path.split(/[\/]/).pop()).join(', ')}`);
+  if (r.failed.length) toast(`${t('media.failed')} ${r.failed.map((f) => f.path.split(/[\\/]/).pop()).join(', ')}`);
   return r.imported;
 }
 

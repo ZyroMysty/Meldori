@@ -165,6 +165,14 @@ fn yes() -> bool {
 /// jede einzeln animierbar.
 pub type PluginParams = BTreeMap<String, Vec<Param>>;
 
+/// Ein kopierter Clip samt Spur, von der er stammt.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PasteItem {
+    pub track_id: String,
+    pub clip: Clip,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct EffectInstance {
@@ -406,6 +414,15 @@ pub enum Edit {
     SetSpeed { clip_id: String, speed: f64 },
     /// Neue Spur: Videospuren kommen oben dazu, Audiospuren unten.
     AddTrack { kind: TrackKind },
+    /// Medium ablegen (Ziehen aus dem Medienpool): auf `track_id`, sonst auf eine andere Spur
+    /// derselben Art mit Platz, sonst auf eine neue Spur. Immer genau bei `start`.
+    PlaceMedia { media_id: String, track_id: String, start: Time },
+    /// Spur stummschalten (Audio) bzw. ausblenden (Video).
+    SetTrackMuted { track_id: String, muted: bool },
+    /// Kopierte Clips einfügen. Abstände untereinander bleiben, der früheste beginnt bei `start`.
+    /// Jeder Clip kommt auf seine Ursprungsspur (bzw. `target_track`, falls alle von einer Spur
+    /// stammen); ist dort kein Platz, entsteht eine neue Spur. Clips und Effekte bekommen neue IDs.
+    PasteClips { items: Vec<PasteItem>, start: Time, target_track: Option<String> },
     /// Nur leere Spuren, und nicht die letzte ihrer Art.
     RemoveTrack { track_id: String },
     /// Effekt anhängen (oder an `index` einfügen). `params` sind die Startwerte (Standardwerte des Plugins).
@@ -446,6 +463,10 @@ impl Edit {
             Edit::RemoveKeyframe { .. } => "Keyframe entfernen",
             Edit::SetKeyframeEasing { .. } => "Verlauf ändern",
             Edit::SetSpeed { .. } => "Geschwindigkeit ändern",
+            Edit::SetTrackMuted { muted: true, .. } => "Spur stummschalten",
+            Edit::SetTrackMuted { .. } => "Spur einschalten",
+            Edit::PasteClips { .. } => "Einfügen",
+            Edit::PlaceMedia { .. } => "Clip hinzufügen",
             Edit::AddTrack { .. } => "Spur hinzufügen",
             Edit::RemoveTrack { .. } => "Spur entfernen",
             Edit::AddEffect { .. } => "Effekt hinzufügen",
@@ -485,6 +506,8 @@ pub enum EditError {
     InvalidValue,
     #[error("Spur kann nicht entfernt werden")]
     TrackNotRemovable,
+    #[error("Das Medium wird noch in der Timeline benutzt")]
+    MediaInUse,
     #[error("Unbekannter Effekt: {0}")]
     UnknownEffect(String),
     #[error("Ein Übergang braucht einen direkt vorangehenden Clip")]
@@ -507,6 +530,80 @@ impl Project {
             p.timeline.tracks.push(Track { id, kind, muted: false, clips: vec![] });
         }
         p
+    }
+
+    /// Siehe [`Edit::PasteClips`].
+    fn paste(&mut self, items: &[PasteItem], start: Time, target_track: Option<&str>) -> Result<(), EditError> {
+        if items.is_empty() {
+            return Err(EditError::InvalidValue);
+        }
+        let first = items.iter().map(|i| i.clip.start).min().unwrap();
+        let single_source = items.iter().all(|i| i.track_id == items[0].track_id);
+        // Gruppen je Ursprungsspur, in der ursprünglichen Reihenfolge
+        let mut groups: Vec<(String, Vec<Clip>)> = vec![];
+        for it in items {
+            match groups.iter_mut().find(|(t, _)| *t == it.track_id) {
+                Some((_, v)) => v.push(it.clip.clone()),
+                None => groups.push((it.track_id.clone(), vec![it.clip.clone()])),
+            }
+        }
+        for (source_track, clips) in groups {
+            let kind = if clips[0].generator.is_some() {
+                TrackKind::Video
+            } else {
+                let m = self.media(&clips[0].media_id).ok_or_else(|| EditError::UnknownMedia(clips[0].media_id.clone()))?;
+                if m.info.video.is_some() { TrackKind::Video } else { TrackKind::Audio }
+            };
+            let wanted = target_track.filter(|_| single_source).unwrap_or(&source_track);
+            let mut ti = self.timeline.track_index(wanted).ok().filter(|&i| self.timeline.tracks[i].kind == kind);
+            if ti.is_none() {
+                ti = self.timeline.tracks.iter().position(|t| t.kind == kind);
+            }
+            let placed: Vec<Clip> = clips
+                .into_iter()
+                .map(|mut c| {
+                    c.start = start + (c.start - first);
+                    c.transition_in = None;
+                    c
+                })
+                .collect();
+            let fits = |t: &Track| placed.iter().all(|c| !t.overlaps(c.start, c.end(), None));
+            let ti = match ti.filter(|&i| fits(&self.timeline.tracks[i])) {
+                Some(i) => i,
+                None => {
+                    self.apply_inner(&Edit::AddTrack { kind })?;
+                    match kind {
+                        TrackKind::Video => 0,
+                        TrackKind::Audio => self.timeline.tracks.len() - 1,
+                    }
+                }
+            };
+            for mut c in placed {
+                if !c.media_id.is_empty() {
+                    self.check_kind(&c.media_id, kind)?;
+                }
+                c.id = self.new_id("c");
+                for fx in &mut c.effects {
+                    fx.id = self.new_id("e");
+                }
+                self.timeline.tracks[ti].clips.push(c);
+            }
+            self.timeline.tracks[ti].sort();
+        }
+        Ok(())
+    }
+
+    /// Entfernt ein Medium aus dem Projekt, wenn kein Clip es benutzt.
+    pub fn remove_media(&mut self, id: &str) -> Result<(), EditError> {
+        if self.timeline.tracks.iter().flat_map(|t| &t.clips).any(|c| c.media_id == id) {
+            return Err(EditError::MediaInUse);
+        }
+        let before = self.media.len();
+        self.media.retain(|m| m.id != id);
+        if self.media.len() == before {
+            return Err(EditError::UnknownMedia(id.into()));
+        }
+        Ok(())
     }
 
     fn new_id(&mut self, prefix: &str) -> String {
@@ -713,6 +810,36 @@ impl Project {
                 match kind {
                     TrackKind::Video => self.timeline.tracks.insert(0, track),
                     TrackKind::Audio => self.timeline.tracks.push(track),
+                }
+            }
+            Edit::SetTrackMuted { track_id, muted } => {
+                let ti = self.timeline.track_index(track_id)?;
+                self.timeline.tracks[ti].muted = *muted;
+            }
+            Edit::PasteClips { items, start, target_track } => self.paste(items, *start, target_track.as_deref())?,
+            Edit::PlaceMedia { media_id, track_id, start } => {
+                let kind = self.timeline.tracks[self.timeline.track_index(track_id)?].kind;
+                let add = |track_id: String| Edit::AddClip { track_id, media_id: media_id.clone(), start: *start, source_in: None, source_out: None };
+                let mut candidates = vec![track_id.clone()];
+                candidates.extend(self.timeline.tracks.iter().filter(|t| t.kind == kind && t.id != *track_id).map(|t| t.id.clone()));
+                let mut placed = false;
+                for t in candidates {
+                    match self.apply_inner(&add(t)) {
+                        Ok(()) => {
+                            placed = true;
+                            break;
+                        }
+                        Err(EditError::Overlap) => continue,
+                        Err(e) => return Err(e),
+                    }
+                }
+                if !placed {
+                    self.apply_inner(&Edit::AddTrack { kind })?;
+                    let new_track = match kind {
+                        TrackKind::Video => self.timeline.tracks[0].id.clone(),
+                        TrackKind::Audio => self.timeline.tracks.last().unwrap().id.clone(),
+                    };
+                    self.apply_inner(&add(new_track))?;
                 }
             }
             Edit::RemoveTrack { track_id } => {
@@ -1210,6 +1337,48 @@ mod tests {
         assert!((linear - 0.5).abs() < 0.01, "{linear}");
         assert_eq!(mid(&p), 1.0, "Halten: Wert bleibt bis zum nächsten Keyframe");
         assert!(p.apply(&Edit::SetKeyframeEasing { clip_id: clip, param: ParamName::Opacity, at: secs(1.0), easing: Easing::EaseIn }).is_err());
+    }
+
+    #[test]
+    fn paste_duplicates_with_new_ids_and_new_track_when_full() {
+        let (mut p, v, _) = setup();
+        let a = add(&mut p, &v, "m3", 0.0).unwrap();
+        p.apply(&Edit::AddEffect { clip_id: a.clone(), plugin_id: "x.fx".into(), plugin_version: "1.0.0".into(), params: Default::default(), index: None }).unwrap();
+        let item = PasteItem { track_id: v.clone(), clip: p.timeline.clip(&a).unwrap().clone() };
+        let tracks_before = p.timeline.tracks.len();
+
+        // Hinter das Original: gleiche Spur, neue IDs, gleiche Effekte
+        p.apply(&Edit::PasteClips { items: vec![item.clone()], start: secs(10.0), target_track: None }).unwrap();
+        let tr = &p.timeline.tracks[p.timeline.track_index(&v).unwrap()];
+        assert_eq!(tr.clips.len(), 2);
+        let copy = &tr.clips[1];
+        assert_ne!(copy.id, a);
+        assert_eq!(copy.start, secs(10.0));
+        assert_ne!(copy.effects[0].id, tr.clips[0].effects[0].id);
+        assert_eq!(copy.effects[0].plugin_id, "x.fx");
+
+        // Auf belegte Stelle: neue Videospur oben
+        p.apply(&Edit::PasteClips { items: vec![item], start: secs(2.0), target_track: None }).unwrap();
+        assert_eq!(p.timeline.tracks.len(), tracks_before + 1);
+        assert_eq!(p.timeline.tracks[0].clips[0].start, secs(2.0));
+
+        assert_eq!(p.remove_media("m3"), Err(EditError::MediaInUse));
+        p.apply(&Edit::SetTrackMuted { track_id: v.clone(), muted: true }).unwrap();
+        assert!(p.timeline.tracks[p.timeline.track_index(&v).unwrap()].muted);
+    }
+
+    #[test]
+    fn place_media_finds_free_track_or_makes_one() {
+        let (mut p, v, _) = setup();
+        add(&mut p, &v, "m3", 0.0).unwrap();
+        let place = |p: &mut Project| p.apply(&Edit::PlaceMedia { media_id: "m3".into(), track_id: v.clone(), start: secs(2.0) });
+        place(&mut p).unwrap();
+        let videos = |p: &Project| p.timeline.tracks.iter().filter(|t| t.kind == TrackKind::Video).count();
+        assert_eq!(videos(&p), 2, "belegt → neue Videospur");
+        assert_eq!(p.timeline.tracks[0].clips[0].start, secs(2.0));
+        // Wieder belegt (beide Spuren) → dritte Spur, alles ein Schritt
+        place(&mut p).unwrap();
+        assert_eq!(videos(&p), 3);
     }
 
     #[test]

@@ -122,6 +122,7 @@ pub fn run() {
             export::export_cancel,
             export::export_frame_png,
             editor::project_set_format,
+            editor::media_remove,
             playback::player_play,
             playback::player_pause,
             playback::player_seek,

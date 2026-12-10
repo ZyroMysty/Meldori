@@ -35,3 +35,6 @@ button:focus:not(:focus-visible) { outline: none; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { transition: none !important; animation: none !important; }
 }
+
+/* Während eines Ziehvorgangs: Greifhand überall, kein Markieren von Text */
+body.dragging, body.dragging * { cursor: grabbing !important; user-select: none !important; }

@@ -162,6 +162,9 @@ export type Edit =
   | { type: 'deleteClips'; clipIds: string[]; ripple: boolean }
   | { type: 'setParam'; clipId: string; param: ParamName; value: number; at: number }
   | { type: 'addKeyframe'; clipId: string; param: ParamName; at: number }
+  | { type: 'setTrackMuted'; trackId: string; muted: boolean }
+  | { type: 'placeMedia'; mediaId: string; trackId: string; start: number }
+  | { type: 'pasteClips'; items: { trackId: string; clip: Clip }[]; start: number; targetTrack?: string | null }
   | { type: 'setKeyframeEasing'; clipId: string; param: ParamName; at: number; easing: Easing }
   | { type: 'removeKeyframe'; clipId: string; param: ParamName; at: number }
   | { type: 'setSpeed'; clipId: string; speed: number }
@@ -242,6 +245,7 @@ export function sizeFor(p: Project, short: number): [number, number] {
   const k = short / Math.min(w, h);
   return [Math.round(w * k) & ~1, Math.round(h * k) & ~1];
 }
+export const mediaRemove = (id: string) => invoke<ProjectView>('media_remove', { id });
 export const mediaThumbnail = (id: string) => invoke<ArrayBuffer>('media_thumbnail', { id });
 
 export const playerPlay = () => invoke<void>('player_play');

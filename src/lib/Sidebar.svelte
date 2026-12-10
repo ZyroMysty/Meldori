@@ -2,23 +2,10 @@
   import MediaPool from './MediaPool.svelte';
   import PluginBrowser from './PluginBrowser.svelte';
   import TextLibrary from './TextLibrary.svelte';
-  import type { TextPreset } from './text.svelte';
   import { t } from './i18n/index.svelte';
   import type { PluginInfo } from './api';
 
-  let {
-    ondragmedia,
-    onappend,
-    ondragplugin,
-    onapplyplugin,
-    ondraggenerator,
-  }: {
-    ondragmedia: (id: string | null) => void;
-    onappend: (id: string) => void;
-    ondragplugin: (p: PluginInfo | null) => void;
-    onapplyplugin: (p: PluginInfo) => void;
-    ondraggenerator: (item: { preset?: TextPreset; plugin?: PluginInfo } | null) => void;
-  } = $props();
+  let { onappend, oninsert, onapplyplugin }: { onappend: (id: string) => void; oninsert: (id: string) => void; onapplyplugin: (p: PluginInfo) => void } = $props();
 
   let tab = $state<'media' | 'text' | 'video-effect' | 'transition' | 'audio-effect'>('media');
 </script>
@@ -32,11 +19,11 @@
     <button class:active={tab === 'audio-effect'} onclick={() => (tab = 'audio-effect')}>{t('plugins.audio')}</button>
   </nav>
   {#if tab === 'media'}
-    <MediaPool {ondragmedia} {onappend} />
+    <MediaPool {onappend} {oninsert} />
   {:else if tab === 'text'}
-    <div class="pad"><TextLibrary ondrag={ondraggenerator} /></div>
+    <div class="pad"><TextLibrary /></div>
   {:else}
-    <div class="pad"><PluginBrowser kind={tab} ondrag={ondragplugin} onapply={onapplyplugin} /></div>
+    <div class="pad"><PluginBrowser kind={tab} onapply={onapplyplugin} /></div>
   {/if}
 </div>
 

@@ -2,9 +2,7 @@
   import PluginBrowser from './PluginBrowser.svelte';
   import { addPluginGenerator, addTextPreset, presets, type TextPreset } from './text.svelte';
   import { t } from './i18n/index.svelte';
-  import type { PluginInfo } from './api';
-
-  let { ondrag }: { ondrag: (item: { preset?: TextPreset; plugin?: PluginInfo } | null) => void } = $props();
+  import { startDrag } from './dnd.svelte';
 </script>
 
 <div class="lib">
@@ -12,18 +10,13 @@
   <ul>
     {#each presets as p (p.id)}
       <li
-        draggable="true"
-        ondragstart={(e) => {
-          e.dataTransfer?.setData('text/plain', p.id);
-          ondrag({ preset: p });
-        }}
-        ondragend={() => ondrag(null)}
+        onpointerdown={(e) => startDrag(e, { kind: 'text', preset: p }, p.label(), 'T')}
         ondblclick={() => addTextPreset(p)}
       ><span class="icon">T</span>{p.label()}</li>
     {/each}
   </ul>
   <h3>{t('text.shapes')}</h3>
-  <PluginBrowser kind="generator" ondrag={(p) => ondrag(p ? { plugin: p } : null)} onapply={(p) => addPluginGenerator(p.id)} />
+  <PluginBrowser kind="generator" onapply={(p) => addPluginGenerator(p.id)} />
 </div>
 
 <style>
