@@ -78,6 +78,12 @@ pub struct Clip {
     /// Erzeugter Inhalt (Text, Farbfläche …) statt einer Mediendatei; `media_id` ist dann leer.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub generator: Option<Generator>,
+    /// Einblenden am Anfang / Ausblenden am Ende (Timeline-Dauer). Wirkt auf Deckkraft und
+    /// Lautstärke, zusätzlich zu Keyframes.
+    #[serde(default, skip_serializing_if = "Time::is_zero")]
+    pub fade_in: Time,
+    #[serde(default, skip_serializing_if = "Time::is_zero")]
+    pub fade_out: Time,
 }
 
 /// Inhalt, der nicht aus einer Datei kommt.
@@ -298,6 +304,21 @@ impl Clip {
     }
 
     /// Wert einer Eigenschaft zum Timeline-Zeitpunkt `t`.
+    /// Faktor der Blenden bei `t` (0–1), linear.
+    pub fn fade_at(&self, t: Time) -> f64 {
+        let (fi, fo) = (self.fade_in.0.clamp(0, self.duration().0) as f64, self.fade_out.0.clamp(0, self.duration().0) as f64);
+        let since = (t - self.start).0 as f64;
+        let until = (self.end() - t).0 as f64;
+        let mut f: f64 = 1.0;
+        if fi > 0.0 {
+            f = f.min(since / fi);
+        }
+        if fo > 0.0 {
+            f = f.min(until / fo);
+        }
+        f.clamp(0.0, 1.0)
+    }
+
     pub fn prop_at(&self, name: ParamName, t: Time) -> f64 {
         self.props.get(name).at(self.source_time(t))
     }
@@ -417,6 +438,8 @@ pub enum Edit {
     /// Medium ablegen (Ziehen aus dem Medienpool): auf `track_id`, sonst auf eine andere Spur
     /// derselben Art mit Platz, sonst auf eine neue Spur. Immer genau bei `start`.
     PlaceMedia { media_id: String, track_id: String, start: Time },
+    /// Ein-/Ausblenden eines Clips (Timeline-Dauer). Zu lange Werte werden gekürzt.
+    SetFades { clip_id: String, fade_in: Time, fade_out: Time },
     /// Spur stummschalten (Audio) bzw. ausblenden (Video).
     SetTrackMuted { track_id: String, muted: bool },
     /// Kopierte Clips einfügen. Abstände untereinander bleiben, der früheste beginnt bei `start`.
@@ -466,6 +489,7 @@ impl Edit {
             Edit::SetTrackMuted { muted: true, .. } => "Spur stummschalten",
             Edit::SetTrackMuted { .. } => "Spur einschalten",
             Edit::PasteClips { .. } => "Einfügen",
+            Edit::SetFades { .. } => "Blende ändern",
             Edit::PlaceMedia { .. } => "Clip hinzufügen",
             Edit::AddTrack { .. } => "Spur hinzufügen",
             Edit::RemoveTrack { .. } => "Spur entfernen",
@@ -700,6 +724,8 @@ impl Project {
                     effects: vec![],
                     transition_in: None,
                     generator: None,
+                    fade_in: Time::ZERO,
+                    fade_out: Time::ZERO,
                 });
                 track.sort();
             }
@@ -747,7 +773,8 @@ impl Project {
                 let id = self.new_id("c");
                 let track = &mut self.timeline.tracks[ti];
                 track.clips[ci].source_out = cut;
-                track.clips.insert(ci + 1, Clip { id, start: *at, source_in: cut, transition_in: None, ..c });
+                track.clips[ci].fade_out = Time::ZERO; // Ausblenden gehört zum hinteren Teil
+                track.clips.insert(ci + 1, Clip { id, start: *at, source_in: cut, transition_in: None, fade_in: Time::ZERO, ..c });
             }
             Edit::SetParam { clip_id, param, value, at } => {
                 let (lo, hi) = param.range();
@@ -811,6 +838,13 @@ impl Project {
                     TrackKind::Video => self.timeline.tracks.insert(0, track),
                     TrackKind::Audio => self.timeline.tracks.push(track),
                 }
+            }
+            Edit::SetFades { clip_id, fade_in, fade_out } => {
+                let c = self.clip_mut(clip_id)?;
+                let d = c.duration();
+                let fi = (*fade_in).clamp(Time::ZERO, d);
+                let fo = (*fade_out).clamp(Time::ZERO, d - fi);
+                (c.fade_in, c.fade_out) = (fi, fo);
             }
             Edit::SetTrackMuted { track_id, muted } => {
                 let ti = self.timeline.track_index(track_id)?;
@@ -977,6 +1011,8 @@ impl Project {
                     effects: vec![],
                     transition_in: None,
                     generator: Some(generator.clone()),
+                    fade_in: Time::ZERO,
+                    fade_out: Time::ZERO,
                 });
                 track.sort();
             }
@@ -1379,6 +1415,27 @@ mod tests {
         // Wieder belegt (beide Spuren) → dritte Spur, alles ein Schritt
         place(&mut p).unwrap();
         assert_eq!(videos(&p), 3);
+    }
+
+    #[test]
+    fn fades_clamp_split_and_factor() {
+        let (mut p, v, _) = setup();
+        let c = add(&mut p, &v, "m3", 0.0).unwrap(); // 10 s
+        p.apply(&Edit::SetFades { clip_id: c.clone(), fade_in: secs(2.0), fade_out: secs(20.0) }).unwrap();
+        let clip = p.timeline.clip(&c).unwrap().clone();
+        assert_eq!((clip.fade_in, clip.fade_out), (secs(2.0), secs(8.0)), "zusammen höchstens Cliplänge");
+        assert!((clip.fade_at(secs(1.0)) - 0.5).abs() < 1e-6);
+        assert_eq!(clip.fade_at(secs(2.0)), 1.0, "zwischen den Blenden voll");
+        assert!((clip.fade_at(secs(6.0)) - 0.5).abs() < 1e-6, "8 s Ausblenden: bei 6 s halb");
+        assert_eq!(clip.fade_at(Time::ZERO), 0.0);
+        p.apply(&Edit::SetFades { clip_id: c.clone(), fade_in: secs(1.0), fade_out: secs(1.0) }).unwrap();
+        p.apply(&Edit::SplitClip { clip_id: c.clone(), at: secs(5.0) }).unwrap();
+        let parts = &p.timeline.tracks[p.timeline.track_index(&v).unwrap()].clips;
+        assert_eq!((parts[0].fade_in, parts[0].fade_out), (secs(1.0), Time::ZERO));
+        assert_eq!((parts[1].fade_in, parts[1].fade_out), (Time::ZERO, secs(1.0)));
+        // Alte Projekte ohne Felder bleiben lesbar, Nullwerte werden nicht gespeichert
+        let json = serde_json::to_string(&parts[0]).unwrap();
+        assert!(json.contains("fadeIn") && !json.contains("fadeOut"));
     }
 
     #[test]

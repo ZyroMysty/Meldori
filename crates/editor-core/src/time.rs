@@ -16,6 +16,10 @@ pub const TICKS_PER_SECOND: i64 = 705_600_000;
 pub struct Time(pub i64);
 
 impl Time {
+    pub fn is_zero(&self) -> bool {
+        self.0 == 0
+    }
+
     pub const ZERO: Time = Time(0);
 
     pub fn from_seconds_f64(seconds: f64) -> Self {

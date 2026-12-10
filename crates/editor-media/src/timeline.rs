@@ -359,6 +359,8 @@ impl TimelineVideo {
                     })
                 }),
             );
+            // Blenden (Ein-/Ausblenden am Clip) wirken zusätzlich zur Deckkraft
+            let opacity = opacity * clip.fade_at(t) as f32;
             Some(Layer { rgba, width: fw, height: fh, corners, opacity, effects })
         };
         let mut items: Vec<Item> = vec![];
@@ -645,8 +647,10 @@ impl TimelineAudio {
         if clip.effects.iter().any(|f| f.enabled) {
             self.apply_effects(clip, &mut samples, from);
         }
-        for (o, s) in out[offset * 2..(offset + count) * 2].iter_mut().zip(samples) {
-            *o += s * volume;
+        let fades = !clip.fade_in.is_zero() || !clip.fade_out.is_zero();
+        for (i, (o, s)) in out[offset * 2..(offset + count) * 2].iter_mut().zip(samples).enumerate() {
+            let fade = if fades { clip.fade_at(from + Time((i / 2) as i64 * tick)) as f32 } else { 1.0 };
+            *o += s * volume * fade;
         }
         Ok(())
     }
@@ -793,6 +797,30 @@ mod tests {
             all.extend(c.samples);
         }
         all
+    }
+
+    #[test]
+    fn fades_apply_to_sound_and_picture() {
+        // Ton: Einblenden 1 s → am Anfang leise, danach voll
+        let mut p = tone_with_effect("meldori.compressor", &[]);
+        let clip = p.timeline.tracks[1].clips[0].clone();
+        p.timeline.tracks[1].clips[0].effects.clear();
+        p.apply(&Edit::SetFades { clip_id: clip.id.clone(), fade_in: secs(1.0), fade_out: Time::ZERO }).unwrap();
+        let out = render_audio(&mut TimelineAudio::new(shared(p), plugins(), 48_000));
+        let (early, late) = (rms(&out[..4800]), rms(&out[150_000..160_000]));
+        assert!(early < late * 0.15, "{early} vs {late}");
+
+        // Bild: Farbfläche mit Einblenden 1 s
+        let mut p = Project::new();
+        let solid = Generator::Plugin { plugin_id: "meldori.solid".into(), plugin_version: "1.0.0".into(), params: Default::default() };
+        p.apply(&Edit::AddGenerator { track_id: None, start: Time::ZERO, duration: secs(2.0), generator: solid }).unwrap();
+        let id = p.timeline.tracks[0].clips[0].id.clone();
+        p.apply(&Edit::SetFades { clip_id: id, fade_in: secs(1.0), fade_out: Time::ZERO }).unwrap();
+        let mut v = video(p);
+        let bright = |f: &VideoFrame| f.rgba.chunks_exact(4).map(|c| c[0] as u64 + c[1] as u64 + c[2] as u64).sum::<u64>();
+        let a = v.seek(secs(0.1)).unwrap().unwrap();
+        let b = v.seek(secs(1.5)).unwrap().unwrap();
+        assert!(bright(&a) * 5 < bright(&b), "{} vs {}", bright(&a), bright(&b));
     }
 
     #[test]
