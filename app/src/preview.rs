@@ -182,7 +182,9 @@ impl Preview {
             ui.scope_id().with("preview-stage"),
             Sense::click_and_drag(),
         );
-        if empty {
+        // Ganz leeres Projekt: dort steht der Startbildschirm
+        let blank = app.view.project.media.is_empty() && app.view.project.timeline.tracks.iter().all(|t| t.clips.is_empty());
+        if empty && !blank {
             p.text(
                 stage.center(),
                 Align2::CENTER_CENTER,
