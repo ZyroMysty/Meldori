@@ -91,27 +91,60 @@ struct ClipVideo {
     still: bool,
     shown: Option<VideoFrame>,
     next: Option<VideoFrame>,
+    /// Zuletzt gezeigte Bilder (älteste zuerst). Der Player rechnet im Pausenzustand voraus;
+    /// springt die Vorschau danach zurück (z. B. bei jeder Änderung beim Ziehen im Bild),
+    /// kommt das Bild von hier statt aus einer neuen Suche im Decoder.
+    recent: VecDeque<VideoFrame>,
+    /// Bild für den zuletzt abgefragten Zeitpunkt
+    display: Option<VideoFrame>,
 }
 
+/// So viele Bilder bleiben für Rücksprünge erhalten (Vorschaugröße, also klein).
+const RECENT_FRAMES: usize = 12;
+
 impl ClipVideo {
-    /// Bild der Quelle zum Quellzeitpunkt `t`.
-    fn frame_at(&mut self, t: Time) -> Result<Option<&VideoFrame>, DecodeError> {
+    fn new(dec: VideoDecoder, still: bool) -> Self {
+        Self { dec, still, shown: None, next: None, recent: VecDeque::new(), display: None }
+    }
+
+    /// Bild der Quelle zum Quellzeitpunkt `t` (danach in `display`).
+    fn frame_at(&mut self, t: Time) -> Result<(), DecodeError> {
         if self.still {
             if self.shown.is_none() {
                 self.shown = self.dec.seek(Time::ZERO)?;
             }
-            return Ok(self.shown.as_ref());
+            self.display.clone_from(&self.shown);
+            return Ok(());
+        }
+        // Rücksprung auf ein kürzlich gezeigtes Bild?
+        if self.shown.as_ref().is_some_and(|f| f.pts > t) {
+            let hit = (0..self.recent.len()).rev().find(|&i| {
+                let after = self.recent.get(i + 1).or(self.shown.as_ref()).map(|f| f.pts);
+                self.recent[i].pts <= t && after.is_some_and(|a| t < a)
+            });
+            if let Some(i) = hit {
+                self.display = Some(self.recent[i].clone());
+                return Ok(());
+            }
         }
         let sequential = self.shown.as_ref().is_some_and(|f| f.pts <= t && t - f.pts < FORWARD_LIMIT);
         if !sequential {
+            self.recent.clear();
             self.shown = self.dec.seek(t)?;
             self.next = self.dec.next_frame()?;
         }
         while self.next.as_ref().is_some_and(|n| n.pts <= t) {
+            if let Some(old) = self.shown.take() {
+                self.recent.push_back(old);
+                if self.recent.len() > RECENT_FRAMES {
+                    self.recent.pop_front();
+                }
+            }
             self.shown = self.next.take();
             self.next = self.dec.next_frame()?;
         }
-        Ok(self.shown.as_ref())
+        self.display.clone_from(&self.shown);
+        Ok(())
     }
 }
 
@@ -251,7 +284,7 @@ impl TimelineVideo {
         let Some(media) = self.project.media(&clip.media_id).filter(|m| !m.missing) else { return Ok(()) };
         if !self.clips.contains_key(&clip.id) {
             let dec = VideoDecoder::open(&media.path, self.width, self.height)?;
-            self.clips.insert(clip.id.clone(), ClipVideo { dec, still: media.info.is_still(), shown: None, next: None });
+            self.clips.insert(clip.id.clone(), ClipVideo::new(dec, media.info.is_still()));
         }
         let src = self.clamped_source(clip, t);
         self.clips.get_mut(&clip.id).unwrap().frame_at(src)?;
@@ -370,7 +403,7 @@ impl TimelineVideo {
                     (blank.as_slice(), w, h, c, p(ParamName::Opacity))
                 }
                 None => {
-                    let f = clips.get(&clip.id)?.shown.as_ref()?;
+                    let f = clips.get(&clip.id)?.display.as_ref()?;
                     let c = place(w as f32, h as f32, f.width as f32, f.height as f32, p(ParamName::X) * k, p(ParamName::Y) * k, p(ParamName::Scale), p(ParamName::Rotation));
                     (&f.rgba, f.width, f.height, c, p(ParamName::Opacity))
                 }

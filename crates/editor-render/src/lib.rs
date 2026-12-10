@@ -324,7 +324,6 @@ impl Compositor {
                 format: FORMAT,
                 usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
                 view_formats: &[],
-                texture_binding_view_dimension: None,
             })
         })
     }
@@ -342,7 +341,6 @@ impl Compositor {
             format: FORMAT,
             usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
             view_formats: &[],
-            texture_binding_view_dimension: None,
         });
         let buffer = self.device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("readback"),
@@ -407,7 +405,6 @@ impl Compositor {
                 format: FORMAT,
                 usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::RENDER_ATTACHMENT,
                 view_formats: &[],
-                texture_binding_view_dimension: None,
             }));
         }
         *used += 1;

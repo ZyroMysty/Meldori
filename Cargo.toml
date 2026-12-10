@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/*", "src-tauri", "sdk/meldori-plugin", "tools/meldori-catalog"]
+members = ["crates/*", "src-tauri", "app", "sdk/meldori-plugin", "tools/meldori-catalog"]
 # Eigene Workspaces für WebAssembly (anderes Ziel)
 exclude = ["sdk/rust", "plugins-src"]
 

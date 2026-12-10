@@ -107,6 +107,13 @@ impl VideoWorker {
                             Ok(Some(frame)) if st.generation == generation => {
                                 st.queue.push_back(QueuedFrame { generation, exact: true, frame });
                             }
+                            // Inzwischen kam die nächste Suche (z. B. beim Ziehen im Vorschaubild):
+                            // das Bild trotzdem zeigen, bis das neuere fertig ist – sonst bleibt
+                            // die Vorschau bei schnellen Änderungen stehen.
+                            Ok(Some(frame)) if st.queue.is_empty() => {
+                                let current = st.generation;
+                                st.queue.push_back(QueuedFrame { generation: current, exact: true, frame });
+                            }
                             Ok(None) => st.eof = true,
                             Err(e) => {
                                 eprintln!("Video-Suche fehlgeschlagen: {e}");

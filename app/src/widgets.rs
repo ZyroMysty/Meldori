@@ -1,0 +1,163 @@
+//! Bedienelemente im Meldori-Look (wie die CSS-Regeln für `button`, Reiter, Regler).
+
+use crate::theme::{self, ACCENT, BG, BORDER, BUTTON, TEXT};
+use egui::{Align2, Color32, CornerRadius, FontId, Rect, Response, Sense, Stroke, StrokeKind, Ui, Vec2, pos2, vec2};
+
+#[derive(Clone, Copy, PartialEq)]
+pub enum Look {
+    /// Standardknopf: #2d2650, Rand, Ecken 8
+    Normal,
+    /// Hauptaktion (Exportieren): Akzentfarbe, dunkle fette Schrift
+    Primary,
+    /// Reiter in der Seitenleiste (ohne Hintergrund; aktiv mit Rand)
+    Tab { active: bool },
+    /// Umschalter, der an ist (Akzent-Rand und -Schrift)
+    On,
+}
+
+pub struct Btn {
+    text: String,
+    font: FontId,
+    pad: Vec2,
+    look: Look,
+    enabled: bool,
+    min_width: f32,
+    tooltip: Option<String>,
+}
+
+impl Btn {
+    pub fn new(text: impl Into<String>) -> Self {
+        Self { text: text.into(), font: theme::font(14.0), pad: vec2(12.0, 5.0), look: Look::Normal, enabled: true, min_width: 0.0, tooltip: None }
+    }
+    /// Kleiner Knopf (Timeline-Leiste: 12 px, Polster 3×10)
+    pub fn small(text: impl Into<String>) -> Self {
+        Self::new(text).font(theme::font(12.0)).pad(10.0, 3.0)
+    }
+    pub fn font(mut self, f: FontId) -> Self {
+        self.font = f;
+        self
+    }
+    pub fn pad(mut self, x: f32, y: f32) -> Self {
+        self.pad = vec2(x, y);
+        self
+    }
+    pub fn look(mut self, l: Look) -> Self {
+        self.look = l;
+        self
+    }
+    pub fn enabled(mut self, e: bool) -> Self {
+        self.enabled = e;
+        self
+    }
+    pub fn min_width(mut self, w: f32) -> Self {
+        self.min_width = w;
+        self
+    }
+    pub fn tooltip(mut self, t: impl Into<String>) -> Self {
+        self.tooltip = Some(t.into());
+        self
+    }
+
+    pub fn show(self, ui: &mut Ui) -> Response {
+        let font = if self.look == Look::Primary { theme::semibold(self.font.size) } else { self.font.clone() };
+        let galley = ui.painter().layout_no_wrap(self.text.clone(), font, TEXT);
+        // Zeilenhöhe wie im Browser (normal ≈ 1,33 × Schriftgröße)
+        let line = (self.font.size * 1.33).round();
+        let size = vec2((galley.size().x + 2.0 * (self.pad.x + 1.0)).max(self.min_width), line + 2.0 * (self.pad.y + 1.0));
+        let sense = if self.enabled { Sense::click() } else { Sense::hover() };
+        let (rect, resp) = ui.allocate_exact_size(size, sense);
+        paint_button(ui, rect, &self.text, &self.font, self.look, self.enabled, resp.hovered());
+        if resp.hovered() && self.enabled {
+            ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+        }
+        match self.tooltip {
+            Some(t) if !t.is_empty() => resp.on_hover_text(t),
+            _ => resp,
+        }
+    }
+}
+
+/// Zeichnet einen Knopf in `rect` (auch für selbst gezeichnete Bereiche).
+pub fn paint_button(ui: &Ui, rect: Rect, text: &str, font: &FontId, look: Look, enabled: bool, hovered: bool) {
+    let p = ui.painter();
+    let (fill, stroke, color, font) = match look {
+        Look::Normal => (BUTTON, if hovered && enabled { ACCENT } else { BORDER }, TEXT, font.clone()),
+        Look::Primary => (ACCENT, ACCENT, BG, theme::semibold(font.size)),
+        Look::Tab { active: true } => (BUTTON, ACCENT, TEXT, font.clone()),
+        Look::Tab { active: false } => (Color32::TRANSPARENT, if hovered { ACCENT } else { Color32::TRANSPARENT }, TEXT, font.clone()),
+        Look::On => (BUTTON, ACCENT, ACCENT, font.clone()),
+    };
+    let alpha = if enabled { 1.0 } else { 0.5 };
+    p.rect(rect, CornerRadius::same(8), fill.gamma_multiply(alpha), Stroke::new(1.0, stroke.gamma_multiply(alpha)), StrokeKind::Inside);
+    p.text(rect.center(), Align2::CENTER_CENTER, text, font, color.gamma_multiply(alpha));
+}
+
+/// Runder Abspielknopf (38 px, Akzentfarbe).
+pub fn play_button(ui: &mut Ui, playing: bool, enabled: bool) -> Response {
+    let sense = if enabled { Sense::click() } else { Sense::hover() };
+    let (rect, resp) = ui.allocate_exact_size(vec2(38.0, 38.0), sense);
+    let alpha = if enabled { 1.0 } else { 0.5 };
+    let p = ui.painter();
+    p.circle_filled(rect.center(), 19.0, ACCENT.gamma_multiply(alpha));
+    let c = rect.center();
+    let col = BG.gamma_multiply(alpha);
+    if playing {
+        for dx in [-3.5, 3.5] {
+            p.rect_filled(Rect::from_center_size(pos2(c.x + dx, c.y), vec2(3.5, 12.0)), CornerRadius::same(1), col);
+        }
+    } else {
+        p.add(egui::Shape::convex_polygon(vec![pos2(c.x - 4.0, c.y - 7.0), pos2(c.x + 7.0, c.y), pos2(c.x - 4.0, c.y + 7.0)], col, Stroke::NONE));
+    }
+    if resp.hovered() && enabled {
+        ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+    }
+    resp
+}
+
+/// Schieberegler wie `<input type=range>` mit `accent-color`: dünne Spur, runder Griff.
+/// Gibt den neuen Wert zurück, solange gezogen wird.
+pub fn range(ui: &mut Ui, value: f64, max: f64, width: f32, enabled: bool) -> (Response, Option<f64>) {
+    let (rect, resp) = ui.allocate_exact_size(vec2(width, 20.0), if enabled { Sense::click_and_drag() } else { Sense::hover() });
+    let p = ui.painter();
+    let y = rect.center().y;
+    let frac = if max > 0.0 { (value / max).clamp(0.0, 1.0) as f32 } else { 0.0 };
+    let x = rect.left() + 8.0 + frac * (rect.width() - 16.0);
+    let track = Rect::from_min_max(pos2(rect.left() + 2.0, y - 2.0), pos2(rect.right() - 2.0, y + 2.0));
+    p.rect(track, CornerRadius::same(2), Color32::from_rgb(0x6f, 0x6a, 0x7d), Stroke::NONE, StrokeKind::Inside);
+    p.rect_filled(Rect::from_min_max(track.min, pos2(x, track.max.y)), CornerRadius::same(2), ACCENT);
+    p.circle_filled(pos2(x, y), 8.0, ACCENT);
+    let mut out = None;
+    if enabled && (resp.dragged() || resp.clicked() || resp.drag_started())
+        && let Some(pos) = resp.interact_pointer_pos()
+    {
+        let f = ((pos.x - rect.left() - 8.0) / (rect.width() - 16.0)).clamp(0.0, 1.0) as f64;
+        out = Some(f * max);
+    }
+    (resp, out)
+}
+
+/// Text auf eine Breite kürzen (…), wie `text-overflow: ellipsis`.
+pub fn ellipsize(ui: &Ui, text: &str, font: &FontId, max_w: f32) -> String {
+    let width = |s: &str| ui.painter().layout_no_wrap(s.to_string(), font.clone(), TEXT).size().x;
+    if width(text) <= max_w {
+        return text.to_string();
+    }
+    let chars: Vec<char> = text.chars().collect();
+    let (mut lo, mut hi) = (0, chars.len());
+    while lo < hi {
+        let mid = (lo + hi).div_ceil(2);
+        let s: String = chars[..mid].iter().collect::<String>() + "…";
+        if width(&s) <= max_w { lo = mid } else { hi = mid - 1 }
+    }
+    chars[..lo].iter().collect::<String>() + "…"
+}
+
+/// Zeit wie `formatTime` (m:ss.cc bzw. h:mm:ss.cc).
+pub fn format_time(s: f64) -> String {
+    let sign = if s < 0.0 { "-" } else { "" };
+    let s = s.abs();
+    let h = (s / 3600.0).floor() as i64;
+    let m = ((s % 3600.0) / 60.0).floor() as i64;
+    let sec = format!("{:05.2}", s % 60.0);
+    if h > 0 { format!("{sign}{h}:{m:02}:{sec}") } else { format!("{sign}{m}:{sec}") }
+}
