@@ -1228,17 +1228,31 @@ impl MeldoriApp {
     fn media_pool(&mut self, ui: &mut Ui) {
         Frame::new().inner_margin(Margin::same(16)).show(ui, |ui| {
             ui.spacing_mut().item_spacing.y = 12.0;
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Min), |ui| {
-                if Btn::new(t("media.import")).show(ui).clicked() {
-                    self.pick_files();
-                }
-                if Btn::new(format!("🔗 {}", t("link.button"))).tooltip(t("link.tooltip")).show(ui).clicked() {
-                    self.link = Some(LinkUi::default());
-                }
-            });
             let assets: Vec<MediaAsset> = self.view.project.media.iter().filter(|m| !m.generated).cloned().collect();
+            // Kopfzeile: Überschrift links, Hauptknopf „+ Importieren“ mit Menü (Dateien / Link) rechts
+            ui.horizontal(|ui| {
+                ui.label(egui::RichText::new(t("media.title")).font(theme::semibold(15.0)).color(TEXT));
+                if assets.is_empty() {
+                    return; // Leerzustand hat eigene Knöpfe
+                }
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    ui.spacing_mut().item_spacing.x = 2.0;
+                    let more = Btn::new("▾").look(Look::Primary).pad(7.0, 6.0).tooltip(t("link.tooltip")).show(ui);
+                    if more.clicked() {
+                        use crate::menu::Item;
+                        let items = vec![
+                            Item::act(t("media.fromFiles"), |s| s.pick_files()).icon("📂"),
+                            Item::act(t("media.fromLink"), |s| s.link = Some(LinkUi::default())).icon("🔗").key("Strg+V"),
+                        ];
+                        self.menu = crate::menu::Menu::new(ui.ctx(), more.rect.left_bottom() + vec2(0.0, 4.0), items);
+                    }
+                    if Btn::new(format!("+ {}", t("media.import"))).look(Look::Primary).show(ui).clicked() {
+                        self.pick_files();
+                    }
+                });
+            });
             if assets.is_empty() {
-                ui.add(egui::Label::new(egui::RichText::new(t("media.empty")).font(theme::font(13.0)).color(MUTED)).wrap());
+                self.drop_zone(ui);
                 return;
             }
             egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
@@ -1248,6 +1262,35 @@ impl MeldoriApp {
                 }
             });
         });
+    }
+
+    /// Leere Bibliothek: gestrichelte Ablagefläche mit „Dateien auswählen“ und „Link einfügen“.
+    fn drop_zone(&mut self, ui: &mut Ui) {
+        let hovering = ui.ctx().input(|i| !i.raw.hovered_files.is_empty());
+        let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 230.0), Sense::hover());
+        let p = ui.painter().clone();
+        let color = if hovering { ACCENT } else { theme::BORDER };
+        if hovering {
+            p.rect_filled(rect, CornerRadius::same(12), theme::rgba(170, 139, 255, 0.08));
+        }
+        let r = rect.shrink(1.0);
+        let pts = [r.left_top(), r.right_top(), r.right_bottom(), r.left_bottom(), r.left_top()];
+        p.extend(egui::Shape::dashed_line(&pts, egui::Stroke::new(1.5, color), 7.0, 5.0));
+        let c = rect.center_top();
+        p.text(c + vec2(0.0, 40.0), Align2::CENTER_CENTER, "⬇", theme::font(28.0), color);
+        p.text(c + vec2(0.0, 78.0), Align2::CENTER_CENTER, t("media.dropTitle"), theme::semibold(15.0), TEXT);
+        p.text(c + vec2(0.0, 102.0), Align2::CENTER_CENTER, t("media.dropOr"), theme::font(12.0), MUTED);
+        let inner = Rect::from_min_max(pos2(rect.left() + 16.0, rect.top() + 120.0), pos2(rect.right() - 16.0, rect.bottom() - 8.0));
+        let mut child = ui.new_child(egui::UiBuilder::new().max_rect(inner).layout(egui::Layout::top_down(egui::Align::Center)));
+        child.spacing_mut().item_spacing.y = 8.0;
+        let w = (inner.width() * 0.8).min(220.0);
+        if Btn::new(t("media.fromFiles")).look(Look::Primary).min_width(w).show(&mut child).clicked() {
+            self.pick_files();
+        }
+        if Btn::new(format!("🔗 {}", t("media.pasteLink"))).min_width(w).show(&mut child).clicked() {
+            self.link = Some(LinkUi::default());
+        }
+        ui.add(egui::Label::new(egui::RichText::new(t("media.pasteHint")).font(theme::font(12.0)).color(MUTED)).wrap());
     }
 
     fn media_card(&mut self, ui: &mut Ui, a: &MediaAsset) {
