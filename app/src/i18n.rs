@@ -29,7 +29,10 @@ pub fn english() -> bool {
         1 => false,
         2 => true,
         _ => {
-            let en = !sys_locale::get_locale().unwrap_or_default().to_lowercase().starts_with("de");
+            let en = !sys_locale::get_locale()
+                .unwrap_or_default()
+                .to_lowercase()
+                .starts_with("de");
             set_english(en);
             en
         }
@@ -51,5 +54,9 @@ pub fn init(saved: Option<&str>) {
 
 pub fn t(key: &str) -> String {
     let primary = if english() { en() } else { de() };
-    primary.get(key).or_else(|| de().get(key)).cloned().unwrap_or_else(|| key.to_string())
+    primary
+        .get(key)
+        .or_else(|| de().get(key))
+        .cloned()
+        .unwrap_or_else(|| key.to_string())
 }

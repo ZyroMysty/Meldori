@@ -45,8 +45,12 @@ pub fn mono(size: f32) -> FontId {
 }
 
 fn system_font(file: &str) -> Option<Arc<FontData>> {
-    let dir = std::env::var_os("WINDIR").map(std::path::PathBuf::from).unwrap_or_else(|| "C:\\Windows".into());
-    std::fs::read(dir.join("Fonts").join(file)).ok().map(|b| Arc::new(FontData::from_owned(b)))
+    let dir = std::env::var_os("WINDIR")
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(|| "C:\\Windows".into());
+    std::fs::read(dir.join("Fonts").join(file))
+        .ok()
+        .map(|b| Arc::new(FontData::from_owned(b)))
 }
 
 /// Segoe UI wie im Browser; Symbole und Emoji aus Segoe UI Symbol/Emoji als Rückfall.
@@ -65,9 +69,21 @@ pub fn install(ctx: &egui::Context) {
     let have_mono = add("consolas", "consola.ttf");
     let have_sym = add("segoe-sym", "seguisym.ttf");
     let have_emoji = add("segoe-emoji", "seguiemj.ttf");
-    let fallback: Vec<String> = [(have_sym, "segoe-sym"), (have_emoji, "segoe-emoji")].iter().filter(|x| x.0).map(|x| x.1.to_string()).collect();
-    let builtin_prop = fonts.families.get(&FontFamily::Proportional).cloned().unwrap_or_default();
-    let builtin_mono = fonts.families.get(&FontFamily::Monospace).cloned().unwrap_or_default();
+    let fallback: Vec<String> = [(have_sym, "segoe-sym"), (have_emoji, "segoe-emoji")]
+        .iter()
+        .filter(|x| x.0)
+        .map(|x| x.1.to_string())
+        .collect();
+    let builtin_prop = fonts
+        .families
+        .get(&FontFamily::Proportional)
+        .cloned()
+        .unwrap_or_default();
+    let builtin_mono = fonts
+        .families
+        .get(&FontFamily::Monospace)
+        .cloned()
+        .unwrap_or_default();
 
     let mut prop: Vec<String> = vec![];
     if have_ui {
@@ -88,7 +104,9 @@ pub fn install(ctx: &egui::Context) {
     mono_f.extend(builtin_mono);
 
     fonts.families.insert(FontFamily::Proportional, prop);
-    fonts.families.insert(FontFamily::Name("semibold".into()), sb);
+    fonts
+        .families
+        .insert(FontFamily::Name("semibold".into()), sb);
     fonts.families.insert(FontFamily::Monospace, mono_f);
     ctx.set_fonts(fonts);
 

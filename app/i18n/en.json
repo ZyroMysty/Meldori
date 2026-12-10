@@ -59,6 +59,8 @@
   "plugins.errors": "{n} plugin(s) not loaded",
   "plugins.safeMode": "Safe mode: Meldori crashed last time, your own plugins are off for now.",
   "plugins.selectClip": "Select a clip first.",
+  "inspector.groupImage": "Image",
+  "inspector.groupSound": "Sound",
   "inspector.effects": "Effects",
   "inspector.noEffects": "No effects. Drag one from “Effects” onto the clip.",
   "inspector.enabled": "On/off",

@@ -11,7 +11,8 @@ const PUBKEY: &str = "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IEZEMz
 
 /// Woher die Updates kommen; Testbuilds setzen beim Bauen eine eigene Adresse.
 pub fn endpoint() -> &'static str {
-    option_env!("MELDORI_UPDATE_ENDPOINT").unwrap_or("https://github.com/ZyroMysty/Meldori/releases/latest/download/latest.json")
+    option_env!("MELDORI_UPDATE_ENDPOINT")
+        .unwrap_or("https://github.com/ZyroMysty/Meldori/releases/latest/download/latest.json")
 }
 
 #[derive(Debug, Clone)]
@@ -34,14 +35,26 @@ pub struct Updater {
 }
 
 fn version_tuple(v: &str) -> Vec<u64> {
-    v.trim_start_matches('v').split(['.', '-', '+']).take(3).map(|p| p.parse().unwrap_or(0)).collect()
+    v.trim_start_matches('v')
+        .split(['.', '-', '+'])
+        .take(3)
+        .map(|p| p.parse().unwrap_or(0))
+        .collect()
 }
 
 /// `latest.json` holen; `Some`, wenn die Version neuer ist als diese App.
 pub fn check(current: &str) -> Result<Option<Available>, String> {
-    let body = ureq::get(endpoint()).call().map_err(|e| e.to_string())?.into_body().read_to_string().map_err(|e| e.to_string())?;
+    let body = ureq::get(endpoint())
+        .call()
+        .map_err(|e| e.to_string())?
+        .into_body()
+        .read_to_string()
+        .map_err(|e| e.to_string())?;
     let j: serde_json::Value = serde_json::from_str(&body).map_err(|e| e.to_string())?;
-    let version = j["version"].as_str().ok_or("latest.json: version fehlt")?.to_string();
+    let version = j["version"]
+        .as_str()
+        .ok_or("latest.json: version fehlt")?
+        .to_string();
     if version_tuple(&version) <= version_tuple(current) {
         return Ok(None);
     }
@@ -49,27 +62,43 @@ pub fn check(current: &str) -> Result<Option<Available>, String> {
     Ok(Some(Available {
         version,
         notes: j["notes"].as_str().unwrap_or("").to_string(),
-        url: p["url"].as_str().ok_or("latest.json: url fehlt")?.to_string(),
-        signature: p["signature"].as_str().ok_or("latest.json: signature fehlt")?.to_string(),
+        url: p["url"]
+            .as_str()
+            .ok_or("latest.json: url fehlt")?
+            .to_string(),
+        signature: p["signature"]
+            .as_str()
+            .ok_or("latest.json: signature fehlt")?
+            .to_string(),
     }))
 }
 
 fn b64(s: &str) -> Result<String, String> {
-    let raw = base64::engine::general_purpose::STANDARD.decode(s.trim()).map_err(|e| e.to_string())?;
+    let raw = base64::engine::general_purpose::STANDARD
+        .decode(s.trim())
+        .map_err(|e| e.to_string())?;
     String::from_utf8(raw).map_err(|e| e.to_string())
 }
 
 /// Signatur (Tauri-Format: Base64 einer minisign-Signaturdatei) prüfen.
 pub fn verify(data: &[u8], signature_b64: &str) -> Result<(), String> {
-    let pk = minisign_verify::PublicKey::decode(&b64(PUBKEY)?).map_err(|e| format!("Schlüssel: {e}"))?;
-    let sig = minisign_verify::Signature::decode(&b64(signature_b64)?).map_err(|e| format!("Signatur: {e}"))?;
-    pk.verify(data, &sig, false).map_err(|_| "Signatur passt nicht – Update abgelehnt".to_string())
+    let pk =
+        minisign_verify::PublicKey::decode(&b64(PUBKEY)?).map_err(|e| format!("Schlüssel: {e}"))?;
+    let sig = minisign_verify::Signature::decode(&b64(signature_b64)?)
+        .map_err(|e| format!("Signatur: {e}"))?;
+    pk.verify(data, &sig, false)
+        .map_err(|_| "Signatur passt nicht – Update abgelehnt".to_string())
 }
 
 /// Installationsprogramm laden und prüfen; gibt den Pfad der geprüften Datei zurück.
 pub fn download(a: &Available, mut progress: impl FnMut(f32)) -> Result<PathBuf, String> {
     let resp = ureq::get(&a.url).call().map_err(|e| e.to_string())?;
-    let total = resp.headers().get("content-length").and_then(|v| v.to_str().ok()).and_then(|v| v.parse::<u64>().ok()).unwrap_or(0);
+    let total = resp
+        .headers()
+        .get("content-length")
+        .and_then(|v| v.to_str().ok())
+        .and_then(|v| v.parse::<u64>().ok())
+        .unwrap_or(0);
     let mut reader = resp.into_body().into_with_config().limit(1 << 31).reader();
     let mut data = Vec::with_capacity(total as usize);
     let mut buf = vec![0u8; 1 << 16];
@@ -91,7 +120,11 @@ pub fn download(a: &Available, mut progress: impl FnMut(f32)) -> Result<PathBuf,
 
 /// Installer still starten (er startet Meldori danach neu).
 pub fn run_installer(path: &std::path::Path) -> Result<(), String> {
-    std::process::Command::new(path).args(["/S", "/UPDATE"]).spawn().map(|_| ()).map_err(|e| e.to_string())
+    std::process::Command::new(path)
+        .args(["/S", "/UPDATE"])
+        .spawn()
+        .map(|_| ())
+        .map_err(|e| e.to_string())
 }
 
 #[cfg(test)]
@@ -108,11 +141,21 @@ mod tests {
     #[test]
     fn rejects_wrong_signature() {
         // Eine echte, aber für andere Daten erstellte Signatur muss scheitern
-        let sig = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../dist-release/1.0.1/Meldori_1.0.1_x64-setup.exe.sig"));
+        let sig = std::fs::read_to_string(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../dist-release/1.0.1/Meldori_1.0.1_x64-setup.exe.sig"
+        ));
         if let Ok(sig) = sig {
             assert!(verify(b"nicht das Installationsprogramm", &sig).is_err());
-            let exe = std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/../dist-release/1.0.1/Meldori_1.0.1_x64-setup.exe")).unwrap();
-            assert!(verify(&exe, &sig).is_ok(), "echte Signatur der 1.0.1 wird erkannt");
+            let exe = std::fs::read(concat!(
+                env!("CARGO_MANIFEST_DIR"),
+                "/../dist-release/1.0.1/Meldori_1.0.1_x64-setup.exe"
+            ))
+            .unwrap();
+            assert!(
+                verify(&exe, &sig).is_ok(),
+                "echte Signatur der 1.0.1 wird erkannt"
+            );
         }
     }
 }

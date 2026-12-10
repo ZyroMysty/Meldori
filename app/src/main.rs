@@ -6,8 +6,8 @@ mod app;
 mod automatik;
 mod dialogs;
 mod i18n;
-mod instance;
 mod inspector;
+mod instance;
 mod library;
 mod menu;
 mod overview;
@@ -37,14 +37,23 @@ impl Events for ChannelEvents {
 }
 
 fn icon() -> Option<egui::IconData> {
-    let img = image::load_from_memory(include_bytes!("../icons/128x128.png")).ok()?.to_rgba8();
-    Some(egui::IconData { width: img.width(), height: img.height(), rgba: img.into_raw() })
+    let img = image::load_from_memory(include_bytes!("../icons/128x128.png"))
+        .ok()?
+        .to_rgba8();
+    Some(egui::IconData {
+        width: img.width(),
+        height: img.height(),
+        rgba: img.into_raw(),
+    })
 }
 
 fn main() -> eframe::Result {
     // Gleicher Ordner wie die bisherige App (Einstellungen, Plugins, Wiederherstellung bleiben).
     // Zum Testen lässt sich ein anderer Bezeichner setzen.
-    let identifier = std::env::var("MELDORI_IDENTIFIER").ok().or(option_env!("MELDORI_BUILD_IDENTIFIER").map(String::from)).unwrap_or_else(|| "com.meldori.app".into());
+    let identifier = std::env::var("MELDORI_IDENTIFIER")
+        .ok()
+        .or(option_env!("MELDORI_BUILD_IDENTIFIER").map(String::from))
+        .unwrap_or_else(|| "com.meldori.app".into());
     let paths = Paths::for_identifier(&identifier).expect("Kein Benutzerordner (APPDATA)");
     let _ = std::fs::create_dir_all(&paths.data);
     editor_host::install_crash_log(&paths.data.join("crash.log"));
@@ -54,11 +63,19 @@ fn main() -> eframe::Result {
         return Ok(());
     }
 
-    let mut viewport = egui::ViewportBuilder::default().with_title("Meldori").with_inner_size([1400.0, 860.0]).with_min_inner_size([1000.0, 640.0]).with_drag_and_drop(true);
+    let mut viewport = egui::ViewportBuilder::default()
+        .with_title("Meldori")
+        .with_inner_size([1400.0, 860.0])
+        .with_min_inner_size([1000.0, 640.0])
+        .with_drag_and_drop(true);
     if let Some(i) = icon() {
         viewport = viewport.with_icon(i);
     }
-    let mut options = eframe::NativeOptions { viewport, renderer: eframe::Renderer::Wgpu, ..Default::default() };
+    let mut options = eframe::NativeOptions {
+        viewport,
+        renderer: eframe::Renderer::Wgpu,
+        ..Default::default()
+    };
     if let eframe::egui_wgpu::WgpuSetup::CreateNew(setup) = &mut options.wgpu_options.wgpu_setup {
         // Kleine Speicherblöcke statt der großen Standard-Blöcke (spart RAM bei Upload und Rücklesen).
         let base = setup.device_descriptor.clone();
@@ -74,10 +91,17 @@ fn main() -> eframe::Result {
         Box::new(move |cc| {
             theme::install(&cc.egui_ctx);
             let (tx, rx) = std::sync::mpsc::channel();
-            let events = ChannelEvents { tx: Mutex::new(tx), ctx: cc.egui_ctx.clone() };
+            let events = ChannelEvents {
+                tx: Mutex::new(tx),
+                ctx: cc.egui_ctx.clone(),
+            };
             if let Some(rs) = &cc.wgpu_render_state {
                 // Eine GPU-Verbindung für Oberfläche und Vorschau statt zwei (spart rund 100 MB).
-                editor_render::share_device(rs.device.clone(), rs.queue.clone(), rs.adapter.get_info().name);
+                editor_render::share_device(
+                    rs.device.clone(),
+                    rs.queue.clone(),
+                    rs.adapter.get_info().name,
+                );
             }
             let host = Host::new(paths, Box::new(events), true);
             *host.pending_files.lock().unwrap() = files;

@@ -12,11 +12,24 @@ use editor_host::settings::PreviewQuality;
 use egui::{Color32, CornerRadius, Frame, Margin, RichText, Stroke, Ui};
 
 /// Rahmen eines Dialogs. Gibt `true` zurück, wenn er geschlossen werden soll (✕, Esc, daneben).
-pub fn frame(ctx: &egui::Context, id: &str, title: &str, width: f32, closable: bool, content: impl FnOnce(&mut Ui)) -> bool {
+pub fn frame(
+    ctx: &egui::Context,
+    id: &str,
+    title: &str,
+    width: f32,
+    closable: bool,
+    content: impl FnOnce(&mut Ui),
+) -> bool {
     let mut close = false;
     let modal = egui::Modal::new(egui::Id::unique(id))
         .backdrop_color(Color32::from_rgba_unmultiplied(8, 6, 16, 153))
-        .frame(Frame::new().fill(PANEL).stroke(Stroke::new(1.0, BORDER)).corner_radius(14).inner_margin(Margin::symmetric(20, 18)))
+        .frame(
+            Frame::new()
+                .fill(PANEL)
+                .stroke(Stroke::new(1.0, BORDER))
+                .corner_radius(14)
+                .inner_margin(Margin::symmetric(20, 18)),
+        )
         .show(ctx, |ui| {
             ui.set_width(width - 40.0);
             ui.set_max_height(ctx.content_rect().height() * 0.88 - 36.0);
@@ -24,37 +37,58 @@ pub fn frame(ctx: &egui::Context, id: &str, title: &str, width: f32, closable: b
             ui.horizontal(|ui| {
                 ui.label(RichText::new(title).font(theme::semibold(17.0)).color(TEXT));
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if closable && Btn::new("✕").look(Look::Tab { active: false }).show(ui).on_hover_text(t("common.close")).clicked() {
+                    if closable
+                        && Btn::new("✕")
+                            .look(Look::Tab { active: false })
+                            .show(ui)
+                            .on_hover_text(t("common.close"))
+                            .clicked()
+                    {
                         close = true;
                     }
                 });
             });
-            egui::ScrollArea::vertical().auto_shrink([false, true]).show(ui, |ui| {
-                ui.spacing_mut().item_spacing.y = 12.0;
-                content(ui)
-            });
+            egui::ScrollArea::vertical()
+                .auto_shrink([false, true])
+                .show(ui, |ui| {
+                    ui.spacing_mut().item_spacing.y = 12.0;
+                    content(ui)
+                });
         });
     close || (closable && modal.should_close())
 }
 
 /// Grauer Hinweistext
 pub fn muted(ui: &mut Ui, text: impl Into<String>, size: f32) {
-    ui.add(egui::Label::new(RichText::new(text.into()).font(theme::font(size)).color(MUTED)).wrap());
+    ui.add(
+        egui::Label::new(
+            RichText::new(text.into())
+                .font(theme::font(size))
+                .color(MUTED),
+        )
+        .wrap(),
+    );
 }
 
 /// Fortschrittsbalken (10 px, Akzentfarbe)
 pub fn bar(ui: &mut Ui, frac: f32, h: f32) {
     let w = ui.available_width();
     let (r, _) = ui.allocate_exact_size(egui::vec2(w, h), egui::Sense::hover());
-    ui.painter().rect_filled(r, CornerRadius::same((h / 2.0) as u8), theme::INPUT);
+    ui.painter()
+        .rect_filled(r, CornerRadius::same((h / 2.0) as u8), theme::INPUT);
     let mut f = r;
     f.set_width(w * frac.clamp(0.0, 1.0));
-    ui.painter().rect_filled(f, CornerRadius::same((h / 2.0) as u8), ACCENT);
+    ui.painter()
+        .rect_filled(f, CornerRadius::same((h / 2.0) as u8), ACCENT);
 }
 
 /// Hauptknopf (Akzent, Polster 7×18)
 pub fn primary(ui: &mut Ui, text: impl Into<String>, enabled: bool) -> egui::Response {
-    Btn::new(text).look(Look::Primary).pad(18.0, 7.0).enabled(enabled).show(ui)
+    Btn::new(text)
+        .look(Look::Primary)
+        .pad(18.0, 7.0)
+        .enabled(enabled)
+        .show(ui)
 }
 
 /// Beschriftetes Feld (12 px grau darüber)
@@ -79,18 +113,94 @@ struct Preset {
 }
 
 const PRESETS: [Preset; 10] = [
-    Preset { id: "youtube", container: Container::Mp4, codec: VideoCodec::H264, short: 1080, quality: Quality::High, aspect: Some((16, 9)) },
-    Preset { id: "youtube4k", container: Container::Mp4, codec: VideoCodec::H264, short: 2160, quality: Quality::High, aspect: Some((16, 9)) },
-    Preset { id: "vertical", container: Container::Mp4, codec: VideoCodec::H264, short: 1080, quality: Quality::Medium, aspect: Some((9, 16)) },
-    Preset { id: "instagram", container: Container::Mp4, codec: VideoCodec::H264, short: 1080, quality: Quality::Medium, aspect: Some((4, 5)) },
-    Preset { id: "hq", container: Container::Mp4, codec: VideoCodec::Hevc, short: 2160, quality: Quality::High, aspect: None },
-    Preset { id: "small", container: Container::Mp4, codec: VideoCodec::H264, short: 720, quality: Quality::Low, aspect: None },
-    Preset { id: "webm", container: Container::Webm, codec: VideoCodec::Vp9, short: 1080, quality: Quality::Medium, aspect: None },
-    Preset { id: "av1", container: Container::Mp4, codec: VideoCodec::Av1, short: 1080, quality: Quality::Medium, aspect: None },
-    Preset { id: "mp3", container: Container::Mp3, codec: VideoCodec::H264, short: 1080, quality: Quality::Medium, aspect: None },
-    Preset { id: "wav", container: Container::Wav, codec: VideoCodec::H264, short: 1080, quality: Quality::Medium, aspect: None },
+    Preset {
+        id: "youtube",
+        container: Container::Mp4,
+        codec: VideoCodec::H264,
+        short: 1080,
+        quality: Quality::High,
+        aspect: Some((16, 9)),
+    },
+    Preset {
+        id: "youtube4k",
+        container: Container::Mp4,
+        codec: VideoCodec::H264,
+        short: 2160,
+        quality: Quality::High,
+        aspect: Some((16, 9)),
+    },
+    Preset {
+        id: "vertical",
+        container: Container::Mp4,
+        codec: VideoCodec::H264,
+        short: 1080,
+        quality: Quality::Medium,
+        aspect: Some((9, 16)),
+    },
+    Preset {
+        id: "instagram",
+        container: Container::Mp4,
+        codec: VideoCodec::H264,
+        short: 1080,
+        quality: Quality::Medium,
+        aspect: Some((4, 5)),
+    },
+    Preset {
+        id: "hq",
+        container: Container::Mp4,
+        codec: VideoCodec::Hevc,
+        short: 2160,
+        quality: Quality::High,
+        aspect: None,
+    },
+    Preset {
+        id: "small",
+        container: Container::Mp4,
+        codec: VideoCodec::H264,
+        short: 720,
+        quality: Quality::Low,
+        aspect: None,
+    },
+    Preset {
+        id: "webm",
+        container: Container::Webm,
+        codec: VideoCodec::Vp9,
+        short: 1080,
+        quality: Quality::Medium,
+        aspect: None,
+    },
+    Preset {
+        id: "av1",
+        container: Container::Mp4,
+        codec: VideoCodec::Av1,
+        short: 1080,
+        quality: Quality::Medium,
+        aspect: None,
+    },
+    Preset {
+        id: "mp3",
+        container: Container::Mp3,
+        codec: VideoCodec::H264,
+        short: 1080,
+        quality: Quality::Medium,
+        aspect: None,
+    },
+    Preset {
+        id: "wav",
+        container: Container::Wav,
+        codec: VideoCodec::H264,
+        short: 1080,
+        quality: Quality::Medium,
+        aspect: None,
+    },
 ];
-const CONTAINERS: [Container; 5] = [Container::Mp4, Container::Mov, Container::Webm, Container::Mp3, Container::Wav];
+const CONTAINERS: [Container; 5] = [
+    Container::Mp4,
+    Container::Mov,
+    Container::Webm,
+    Container::Mp3,
+    Container::Wav,
+];
 const QUALITIES: [Quality; 3] = [Quality::Low, Quality::Medium, Quality::High];
 const SHORTS: [u32; 5] = [480, 720, 1080, 1440, 2160];
 const TARGETS: [f64; 3] = [-14.0, -16.0, -23.0];
@@ -139,7 +249,19 @@ pub struct ExportDialog {
 
 impl Default for ExportDialog {
     fn default() -> Self {
-        Self { preset: 0, normalize: true, target: -14.0, container: Container::Mp4, codec: VideoCodec::H264, short: 1080, quality: Quality::High, hardware: true, whole: true, from: 0.0, to: 0.0 }
+        Self {
+            preset: 0,
+            normalize: true,
+            target: -14.0,
+            container: Container::Mp4,
+            codec: VideoCodec::H264,
+            short: 1080,
+            quality: Quality::High,
+            hardware: true,
+            whole: true,
+            from: 0.0,
+            to: 0.0,
+        }
     }
 }
 
@@ -155,25 +277,60 @@ pub struct Exporting {
 
 impl Exporting {
     pub fn percent(&self) -> u32 {
-        self.progress.as_ref().map_or(0, |p| (p.done as f64 / p.total.max(1) as f64 * 100.0) as u32)
+        self.progress.as_ref().map_or(0, |p| {
+            (p.done as f64 / p.total.max(1) as f64 * 100.0) as u32
+        })
     }
 
     pub fn event(&mut self, name: &str, payload: &serde_json::Value) {
         match name {
             "export-progress" => {
                 let g = |k: &str| payload.get(k).and_then(|v| v.as_f64()).unwrap_or(0.0);
-                self.progress = Some(editor_export::Progress { done: g("done") as u64, total: g("total") as u64, elapsed_secs: g("elapsedSecs"), eta_secs: g("etaSecs"), encoder: payload.get("encoder").and_then(|v| v.as_str()).unwrap_or("").into() });
+                self.progress = Some(editor_export::Progress {
+                    done: g("done") as u64,
+                    total: g("total") as u64,
+                    elapsed_secs: g("elapsedSecs"),
+                    eta_secs: g("etaSecs"),
+                    encoder: payload
+                        .get("encoder")
+                        .and_then(|v| v.as_str())
+                        .unwrap_or("")
+                        .into(),
+                });
             }
             "export-done" => {
                 self.running = false;
-                let path = payload.get("path").and_then(|v| v.as_str()).unwrap_or("").to_string();
-                let enc = payload.get("videoEncoder").and_then(|v| v.as_str()).or(payload.get("audioEncoder").and_then(|v| v.as_str())).unwrap_or("").to_string();
-                self.report = Some((path, payload.get("elapsedSecs").and_then(|v| v.as_f64()).unwrap_or(0.0), enc));
+                let path = payload
+                    .get("path")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("")
+                    .to_string();
+                let enc = payload
+                    .get("videoEncoder")
+                    .and_then(|v| v.as_str())
+                    .or(payload.get("audioEncoder").and_then(|v| v.as_str()))
+                    .unwrap_or("")
+                    .to_string();
+                self.report = Some((
+                    path,
+                    payload
+                        .get("elapsedSecs")
+                        .and_then(|v| v.as_f64())
+                        .unwrap_or(0.0),
+                    enc,
+                ));
             }
             "export-error" => {
                 self.running = false;
-                if !payload.get("cancelled").and_then(|v| v.as_bool()).unwrap_or(false) {
-                    self.error = payload.get("message").and_then(|v| v.as_str()).map(str::to_string);
+                if !payload
+                    .get("cancelled")
+                    .and_then(|v| v.as_bool())
+                    .unwrap_or(false)
+                {
+                    self.error = payload
+                        .get("message")
+                        .and_then(|v| v.as_str())
+                        .map(str::to_string);
                 }
             }
             _ => {}
@@ -185,7 +342,8 @@ impl ExportDialog {
     fn apply_preset(&mut self, i: usize) {
         self.preset = i;
         let p = &PRESETS[i];
-        (self.container, self.codec, self.short, self.quality) = (p.container, p.codec, p.short, p.quality);
+        (self.container, self.codec, self.short, self.quality) =
+            (p.container, p.codec, p.short, p.quality);
     }
 
     pub fn show(&mut self, ctx: &egui::Context, app: &mut MeldoriApp) {
@@ -196,7 +354,10 @@ impl ExportDialog {
         if !codecs_for(self.container).contains(&self.codec) {
             self.codec = codecs_for(self.container)[0];
         }
-        let has_video = matches!(self.container, Container::Mp4 | Container::Mov | Container::Webm);
+        let has_video = matches!(
+            self.container,
+            Container::Mp4 | Container::Mov | Container::Webm
+        );
         let (w, h) = size_for(&app.view.project, self.short);
         let pro = app.settings.pro_mode;
         let close = frame(ctx, "export", &t("export.title"), 460.0, true, |ui| {
@@ -205,14 +366,33 @@ impl ExportDialog {
                 bar(ui, ex.percent() as f32 / 100.0, 10.0);
                 let p = ex.progress.as_ref();
                 let eta = p.map_or(0.0, |p| p.eta_secs);
-                muted(ui, format!("{} % · {} {}:{:02} · {}", ex.percent(), t("export.remaining"), (eta / 60.0) as u32, (eta % 60.0).round() as u32, p.map_or("…".into(), |p| p.encoder.clone())), 13.0);
+                muted(
+                    ui,
+                    format!(
+                        "{} % · {} {}:{:02} · {}",
+                        ex.percent(),
+                        t("export.remaining"),
+                        (eta / 60.0) as u32,
+                        (eta % 60.0).round() as u32,
+                        p.map_or("…".into(), |p| p.encoder.clone())
+                    ),
+                    13.0,
+                );
                 if Btn::new(t("export.cancel")).show(ui).clicked() {
                     app.host.export_cancel();
                 }
                 return;
             }
             if let Some((path, secs, enc)) = ex.report.clone() {
-                ui.label(RichText::new(format!("✓ {} ({} s, {enc})", t("export.done"), secs.round())).font(theme::font(13.0)).color(OK));
+                ui.label(
+                    RichText::new(format!(
+                        "✓ {} ({} s, {enc})",
+                        t("export.done"),
+                        secs.round()
+                    ))
+                    .font(theme::font(13.0))
+                    .color(OK),
+                );
                 muted(ui, path.clone(), 12.0);
                 if Btn::new(t("export.reveal")).show(ui).clicked() {
                     crate::timeline::reveal(std::path::Path::new(&path));
@@ -222,8 +402,13 @@ impl ExportDialog {
                 ui.label(RichText::new(e).font(theme::font(13.0)).color(theme::BAD));
             }
             field(ui, &t("export.preset"), |ui| {
-                let opts: Vec<String> = PRESETS.iter().map(|p| t(&format!("export.p.{}", p.id))).collect();
-                if let Some(i) = select(ui, "preset", self.preset, &opts, ui.available_width() - 8.0) {
+                let opts: Vec<String> = PRESETS
+                    .iter()
+                    .map(|p| t(&format!("export.p.{}", p.id)))
+                    .collect();
+                if let Some(i) =
+                    select(ui, "preset", self.preset, &opts, ui.available_width() - 8.0)
+                {
                     self.apply_preset(i);
                 }
             });
@@ -233,9 +418,22 @@ impl ExportDialog {
                 && ((s.width as f64 / s.height as f64) - a as f64 / b as f64).abs() > 0.01
             {
                 ui.horizontal(|ui| {
-                    ui.label(RichText::new(t("export.aspectHint")).font(theme::font(12.0)).color(theme::CREAM));
-                    if Btn::new(t("export.aspectFix")).font(theme::font(12.0)).pad(8.0, 2.0).show(ui).clicked() {
-                        let (fw, fh) = if a >= b { (1080 * a / b, 1080) } else { (1080, 1080 * b / a) };
+                    ui.label(
+                        RichText::new(t("export.aspectHint"))
+                            .font(theme::font(12.0))
+                            .color(theme::CREAM),
+                    );
+                    if Btn::new(t("export.aspectFix"))
+                        .font(theme::font(12.0))
+                        .pad(8.0, 2.0)
+                        .show(ui)
+                        .clicked()
+                    {
+                        let (fw, fh) = if a >= b {
+                            (1080 * a / b, 1080)
+                        } else {
+                            (1080, 1080 * b / a)
+                        };
                         let fr = s.frame_rate;
                         match app.host.project_set_format(fw, fh, fr.num, fr.den) {
                             Ok(v) => app.view = v,
@@ -245,14 +443,30 @@ impl ExportDialog {
                 });
             }
             if !pro {
-                let v = if has_video { format!(" · {} · {w} × {h}", codec_name(self.codec, false)) } else { String::new() };
-                muted(ui, format!("{}{v} · {}", ext(self.container).to_uppercase(), crate::widgets::format_time(duration)), 12.0);
+                let v = if has_video {
+                    format!(" · {} · {w} × {h}", codec_name(self.codec, false))
+                } else {
+                    String::new()
+                };
+                muted(
+                    ui,
+                    format!(
+                        "{}{v} · {}",
+                        ext(self.container).to_uppercase(),
+                        crate::widgets::format_time(duration)
+                    ),
+                    12.0,
+                );
             } else {
                 let half = (ui.available_width() - 10.0) / 2.0;
                 ui.horizontal(|ui| {
                     field(ui, &t("export.container"), |ui| {
-                        let opts: Vec<String> = CONTAINERS.iter().map(|c| ext(*c).to_uppercase()).collect();
-                        let cur = CONTAINERS.iter().position(|c| *c == self.container).unwrap_or(0);
+                        let opts: Vec<String> =
+                            CONTAINERS.iter().map(|c| ext(*c).to_uppercase()).collect();
+                        let cur = CONTAINERS
+                            .iter()
+                            .position(|c| *c == self.container)
+                            .unwrap_or(0);
                         if let Some(i) = select(ui, "container", cur, &opts, half - 8.0) {
                             self.container = CONTAINERS[i];
                         }
@@ -260,7 +474,10 @@ impl ExportDialog {
                     if has_video {
                         field(ui, &t("export.codec"), |ui| {
                             let list = codecs_for(self.container);
-                            let opts: Vec<String> = list.iter().map(|c| codec_name(*c, true).to_string()).collect();
+                            let opts: Vec<String> = list
+                                .iter()
+                                .map(|c| codec_name(*c, true).to_string())
+                                .collect();
                             let cur = list.iter().position(|c| *c == self.codec).unwrap_or(0);
                             if let Some(i) = select(ui, "codec", cur, &opts, half - 8.0) {
                                 self.codec = list[i];
@@ -271,27 +488,57 @@ impl ExportDialog {
                 if has_video {
                     ui.horizontal(|ui| {
                         field(ui, &t("export.resolution"), |ui| {
-                            let opts: Vec<String> = SHORTS.iter().map(|r| format!("{r}p")).collect();
+                            let opts: Vec<String> =
+                                SHORTS.iter().map(|r| format!("{r}p")).collect();
                             let cur = SHORTS.iter().position(|r| *r == self.short).unwrap_or(2);
                             if let Some(i) = select(ui, "short", cur, &opts, half - 8.0) {
                                 self.short = SHORTS[i];
                             }
                         });
                         field(ui, &t("export.quality"), |ui| {
-                            let opts: Vec<String> = ["low", "medium", "high"].iter().map(|q| t(&format!("export.q.{q}"))).collect();
-                            let cur = QUALITIES.iter().position(|q| *q == self.quality).unwrap_or(2);
+                            let opts: Vec<String> = ["low", "medium", "high"]
+                                .iter()
+                                .map(|q| t(&format!("export.q.{q}")))
+                                .collect();
+                            let cur = QUALITIES
+                                .iter()
+                                .position(|q| *q == self.quality)
+                                .unwrap_or(2);
                             if let Some(i) = select(ui, "quality", cur, &opts, half - 8.0) {
                                 self.quality = QUALITIES[i];
                             }
                         });
                     });
                     let fr = s.frame_rate;
-                    muted(ui, format!("{w} × {h} · {} fps", (fr.num as f64 / fr.den as f64 * 100.0).round() / 100.0), 12.0);
-                    ui.checkbox(&mut self.hardware, RichText::new(t("export.hardware")).font(theme::font(13.0)));
+                    muted(
+                        ui,
+                        format!(
+                            "{w} × {h} · {} fps",
+                            (fr.num as f64 / fr.den as f64 * 100.0).round() / 100.0
+                        ),
+                        12.0,
+                    );
+                    ui.checkbox(
+                        &mut self.hardware,
+                        RichText::new(t("export.hardware")).font(theme::font(13.0)),
+                    );
                 }
                 ui.horizontal(|ui| {
-                    ui.radio_value(&mut self.whole, true, RichText::new(format!("{} ({})", t("export.whole"), crate::widgets::format_time(duration))).font(theme::font(13.0)));
-                    ui.radio_value(&mut self.whole, false, RichText::new(t("export.part")).font(theme::font(13.0)));
+                    ui.radio_value(
+                        &mut self.whole,
+                        true,
+                        RichText::new(format!(
+                            "{} ({})",
+                            t("export.whole"),
+                            crate::widgets::format_time(duration)
+                        ))
+                        .font(theme::font(13.0)),
+                    );
+                    ui.radio_value(
+                        &mut self.whole,
+                        false,
+                        RichText::new(t("export.part")).font(theme::font(13.0)),
+                    );
                     if !self.whole {
                         if let Some(v) = number(ui, self.from, 0.1, 70.0) {
                             self.from = v.max(0.0);
@@ -305,9 +552,26 @@ impl ExportDialog {
                 });
             }
             ui.horizontal(|ui| {
-                ui.checkbox(&mut self.normalize, RichText::new(t("export.normalize")).font(theme::font(13.0)));
+                ui.checkbox(
+                    &mut self.normalize,
+                    RichText::new(t("export.normalize")).font(theme::font(13.0)),
+                );
                 if pro && self.normalize {
-                    let opts: Vec<String> = TARGETS.iter().map(|v| format!("{v} LUFS{}", if *v == -14.0 { " (YouTube/TikTok)" } else if *v == -23.0 { " (TV)" } else { "" })).collect();
+                    let opts: Vec<String> = TARGETS
+                        .iter()
+                        .map(|v| {
+                            format!(
+                                "{v} LUFS{}",
+                                if *v == -14.0 {
+                                    " (YouTube/TikTok)"
+                                } else if *v == -23.0 {
+                                    " (TV)"
+                                } else {
+                                    ""
+                                }
+                            )
+                        })
+                        .collect();
                     let cur = TARGETS.iter().position(|v| *v == self.target).unwrap_or(0);
                     if let Some(i) = select(ui, "lufs", cur, &opts, 170.0) {
                         self.target = TARGETS[i];
@@ -328,7 +592,12 @@ impl ExportDialog {
                             height: h,
                             quality: self.quality,
                             hardware: self.hardware,
-                            range: (!self.whole).then(|| (Time::from_seconds_f64(self.from), Time::from_seconds_f64(self.to))),
+                            range: (!self.whole).then(|| {
+                                (
+                                    Time::from_seconds_f64(self.from),
+                                    Time::from_seconds_f64(self.to),
+                                )
+                            }),
                             encoder_override: None,
                             loudness_target: self.normalize.then_some(self.target),
                         };
@@ -345,7 +614,8 @@ impl ExportDialog {
 
 // ------------------------------------------------------------ Einstellungen
 
-const FFMPEG_SOURCE: &str = "https://github.com/BtbN/FFmpeg-Builds/releases/tag/autobuild-2026-12-08-12-40";
+const FFMPEG_SOURCE: &str =
+    "https://github.com/BtbN/FFmpeg-Builds/releases/tag/autobuild-2026-12-08-12-40";
 
 /// Adresse im Standardbrowser öffnen
 pub fn open_url(url: &str) {
@@ -363,7 +633,13 @@ pub fn settings_dialog(ctx: &egui::Context, app: &mut MeldoriApp) {
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 6.0;
             for (tab, key) in [(false, "settings.general"), (true, "settings.about")] {
-                if Btn::new(t(key)).look(Look::Tab { active: app.settings_about == tab }).show(ui).clicked() {
+                if Btn::new(t(key))
+                    .look(Look::Tab {
+                        active: app.settings_about == tab,
+                    })
+                    .show(ui)
+                    .clicked()
+                {
                     app.settings_about = tab;
                 }
             }
@@ -379,13 +655,22 @@ pub fn settings_dialog(ctx: &egui::Context, app: &mut MeldoriApp) {
             });
             field(ui, &t("settings.language"), |ui| {
                 let opts = vec!["Deutsch".to_string(), "English".to_string()];
-                if let Some(i) = select(ui, "lang", lang as usize, &opts, ui.available_width() - 8.0) {
+                if let Some(i) =
+                    select(ui, "lang", lang as usize, &opts, ui.available_width() - 8.0)
+                {
                     lang = i == 1;
                 }
             });
             field(ui, &t("settings.preview"), |ui| {
-                let qs = [PreviewQuality::Full, PreviewQuality::Half, PreviewQuality::Quarter];
-                let opts: Vec<String> = ["full", "half", "quarter"].iter().map(|k| t(&format!("settings.preview.{k}"))).collect();
+                let qs = [
+                    PreviewQuality::Full,
+                    PreviewQuality::Half,
+                    PreviewQuality::Quarter,
+                ];
+                let opts: Vec<String> = ["full", "half", "quarter"]
+                    .iter()
+                    .map(|k| t(&format!("settings.preview.{k}")))
+                    .collect();
                 let cur = qs.iter().position(|q| *q == s.preview_quality).unwrap_or(1);
                 if let Some(i) = select(ui, "pq", cur, &opts, ui.available_width() - 8.0) {
                     s.preview_quality = qs[i];
@@ -394,13 +679,30 @@ pub fn settings_dialog(ctx: &egui::Context, app: &mut MeldoriApp) {
             });
             field(ui, &t("settings.autosave"), |ui| {
                 let vals = [0u64, 15, 30, 60, 120, 300];
-                let opts: Vec<String> = vals.iter().map(|v| if *v == 0 { t("settings.off") } else if *v < 60 { format!("{v} s") } else { format!("{} min", v / 60) }).collect();
-                let cur = vals.iter().position(|v| *v == s.autosave_seconds).unwrap_or(2);
+                let opts: Vec<String> = vals
+                    .iter()
+                    .map(|v| {
+                        if *v == 0 {
+                            t("settings.off")
+                        } else if *v < 60 {
+                            format!("{v} s")
+                        } else {
+                            format!("{} min", v / 60)
+                        }
+                    })
+                    .collect();
+                let cur = vals
+                    .iter()
+                    .position(|v| *v == s.autosave_seconds)
+                    .unwrap_or(2);
                 if let Some(i) = select(ui, "as", cur, &opts, ui.available_width() - 8.0) {
                     s.autosave_seconds = vals[i];
                 }
             });
-            ui.checkbox(&mut s.check_updates, RichText::new(t("settings.checkUpdates")).font(theme::font(13.0)));
+            ui.checkbox(
+                &mut s.check_updates,
+                RichText::new(t("settings.checkUpdates")).font(theme::font(13.0)),
+            );
             ui.horizontal(|ui| {
                 ui.checkbox(&mut s.mcp_enabled, "");
                 ui.vertical(|ui| {
@@ -411,7 +713,15 @@ pub fn settings_dialog(ctx: &egui::Context, app: &mut MeldoriApp) {
             });
             ui.horizontal(|ui| {
                 let checking = app.updater.checking;
-                if Btn::new(if checking { t("update.checking") } else { t("update.checkNow") }).enabled(!checking).show(ui).clicked() {
+                if Btn::new(if checking {
+                    t("update.checking")
+                } else {
+                    t("update.checkNow")
+                })
+                .enabled(!checking)
+                .show(ui)
+                .clicked()
+                {
                     app.check_update(false);
                 }
                 if let Some(e) = &app.updater.error {
@@ -426,7 +736,17 @@ pub fn settings_dialog(ctx: &egui::Context, app: &mut MeldoriApp) {
             muted(ui, t("settings.aboutText"), 12.0);
             h3(ui, t("settings.thirdParty"));
             let ff = editor_host::ffmpeg_info().ok();
-            muted(ui, format!("FFmpeg {} ({}) – {}", ff.as_ref().map_or(String::new(), |f| f.avcodec_version.clone()), ff.as_ref().map_or("LGPL".into(), |f| f.license.clone()), t("settings.ffmpegNote")), 12.0);
+            muted(
+                ui,
+                format!(
+                    "FFmpeg {} ({}) – {}",
+                    ff.as_ref()
+                        .map_or(String::new(), |f| f.avcodec_version.clone()),
+                    ff.as_ref().map_or("LGPL".into(), |f| f.license.clone()),
+                    t("settings.ffmpegNote")
+                ),
+                12.0,
+            );
             ui.horizontal(|ui| {
                 if Btn::new(t("settings.ffmpegSource")).show(ui).clicked() {
                     open_url(FFMPEG_SOURCE);
@@ -467,31 +787,53 @@ pub fn update_dialog(ctx: &egui::Context, app: &mut MeldoriApp) {
     };
     let busy = app.updater.downloading.is_some();
     let mut later = false;
-    let close = frame(ctx, "update", &t("update.title").replace("{v}", &a.version), 460.0, !busy, |ui| {
-        muted(ui, t("update.hint"), 13.0);
-        if !a.notes.is_empty() {
-            egui::ScrollArea::vertical().max_height(220.0).show(ui, |ui| {
-                ui.add(egui::Label::new(RichText::new(&a.notes).font(theme::font(12.0)).color(TEXT)).wrap());
+    let close = frame(
+        ctx,
+        "update",
+        &t("update.title").replace("{v}", &a.version),
+        460.0,
+        !busy,
+        |ui| {
+            muted(ui, t("update.hint"), 13.0);
+            if !a.notes.is_empty() {
+                egui::ScrollArea::vertical()
+                    .max_height(220.0)
+                    .show(ui, |ui| {
+                        ui.add(
+                            egui::Label::new(
+                                RichText::new(&a.notes).font(theme::font(12.0)).color(TEXT),
+                            )
+                            .wrap(),
+                        );
+                    });
+            }
+            if let Some(f) = app.updater.downloading {
+                bar(ui, f, 8.0);
+                muted(
+                    ui,
+                    format!("{} {} %", t("update.downloading"), (f * 100.0).round()),
+                    12.0,
+                );
+            }
+            if let Some(e) = &app.updater.error {
+                ui.label(RichText::new(e).font(theme::font(12.0)).color(theme::BAD));
+            }
+            ui.horizontal(|ui| {
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    if primary(ui, t("update.install"), !busy).clicked() {
+                        app.install_update();
+                    }
+                    if Btn::new(t("update.later"))
+                        .enabled(!busy)
+                        .show(ui)
+                        .clicked()
+                    {
+                        later = true;
+                    }
+                });
             });
-        }
-        if let Some(f) = app.updater.downloading {
-            bar(ui, f, 8.0);
-            muted(ui, format!("{} {} %", t("update.downloading"), (f * 100.0).round()), 12.0);
-        }
-        if let Some(e) = &app.updater.error {
-            ui.label(RichText::new(e).font(theme::font(12.0)).color(theme::BAD));
-        }
-        ui.horizontal(|ui| {
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if primary(ui, t("update.install"), !busy).clicked() {
-                    app.install_update();
-                }
-                if Btn::new(t("update.later")).enabled(!busy).show(ui).clicked() {
-                    later = true;
-                }
-            });
-        });
-    });
+        },
+    );
     if close || later {
         app.updater.dialog = false;
     }
@@ -506,17 +848,29 @@ pub fn link_dialog(ctx: &egui::Context, app: &mut MeldoriApp) {
     let mut cancel = false;
     let close = frame(ctx, "link", &t("link.title"), 480.0, !running, |ui| {
         muted(ui, t("link.hint"), 12.0);
-        let r = ui.add_enabled(!running, egui::TextEdit::singleline(&mut l.url).hint_text("https://www.youtube.com/watch?v=…").desired_width(f32::INFINITY).font(theme::font(14.0)));
+        let r = ui.add_enabled(
+            !running,
+            egui::TextEdit::singleline(&mut l.url)
+                .hint_text("https://www.youtube.com/watch?v=…")
+                .desired_width(f32::INFINITY)
+                .font(theme::font(14.0)),
+        );
         if r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) {
             start = true;
         }
         muted(ui, t("link.legal"), 11.0);
         if let Some(p) = l.progress {
             bar(ui, p, 8.0);
-            muted(ui, format!("{} {} %", t("link.loading"), (p * 100.0).round()), 12.0);
+            muted(
+                ui,
+                format!("{} {} %", t("link.loading"), (p * 100.0).round()),
+                12.0,
+            );
         }
         if let Some(e) = &l.error {
-            ui.add(egui::Label::new(RichText::new(e).font(theme::font(13.0)).color(theme::BAD)).wrap());
+            ui.add(
+                egui::Label::new(RichText::new(e).font(theme::font(13.0)).color(theme::BAD)).wrap(),
+            );
         }
         ui.horizontal(|ui| {
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {

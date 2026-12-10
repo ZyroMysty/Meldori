@@ -9,7 +9,7 @@ use crate::preview::fill_scale;
 use crate::theme;
 use crate::widgets::{Btn, select, slider};
 use editor_core::anim::{Easing, Keyframe, Param};
-use editor_core::project::{Clip, Edit, PasteItem, ParamName, Project, TrackKind};
+use editor_core::project::{Clip, Edit, ParamName, PasteItem, Project, TrackKind};
 use editor_core::time::{TICKS_PER_SECOND, Time};
 use egui::RichText;
 
@@ -24,7 +24,12 @@ pub struct DuckOptions {
     pub attack: f64,
     pub release: f64,
 }
-pub const DUCK_DEFAULTS: DuckOptions = DuckOptions { amount: 12.0, threshold: 60, attack: 0.25, release: 0.6 };
+pub const DUCK_DEFAULTS: DuckOptions = DuckOptions {
+    amount: 12.0,
+    threshold: 60,
+    attack: 0.25,
+    release: 0.6,
+};
 
 #[derive(Default)]
 pub struct AutoUi {
@@ -44,18 +49,35 @@ pub fn has_video(p: &Project, c: &Clip) -> bool {
 
 /// Videoclips (Medien mit Bild), wahlweise nur die angegebenen; mit Spur-ID.
 fn visual_clips(p: &Project, ids: Option<&[String]>) -> Vec<(String, Clip)> {
-    p.timeline.tracks.iter().filter(|t| t.kind == TrackKind::Video).flat_map(|t| t.clips.iter().map(move |c| (t.id.clone(), c.clone()))).filter(|(_, c)| has_video(p, c) && ids.is_none_or(|ids| ids.contains(&c.id))).collect()
+    p.timeline
+        .tracks
+        .iter()
+        .filter(|t| t.kind == TrackKind::Video)
+        .flat_map(|t| t.clips.iter().map(move |c| (t.id.clone(), c.clone())))
+        .filter(|(_, c)| has_video(p, c) && ids.is_none_or(|ids| ids.contains(&c.id)))
+        .collect()
 }
 
 fn set_const(id: &str, param: ParamName, value: f64) -> Edit {
-    Edit::SetKeyframes { clip_id: id.into(), param, value, keyframes: vec![] }
+    Edit::SetKeyframes {
+        clip_id: id.into(),
+        param,
+        value,
+        keyframes: vec![],
+    }
 }
 
 /// „Füllen“: Bild vergrößern und mittig beschneiden, bis die Leinwand bedeckt ist.
 pub fn fill_frame(app: &mut MeldoriApp, ids: Option<Vec<String>>) {
     let edits: Vec<Edit> = visual_clips(&app.view.project, ids.as_deref())
         .iter()
-        .map(|(_, c)| Edit::Batch { edits: vec![set_const(&c.id, ParamName::X, 0.0), set_const(&c.id, ParamName::Y, 0.0), set_const(&c.id, ParamName::Scale, fill_scale(app, c))] })
+        .map(|(_, c)| Edit::Batch {
+            edits: vec![
+                set_const(&c.id, ParamName::X, 0.0),
+                set_const(&c.id, ParamName::Y, 0.0),
+                set_const(&c.id, ParamName::Scale, fill_scale(app, c)),
+            ],
+        })
         .collect();
     if !edits.is_empty() {
         app.edit(Edit::Batch { edits });
@@ -68,7 +90,12 @@ pub fn blur_background(app: &mut MeldoriApp, ids: Option<Vec<String>>) {
     if clips.is_empty() {
         return;
     }
-    let Some(blur) = app.plugins.iter().find(|p| p.id == "meldori.gaussian-blur").cloned() else {
+    let Some(blur) = app
+        .plugins
+        .iter()
+        .find(|p| p.id == "meldori.gaussian-blur")
+        .cloned()
+    else {
         app.toast(t("auto.noBlur"));
         return;
     };
@@ -80,10 +107,17 @@ pub fn blur_background(app: &mut MeldoriApp, ids: Option<Vec<String>>) {
             copy.props.x = Param::constant(0.0);
             copy.props.y = Param::constant(0.0);
             copy.props.scale = Param::constant(1.0);
-            PasteItem { track_id: tid.clone(), clip: copy }
+            PasteItem {
+                track_id: tid.clone(),
+                clip: copy,
+            }
         })
         .collect();
-    let start = clips.iter().map(|(_, c)| c.start).min().unwrap_or(Time::ZERO);
+    let start = clips
+        .iter()
+        .map(|(_, c)| c.start)
+        .min()
+        .unwrap_or(Time::ZERO);
     let mut edits = vec![];
     // Hintergrund: Originale füllen die Leinwand, weichgezeichnet und stumm
     for (_, c) in &clips {
@@ -94,11 +128,21 @@ pub fn blur_background(app: &mut MeldoriApp, ids: Option<Vec<String>>) {
             set_const(&c.id, ParamName::Y, 0.0),
             set_const(&c.id, ParamName::Scale, fill_scale(app, c) * 1.05),
             set_const(&c.id, ParamName::Volume, 0.0),
-            Edit::AddEffect { clip_id: c.id.clone(), plugin_id: blur.id.clone(), plugin_version: blur.version.clone(), params, index: None },
+            Edit::AddEffect {
+                clip_id: c.id.clone(),
+                plugin_id: blur.id.clone(),
+                plugin_version: blur.version.clone(),
+                params,
+                index: None,
+            },
         ]);
     }
     // Kopien zuletzt einfügen: so heißt der Rückgängig-Schritt „Automatik“
-    edits.push(Edit::PasteClips { items, start, target_track: None });
+    edits.push(Edit::PasteClips {
+        items,
+        start,
+        target_track: None,
+    });
     app.edit(Edit::Batch { edits });
 }
 
@@ -106,24 +150,48 @@ pub fn blur_background(app: &mut MeldoriApp, ids: Option<Vec<String>>) {
 pub fn match_loudness(app: &mut MeldoriApp, ids: Vec<String>) {
     let project = app.view.project.clone();
     app.run_background(move |host| {
-        let measured: Vec<(String, f64)> = editor_host::audiotools::clips_loudness(&host, ids).into_iter().filter_map(|m| m.lufs.map(|l| (m.clip_id, l))).collect();
+        let measured: Vec<(String, f64)> = editor_host::audiotools::clips_loudness(&host, ids)
+            .into_iter()
+            .filter_map(|m| m.lufs.map(|l| (m.clip_id, l)))
+            .collect();
         if measured.is_empty() {
             return DialogDone::Toast(t("auto.noSound"));
         }
         let mut sorted: Vec<f64> = measured.iter().map(|m| m.1).collect();
         sorted.sort_by(f64::total_cmp);
-        let target = if measured.len() == 1 { -16.0 } else { sorted[sorted.len() / 2] };
+        let target = if measured.len() == 1 {
+            -16.0
+        } else {
+            sorted[sorted.len() / 2]
+        };
         let mut edits = vec![];
         for (id, lufs) in &measured {
-            let Some(c) = project.timeline.clip(id) else { continue };
+            let Some(c) = project.timeline.clip(id) else {
+                continue;
+            };
             let want = 10f64.powf((target - lufs) / 20.0).clamp(0.0, 2.0);
             let vol = &c.props.volume;
             let factor = want / if vol.value == 0.0 { 1.0 } else { vol.value }.max(1e-6);
-            let keyframes = vol.keyframes.iter().map(|k| Keyframe { value: (k.value * factor).min(2.0), ..k.clone() }).collect();
-            edits.push(Edit::SetKeyframes { clip_id: id.clone(), param: ParamName::Volume, value: want, keyframes });
+            let keyframes = vol
+                .keyframes
+                .iter()
+                .map(|k| Keyframe {
+                    value: (k.value * factor).min(2.0),
+                    ..k.clone()
+                })
+                .collect();
+            edits.push(Edit::SetKeyframes {
+                clip_id: id.clone(),
+                param: ParamName::Volume,
+                value: want,
+                keyframes,
+            });
         }
         let n = edits.len();
-        DialogDone::Edit(Box::new(Edit::Batch { edits }), Some(t("auto.matched").replace("{n}", &n.to_string())))
+        DialogDone::Edit(
+            Box::new(Edit::Batch { edits }),
+            Some(t("auto.matched").replace("{n}", &n.to_string())),
+        )
     });
 }
 
@@ -131,12 +199,33 @@ pub fn match_loudness(app: &mut MeldoriApp, ids: Vec<String>) {
 pub fn duck_music(app: &mut MeldoriApp, music_ids: Vec<String>, o: DuckOptions) {
     let p = app.view.project.clone();
     app.run_background(move |host| {
-        let all: Vec<(bool, Clip)> = p.timeline.tracks.iter().flat_map(|t| t.clips.iter().map(move |c| (t.muted, c.clone()))).collect();
-        let music: Vec<&Clip> = all.iter().filter(|(_, c)| music_ids.contains(&c.id)).map(|x| &x.1).collect();
-        let voices: Vec<&Clip> = all.iter().filter(|(muted, c)| !music_ids.contains(&c.id) && !muted && !c.hold && has_audio(&p, c) && c.props.volume.value > 0.0).map(|x| &x.1).collect();
+        let all: Vec<(bool, Clip)> = p
+            .timeline
+            .tracks
+            .iter()
+            .flat_map(|t| t.clips.iter().map(move |c| (t.muted, c.clone())))
+            .collect();
+        let music: Vec<&Clip> = all
+            .iter()
+            .filter(|(_, c)| music_ids.contains(&c.id))
+            .map(|x| &x.1)
+            .collect();
+        let voices: Vec<&Clip> = all
+            .iter()
+            .filter(|(muted, c)| {
+                !music_ids.contains(&c.id)
+                    && !muted
+                    && !c.hold
+                    && has_audio(&p, c)
+                    && c.props.volume.value > 0.0
+            })
+            .map(|x| &x.1)
+            .collect();
         let mut waves = std::collections::HashMap::new();
         for v in &voices {
-            waves.entry(v.media_id.clone()).or_insert_with(|| editor_host::overview::media_waveform(&host, &v.media_id).ok());
+            waves
+                .entry(v.media_id.clone())
+                .or_insert_with(|| editor_host::overview::media_waveform(&host, &v.media_id).ok());
         }
         const STEP: f64 = 0.05;
         let pps = crate::overview::PEAKS_PER_SECOND;
@@ -153,11 +242,14 @@ pub fn duck_music(app: &mut MeldoriApp, music_ids: Vec<String>, o: DuckOptions) 
                     if t < c.start.0 || t >= c.end().0 {
                         return false;
                     }
-                    let Some(Some(w)) = waves.get(&c.media_id) else { return false };
+                    let Some(Some(w)) = waves.get(&c.media_id) else {
+                        return false;
+                    };
                     let src = (c.source_in.0 as f64 + (tt * T - c.start.0 as f64) * c.speed) / T;
                     let i = (src * pps).floor() as usize;
                     let end = (i + (STEP * pps) as usize).min(w.len());
-                    w.get(i..end).is_some_and(|s| s.iter().any(|v| *v > o.threshold))
+                    w.get(i..end)
+                        .is_some_and(|s| s.iter().any(|v| *v > o.threshold))
                 });
                 active.push(loud);
                 tt += STEP;
@@ -172,7 +264,9 @@ pub fn duck_music(app: &mut MeldoriApp, music_ids: Vec<String>, o: DuckOptions) 
                     continue;
                 }
                 let mut j = i;
-                while j < active.len() && (active[j] || active[j..(j + gap).min(active.len())].iter().any(|x| *x)) {
+                while j < active.len()
+                    && (active[j] || active[j..(j + gap).min(active.len())].iter().any(|x| *x))
+                {
                     j += 1;
                 }
                 if (j - i) as f64 * STEP >= 0.15 {
@@ -183,9 +277,20 @@ pub fn duck_music(app: &mut MeldoriApp, music_ids: Vec<String>, o: DuckOptions) 
             regions_total += regions.len();
             let base = mc.props.volume.value;
             let low = base * 10f64.powf(-o.amount / 20.0);
-            let to_src = |sec: f64| Time((mc.source_in.0 as f64 + (sec * T - mc.start.0 as f64) * mc.speed).round() as i64);
+            let to_src = |sec: f64| {
+                Time(
+                    (mc.source_in.0 as f64 + (sec * T - mc.start.0 as f64) * mc.speed).round()
+                        as i64,
+                )
+            };
             let mut kfs: Vec<Keyframe> = vec![];
-            let mut add = |sec: f64, value: f64| kfs.push(Keyframe { time: to_src(sec.clamp(s0, s1)), value, easing: Easing::EaseInOut });
+            let mut add = |sec: f64, value: f64| {
+                kfs.push(Keyframe {
+                    time: to_src(sec.clamp(s0, s1)),
+                    value,
+                    easing: Easing::EaseInOut,
+                })
+            };
             for (a, b) in &regions {
                 add(a - o.attack, base);
                 add(*a, low);
@@ -196,14 +301,29 @@ pub fn duck_music(app: &mut MeldoriApp, music_ids: Vec<String>, o: DuckOptions) 
             let mut clean: Vec<Keyframe> = vec![];
             for k in kfs {
                 match clean.last_mut() {
-                    Some(last) if ((k.time.0 - last.time.0) as f64) < 0.05 * T => last.value = last.value.min(k.value),
+                    Some(last) if ((k.time.0 - last.time.0) as f64) < 0.05 * T => {
+                        last.value = last.value.min(k.value)
+                    }
                     _ => clean.push(k),
                 }
             }
-            edits.push(Edit::SetKeyframes { clip_id: mc.id.clone(), param: ParamName::Volume, value: base, keyframes: clean });
+            edits.push(Edit::SetKeyframes {
+                clip_id: mc.id.clone(),
+                param: ParamName::Volume,
+                value: base,
+                keyframes: clean,
+            });
         }
-        let msg = if regions_total > 0 { t("auto.ducked").replace("{n}", &regions_total.to_string()) } else { t("auto.noSpeech") };
-        if edits.is_empty() { DialogDone::Toast(msg) } else { DialogDone::Edit(Box::new(Edit::Batch { edits }), Some(msg)) }
+        let msg = if regions_total > 0 {
+            t("auto.ducked").replace("{n}", &regions_total.to_string())
+        } else {
+            t("auto.noSpeech")
+        };
+        if edits.is_empty() {
+            DialogDone::Toast(msg)
+        } else {
+            DialogDone::Edit(Box::new(Edit::Batch { edits }), Some(msg))
+        }
     });
 }
 
@@ -214,13 +334,42 @@ pub fn dialogs(ctx: &egui::Context, app: &mut MeldoriApp) {
         let mut pick = None;
         let close = frame(ctx, "adapt", &t("auto.adaptTitle"), 440.0, !busy, |ui| {
             muted(ui, t("auto.adaptHint"), 12.0);
-            for (k, title, hint) in [(0, "auto.blur", "auto.blurHint"), (1, "auto.fill", "auto.fillHint"), (2, "auto.keep", "auto.keepHint")] {
+            for (k, title, hint) in [
+                (0, "auto.blur", "auto.blurHint"),
+                (1, "auto.fill", "auto.fillHint"),
+                (2, "auto.keep", "auto.keepHint"),
+            ] {
                 let w = ui.available_width();
                 let (r, resp) = ui.allocate_exact_size(egui::vec2(w, 52.0), egui::Sense::click());
                 let p = ui.painter();
-                p.rect(r, egui::CornerRadius::same(10), theme::BUTTON, egui::Stroke::new(1.0, if resp.hovered() { theme::ACCENT } else { theme::BORDER }), egui::StrokeKind::Inside);
-                p.text(r.left_top() + egui::vec2(12.0, 10.0), egui::Align2::LEFT_TOP, t(title), theme::semibold(14.0), theme::TEXT);
-                p.text(r.left_top() + egui::vec2(12.0, 30.0), egui::Align2::LEFT_TOP, t(hint), theme::font(12.0), theme::MUTED);
+                p.rect(
+                    r,
+                    egui::CornerRadius::same(10),
+                    theme::BUTTON,
+                    egui::Stroke::new(
+                        1.0,
+                        if resp.hovered() {
+                            theme::ACCENT
+                        } else {
+                            theme::BORDER
+                        },
+                    ),
+                    egui::StrokeKind::Inside,
+                );
+                p.text(
+                    r.left_top() + egui::vec2(12.0, 10.0),
+                    egui::Align2::LEFT_TOP,
+                    t(title),
+                    theme::semibold(14.0),
+                    theme::TEXT,
+                );
+                p.text(
+                    r.left_top() + egui::vec2(12.0, 30.0),
+                    egui::Align2::LEFT_TOP,
+                    t(hint),
+                    theme::font(12.0),
+                    theme::MUTED,
+                );
                 if resp.clicked() && !busy {
                     pick = Some(k);
                 }
@@ -246,29 +395,44 @@ pub fn dialogs(ctx: &egui::Context, app: &mut MeldoriApp) {
         let mut cancel = false;
         let close = frame(ctx, "duck", &t("auto.duckTitle"), 420.0, true, |ui| {
             let w = ui.available_width();
-            field(ui, &format!("{}  {} dB", t("auto.duckAmount"), o.amount), |ui| {
-                if let (_, Some(v)) = slider(ui, o.amount, 3.0, 30.0, w) {
-                    o.amount = v.round();
-                }
-            });
+            field(
+                ui,
+                &format!("{}  {} dB", t("auto.duckAmount"), o.amount),
+                |ui| {
+                    if let (_, Some(v)) = slider(ui, o.amount, 3.0, 30.0, w) {
+                        o.amount = v.round();
+                    }
+                },
+            );
             field(ui, &t("auto.duckSens"), |ui| {
                 let vals = [90u8, 60, 35];
-                let opts: Vec<String> = ["auto.sensLow", "auto.sensMid", "auto.sensHigh"].iter().map(|k| t(k)).collect();
+                let opts: Vec<String> = ["auto.sensLow", "auto.sensMid", "auto.sensHigh"]
+                    .iter()
+                    .map(|k| t(k))
+                    .collect();
                 let cur = vals.iter().position(|v| *v == o.threshold).unwrap_or(1);
                 if let Some(i) = select(ui, "sens", cur, &opts, w - 8.0) {
                     o.threshold = vals[i];
                 }
             });
-            field(ui, &format!("{}  {:.2} s", t("auto.duckAttack"), o.attack), |ui| {
-                if let (_, Some(v)) = slider(ui, o.attack, 0.05, 1.5, w) {
-                    o.attack = (v / 0.05).round() * 0.05;
-                }
-            });
-            field(ui, &format!("{}  {:.2} s", t("auto.duckRelease"), o.release), |ui| {
-                if let (_, Some(v)) = slider(ui, o.release, 0.1, 3.0, w) {
-                    o.release = (v / 0.05).round() * 0.05;
-                }
-            });
+            field(
+                ui,
+                &format!("{}  {:.2} s", t("auto.duckAttack"), o.attack),
+                |ui| {
+                    if let (_, Some(v)) = slider(ui, o.attack, 0.05, 1.5, w) {
+                        o.attack = (v / 0.05).round() * 0.05;
+                    }
+                },
+            );
+            field(
+                ui,
+                &format!("{}  {:.2} s", t("auto.duckRelease"), o.release),
+                |ui| {
+                    if let (_, Some(v)) = slider(ui, o.release, 0.1, 3.0, w) {
+                        o.release = (v / 0.05).round() * 0.05;
+                    }
+                },
+            );
             ui.horizontal(|ui| {
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     if primary(ui, t("auto.apply"), true).clicked() {

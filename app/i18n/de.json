@@ -59,6 +59,8 @@
   "plugins.errors": "{n} Plugin(s) nicht geladen",
   "plugins.safeMode": "Abgesicherter Modus: Meldori ist zuletzt abgestürzt, eigene Plugins sind diesmal aus.",
   "plugins.selectClip": "Wähle zuerst einen Clip aus.",
+  "inspector.groupImage": "Bild",
+  "inspector.groupSound": "Ton",
   "inspector.effects": "Effekte",
   "inspector.noEffects": "Keine Effekte. Ziehe einen aus „Effekte“ auf den Clip.",
   "inspector.enabled": "Ein/Aus",

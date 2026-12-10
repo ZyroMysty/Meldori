@@ -6,11 +6,11 @@ use crate::theme::{self, ACCENT, BORDER, MUTED, PANEL, TEXT};
 use crate::timeline::Timeline;
 use crate::widgets::{Btn, Look, ellipsize, format_time};
 use editor_core::project::{Clip, Edit, MediaAsset, PasteItem, TrackKind};
-use editor_host::settings::AppSettings;
-use std::cell::RefCell;
 use editor_core::time::{TICKS_PER_SECOND, Time};
+use editor_host::settings::AppSettings;
 use editor_host::{Host, ProjectView};
 use egui::{Align2, Color32, CornerRadius, Frame, Margin, Rect, Sense, Stroke, Ui, pos2, vec2};
+use std::cell::RefCell;
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -29,10 +29,16 @@ pub enum SideTab {
 /// Etwas, das gerade mit der Maus gezogen wird (Medien aus der Seitenleiste).
 #[derive(Clone)]
 pub enum Dragged {
-    Media { id: String, name: String, video: bool },
+    Media {
+        id: String,
+        name: String,
+        video: bool,
+    },
     /// Textvorlage (Index in [`crate::library::presets`])
     Text { preset: usize, name: String },
-    Plugin { plugin: editor_host::plugins::PluginInfo },
+    Plugin {
+        plugin: editor_host::plugins::PluginInfo,
+    },
 }
 
 pub enum Thumb {
@@ -43,16 +49,23 @@ pub enum Thumb {
 
 /// Hauptfenster als Elternfenster für Dialoge (sonst ist Meldori danach nicht mehr aktiv).
 #[derive(Clone, Copy)]
-pub struct Parent(raw_window_handle::RawWindowHandle, raw_window_handle::RawDisplayHandle);
+pub struct Parent(
+    raw_window_handle::RawWindowHandle,
+    raw_window_handle::RawDisplayHandle,
+);
 
 impl raw_window_handle::HasWindowHandle for Parent {
-    fn window_handle(&self) -> Result<raw_window_handle::WindowHandle<'_>, raw_window_handle::HandleError> {
+    fn window_handle(
+        &self,
+    ) -> Result<raw_window_handle::WindowHandle<'_>, raw_window_handle::HandleError> {
         // SAFETY: das Hauptfenster lebt so lange wie die App
         Ok(unsafe { raw_window_handle::WindowHandle::borrow_raw(self.0) })
     }
 }
 impl raw_window_handle::HasDisplayHandle for Parent {
-    fn display_handle(&self) -> Result<raw_window_handle::DisplayHandle<'_>, raw_window_handle::HandleError> {
+    fn display_handle(
+        &self,
+    ) -> Result<raw_window_handle::DisplayHandle<'_>, raw_window_handle::HandleError> {
         // SAFETY: wie oben
         Ok(unsafe { raw_window_handle::DisplayHandle::borrow_raw(self.1) })
     }
@@ -155,18 +168,33 @@ pub struct MeldoriApp {
 }
 
 impl MeldoriApp {
-    pub fn new(cc: &eframe::CreationContext, host: Arc<Host>, events: Receiver<(String, serde_json::Value)>) -> Self {
+    pub fn new(
+        cc: &eframe::CreationContext,
+        host: Arc<Host>,
+        events: Receiver<(String, serde_json::Value)>,
+    ) -> Self {
         let view = host.project_view();
         let (thumb_tx, thumb_rx) = channel();
-        let logo = image::load_from_memory(include_bytes!("../icons/128x128.png")).ok().map(|i| {
-            let i = i.resize_exact(52, 52, image::imageops::FilterType::Lanczos3).to_rgba8();
-            cc.egui_ctx.load_texture("logo", egui::ColorImage::from_rgba_unmultiplied([52, 52], &i), egui::TextureOptions::LINEAR)
-        });
+        let logo = image::load_from_memory(include_bytes!("../icons/128x128.png"))
+            .ok()
+            .map(|i| {
+                let i = i
+                    .resize_exact(52, 52, image::imageops::FilterType::Lanczos3)
+                    .to_rgba8();
+                cc.egui_ctx.load_texture(
+                    "logo",
+                    egui::ColorImage::from_rgba_unmultiplied([52, 52], &i),
+                    egui::TextureOptions::LINEAR,
+                )
+            });
         host.plugins.clear_lock();
         let settings = host.settings.get();
         crate::i18n::init(settings.language.as_deref());
         let plugins = editor_host::plugins::plugins_list(&host.plugins).plugins;
-        let overview = RefCell::new(crate::overview::Overview::new(host.clone(), cc.egui_ctx.clone()));
+        let overview = RefCell::new(crate::overview::Overview::new(
+            host.clone(),
+            cc.egui_ctx.clone(),
+        ));
         let (dialog_tx, dialog_rx) = channel();
         Self {
             parent: None,
@@ -276,7 +304,14 @@ impl MeldoriApp {
 
     fn after_change(&mut self) {
         // Ausgewählte Clips, die es nicht mehr gibt, abwählen
-        let ids: Vec<&str> = self.view.project.timeline.tracks.iter().flat_map(|t| t.clips.iter().map(|c| c.id.as_str())).collect();
+        let ids: Vec<&str> = self
+            .view
+            .project
+            .timeline
+            .tracks
+            .iter()
+            .flat_map(|t| t.clips.iter().map(|c| c.id.as_str()))
+            .collect();
         self.selection.retain(|s| ids.contains(&s.as_str()));
         self.last_activity = Instant::now();
     }
@@ -306,7 +341,11 @@ impl MeldoriApp {
         if self.duration() <= 0.0 {
             return;
         }
-        let _ = if self.playing { self.host.playback.pause() } else { self.host.playback.play() };
+        let _ = if self.playing {
+            self.host.playback.pause()
+        } else {
+            self.host.playback.play()
+        };
         self.playing = !self.playing;
     }
 
@@ -317,7 +356,16 @@ impl MeldoriApp {
         let r = self.host.import_media(paths);
         self.view = r.view;
         if !r.failed.is_empty() {
-            let names: Vec<String> = r.failed.iter().map(|f| f.path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()).collect();
+            let names: Vec<String> = r
+                .failed
+                .iter()
+                .map(|f| {
+                    f.path
+                        .file_name()
+                        .map(|n| n.to_string_lossy().into_owned())
+                        .unwrap_or_default()
+                })
+                .collect();
             self.toast(format!("{} {}", t("media.failed"), names.join(", ")));
         }
         r.imported
@@ -335,11 +383,17 @@ impl MeldoriApp {
         });
     }
 
-    pub fn spawn_dialog_pub(&mut self, f: impl FnOnce(Option<Parent>) -> Option<DialogDone> + Send + 'static) {
+    pub fn spawn_dialog_pub(
+        &mut self,
+        f: impl FnOnce(Option<Parent>) -> Option<DialogDone> + Send + 'static,
+    ) {
         self.spawn_dialog(f)
     }
 
-    fn spawn_dialog(&mut self, f: impl FnOnce(Option<Parent>) -> Option<DialogDone> + Send + 'static) {
+    fn spawn_dialog(
+        &mut self,
+        f: impl FnOnce(Option<Parent>) -> Option<DialogDone> + Send + 'static,
+    ) {
         if self.dialog_open {
             return;
         }
@@ -355,8 +409,14 @@ impl MeldoriApp {
     fn pick_files(&mut self) {
         let filter = t("media.filter");
         self.spawn_dialog(move |parent| {
-            let exts = ["mp4", "mov", "mkv", "webm", "avi", "m4v", "mp3", "wav", "m4a", "aac", "flac", "ogg", "opus", "png", "jpg", "jpeg", "webp", "gif", "bmp"];
-            file_dialog(parent).add_filter(filter, &exts).pick_files().map(DialogDone::Import)
+            let exts = [
+                "mp4", "mov", "mkv", "webm", "avi", "m4v", "mp3", "wav", "m4a", "aac", "flac",
+                "ogg", "opus", "png", "jpg", "jpeg", "webp", "gif", "bmp",
+            ];
+            file_dialog(parent)
+                .add_filter(filter, &exts)
+                .pick_files()
+                .map(DialogDone::Import)
         });
     }
 
@@ -380,14 +440,19 @@ impl MeldoriApp {
             if dirty && !confirm_discard(parent) {
                 return None;
             }
-            file_dialog(parent).add_filter("Meldori", &["meld"]).pick_file().map(DialogDone::Open)
+            file_dialog(parent)
+                .add_filter("Meldori", &["meld"])
+                .pick_file()
+                .map(DialogDone::Open)
         });
     }
 
     /// Projekt aus einer Datei öffnen (Doppelklick); fragt bei ungespeicherten Änderungen.
     fn open_path(&mut self, path: PathBuf) {
         if self.view.history.dirty {
-            self.spawn_dialog(move |parent| confirm_discard(parent).then_some(DialogDone::Open(path)));
+            self.spawn_dialog(move |parent| {
+                confirm_discard(parent).then_some(DialogDone::Open(path))
+            });
         } else {
             self.do_open(path);
         }
@@ -405,7 +470,13 @@ impl MeldoriApp {
 
     fn save_project(&mut self, save_as: bool) {
         if save_as || self.view.file.is_none() {
-            self.spawn_dialog(|parent| file_dialog(parent).add_filter("Meldori", &["meld"]).set_file_name("Projekt.meld").save_file().map(DialogDone::Save));
+            self.spawn_dialog(|parent| {
+                file_dialog(parent)
+                    .add_filter("Meldori", &["meld"])
+                    .set_file_name("Projekt.meld")
+                    .save_file()
+                    .map(DialogDone::Save)
+            });
         } else {
             self.do_save(None);
         }
@@ -413,16 +484,39 @@ impl MeldoriApp {
 
     /// Aktuelles Bild als PNG speichern (Dateidialog).
     pub fn save_png(&mut self) {
-        let name = self.view.file.as_ref().and_then(|f| f.file_stem()).map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| "Meldori".into());
-        self.spawn_dialog(move |parent| file_dialog(parent).add_filter("PNG", &["png"]).set_file_name(format!("{name}.png")).save_file().map(DialogDone::Png));
+        let name = self
+            .view
+            .file
+            .as_ref()
+            .and_then(|f| f.file_stem())
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_else(|| "Meldori".into());
+        self.spawn_dialog(move |parent| {
+            file_dialog(parent)
+                .add_filter("PNG", &["png"])
+                .set_file_name(format!("{name}.png"))
+                .save_file()
+                .map(DialogDone::Png)
+        });
     }
 
     /// Export starten: erst Dateiname wählen
     pub fn start_export(&mut self, tpl: editor_export::ExportSettings, ext: &'static str) {
-        let name = self.view.file.as_ref().and_then(|f| f.file_stem()).map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| "Meldori-Export".into());
+        let name = self
+            .view
+            .file
+            .as_ref()
+            .and_then(|f| f.file_stem())
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_else(|| "Meldori-Export".into());
         self.spawn_dialog(move |parent| {
-            let path = file_dialog(parent).add_filter(ext.to_uppercase(), &[ext]).set_file_name(format!("{name}.{ext}")).save_file()?;
-            Some(DialogDone::Export(Box::new(editor_export::ExportSettings { path, ..tpl })))
+            let path = file_dialog(parent)
+                .add_filter(ext.to_uppercase(), &[ext])
+                .set_file_name(format!("{name}.{ext}"))
+                .save_file()?;
+            Some(DialogDone::Export(Box::new(
+                editor_export::ExportSettings { path, ..tpl },
+            )))
         });
     }
 
@@ -443,7 +537,9 @@ impl MeldoriApp {
 
     /// Verfügbares Update laden, prüfen und installieren
     pub fn install_update(&mut self) {
-        let Some(a) = self.updater.available.clone() else { return };
+        let Some(a) = self.updater.available.clone() else {
+            return;
+        };
         self.updater.downloading = Some(0.0);
         let (tx, ctx, host) = (self.dialog_tx.clone(), self.ctx.clone(), self.host.clone());
         std::thread::spawn(move || {
@@ -462,26 +558,39 @@ impl MeldoriApp {
         if self.host.recovery_available() {
             let text = t("file.recover");
             self.spawn_dialog(move |parent| {
-                let d = rfd::MessageDialog::new().set_title("Meldori").set_description(text).set_buttons(rfd::MessageButtons::YesNo);
+                let d = rfd::MessageDialog::new()
+                    .set_title("Meldori")
+                    .set_description(text)
+                    .set_buttons(rfd::MessageButtons::YesNo);
                 let d = match &parent {
                     Some(p) => d.set_parent(p),
                     None => d,
                 };
-                Some(DialogDone::Recover(d.show() == rfd::MessageDialogResult::Yes))
+                Some(DialogDone::Recover(
+                    d.show() == rfd::MessageDialogResult::Yes,
+                ))
             });
         }
         if !self.settings.pro_hint_shown && !self.settings.pro_mode {
             self.toast(t("settings.proIntro"));
-            self.save_settings(AppSettings { pro_hint_shown: true, ..self.settings.clone() });
+            self.save_settings(AppSettings {
+                pro_hint_shown: true,
+                ..self.settings.clone()
+            });
         }
         self.apply_mcp();
         if self.settings.check_updates && !cfg!(debug_assertions) {
             self.check_update(true);
         }
         for f in self.host.take_pending_files() {
-            if f.extension().is_some_and(|e| e.eq_ignore_ascii_case("meld")) {
+            if f.extension()
+                .is_some_and(|e| e.eq_ignore_ascii_case("meld"))
+            {
                 self.do_open(f);
-            } else if f.extension().is_some_and(|e| e.eq_ignore_ascii_case("meldpack")) {
+            } else if f
+                .extension()
+                .is_some_and(|e| e.eq_ignore_ascii_case("meldpack"))
+            {
                 self.request_install(f);
             }
         }
@@ -550,12 +659,24 @@ impl MeldoriApp {
                     self.thumbs.insert(key, Thumb::None);
                     return None;
                 }
-                let (host, id, tx, ctx) = (self.host.clone(), m.id.clone(), self.thumb_tx.clone(), ctx.clone());
+                let (host, id, tx, ctx) = (
+                    self.host.clone(),
+                    m.id.clone(),
+                    self.thumb_tx.clone(),
+                    ctx.clone(),
+                );
                 std::thread::spawn(move || {
-                    let img = host.media_thumbnail(&id).ok().and_then(|jpeg| image::load_from_memory(&jpeg).ok()).map(|i| {
-                        let i = i.to_rgba8();
-                        egui::ColorImage::from_rgba_unmultiplied([i.width() as usize, i.height() as usize], &i)
-                    });
+                    let img = host
+                        .media_thumbnail(&id)
+                        .ok()
+                        .and_then(|jpeg| image::load_from_memory(&jpeg).ok())
+                        .map(|i| {
+                            let i = i.to_rgba8();
+                            egui::ColorImage::from_rgba_unmultiplied(
+                                [i.width() as usize, i.height() as usize],
+                                &i,
+                            )
+                        });
                     let _ = tx.send((key, img));
                     ctx.request_repaint();
                 });
@@ -568,7 +689,10 @@ impl MeldoriApp {
 
     fn poll(&mut self, ctx: &egui::Context) {
         while let Ok(done) = self.dialog_rx.try_recv() {
-            if !matches!(done, Some(DialogDone::Edit(..)) | Some(DialogDone::Toast(_))) {
+            if !matches!(
+                done,
+                Some(DialogDone::Edit(..)) | Some(DialogDone::Toast(_))
+            ) {
                 self.dialog_open = false;
             }
             match done {
@@ -579,7 +703,11 @@ impl MeldoriApp {
                 Some(DialogDone::Open(p)) => self.do_open(p),
                 Some(DialogDone::Save(p)) => self.do_save(Some(p)),
                 Some(DialogDone::Export(s)) => {
-                    self.exporting = crate::dialogs::Exporting { open: true, running: true, ..Default::default() };
+                    self.exporting = crate::dialogs::Exporting {
+                        open: true,
+                        running: true,
+                        ..Default::default()
+                    };
                     if let Err(e) = self.host.export_start(*s) {
                         self.exporting.running = false;
                         self.exporting.error = Some(e);
@@ -667,7 +795,12 @@ impl MeldoriApp {
         if self.handoff_check.elapsed() > Duration::from_millis(500) {
             self.handoff_check = Instant::now();
             for f in crate::instance::take_handoff(&self.host.paths.data) {
-                match f.extension().and_then(|e| e.to_str()).map(|e| e.to_ascii_lowercase()).as_deref() {
+                match f
+                    .extension()
+                    .and_then(|e| e.to_str())
+                    .map(|e| e.to_ascii_lowercase())
+                    .as_deref()
+                {
                     Some("meld") => self.open_path(f),
                     Some("meldpack") => self.request_install(f),
                     _ => {}
@@ -675,11 +808,17 @@ impl MeldoriApp {
             }
         }
         while let Ok((name, payload)) = self.events.try_recv() {
-            let clip = payload.get("clipId").and_then(|v| v.as_str()).map(str::to_string);
+            let clip = payload
+                .get("clipId")
+                .and_then(|v| v.as_str())
+                .map(str::to_string);
             match name.as_str() {
                 "reverse-progress" => {
                     if let Some(id) = clip {
-                        let (d, tot) = (payload["done"].as_f64().unwrap_or(0.0), payload["total"].as_f64().unwrap_or(1.0).max(1.0));
+                        let (d, tot) = (
+                            payload["done"].as_f64().unwrap_or(0.0),
+                            payload["total"].as_f64().unwrap_or(1.0).max(1.0),
+                        );
                         self.clip_jobs.insert(id, (d / tot) as f32);
                     }
                 }
@@ -709,8 +848,14 @@ impl MeldoriApp {
                 }
                 "link-done" => {
                     self.view = self.host.project_view();
-                    let err = payload.get("error").and_then(|e| e.as_str()).map(str::to_string);
-                    let n = payload.get("imported").and_then(|v| v.as_array()).map_or(0, |a| a.len());
+                    let err = payload
+                        .get("error")
+                        .and_then(|e| e.as_str())
+                        .map(str::to_string);
+                    let n = payload
+                        .get("imported")
+                        .and_then(|v| v.as_array())
+                        .map_or(0, |a| a.len());
                     match (&mut self.link, err) {
                         (Some(l), Some(e)) if !e.contains("abgebrochen") => {
                             l.progress = None;
@@ -729,8 +874,12 @@ impl MeldoriApp {
                     self.after_change();
                 }
                 "update-progress" => self.updater.downloading = payload.as_f64().map(|f| f as f32),
-                "export-progress" | "export-done" | "export-error" => self.exporting.event(&name, &payload),
-                "subtitles-progress" | "subtitles-done" | "model-progress" | "model-done" => self.subtitles_event(&name, &payload),
+                "export-progress" | "export-done" | "export-error" => {
+                    self.exporting.event(&name, &payload)
+                }
+                "subtitles-progress" | "subtitles-done" | "model-progress" | "model-done" => {
+                    self.subtitles_event(&name, &payload)
+                }
                 "png-done" => match payload.as_str() {
                     Some(e) => self.toast(e.to_string()),
                     None => self.toast(t("export.pngSaved")),
@@ -749,10 +898,26 @@ impl MeldoriApp {
             self.toast = None;
         }
         // Dateien aus dem Explorer: importieren; über der Timeline dort ablegen
-        let mut dropped: Vec<PathBuf> = ctx.input(|i| i.raw.dropped_files.iter().map(|f| f.path().to_path_buf()).collect());
-        if let Some(pack) = dropped.iter().find(|p| p.extension().is_some_and(|e| e.eq_ignore_ascii_case("meldpack"))).cloned() {
+        let mut dropped: Vec<PathBuf> = ctx.input(|i| {
+            i.raw
+                .dropped_files
+                .iter()
+                .map(|f| f.path().to_path_buf())
+                .collect()
+        });
+        if let Some(pack) = dropped
+            .iter()
+            .find(|p| {
+                p.extension()
+                    .is_some_and(|e| e.eq_ignore_ascii_case("meldpack"))
+            })
+            .cloned()
+        {
             self.request_install(pack);
-            dropped.retain(|p| !p.extension().is_some_and(|e| e.eq_ignore_ascii_case("meldpack")));
+            dropped.retain(|p| {
+                !p.extension()
+                    .is_some_and(|e| e.eq_ignore_ascii_case("meldpack"))
+            });
         }
         if !dropped.is_empty() {
             let pos = ctx.input(|i| i.pointer.latest_pos());
@@ -811,14 +976,19 @@ impl MeldoriApp {
             self.new_project();
         }
         // Eingefügter Text, der ein Link ist → Link importieren
-        let pasted = ctx.input(|i| i.events.iter().find_map(|e| match e {
-            egui::Event::Paste(s) if s.trim().starts_with("http") => Some(s.trim().to_string()),
-            _ => None,
-        }));
+        let pasted = ctx.input(|i| {
+            i.events.iter().find_map(|e| match e {
+                egui::Event::Paste(s) if s.trim().starts_with("http") => Some(s.trim().to_string()),
+                _ => None,
+            })
+        });
         if let Some(url) = pasted
             && self.link.is_none()
         {
-            self.link = Some(LinkUi { url, ..Default::default() });
+            self.link = Some(LinkUi {
+                url,
+                ..Default::default()
+            });
             return;
         }
         let ctrl = Modifiers::CTRL;
@@ -835,7 +1005,8 @@ impl MeldoriApp {
                 i.consume_key(Modifiers::SHIFT, Key::ArrowRight),
                 i.consume_key(Modifiers::NONE, Key::Home),
                 i.consume_key(Modifiers::NONE, Key::End),
-                i.consume_key(Modifiers::NONE, Key::Plus) || i.consume_key(Modifiers::NONE, Key::Equals),
+                i.consume_key(Modifiers::NONE, Key::Plus)
+                    || i.consume_key(Modifiers::NONE, Key::Equals),
                 i.consume_key(Modifiers::NONE, Key::Minus),
                 i.consume_key(Modifiers::SHIFT, Key::Delete),
                 i.consume_key(Modifiers::NONE, Key::Backspace),
@@ -891,16 +1062,40 @@ impl MeldoriApp {
     // ------------------------------------------------------------ Zwischenablage
 
     fn selected_items(&self) -> Vec<PasteItem> {
-        self.view.project.timeline.tracks.iter().flat_map(|t| t.clips.iter().filter(|c| self.selection.contains(&c.id)).map(|c| PasteItem { track_id: t.id.clone(), clip: c.clone() })).collect()
+        self.view
+            .project
+            .timeline
+            .tracks
+            .iter()
+            .flat_map(|t| {
+                t.clips
+                    .iter()
+                    .filter(|c| self.selection.contains(&c.id))
+                    .map(|c| PasteItem {
+                        track_id: t.id.clone(),
+                        clip: c.clone(),
+                    })
+            })
+            .collect()
     }
 
     fn all_clip_ids(&self) -> Vec<String> {
-        self.view.project.timeline.tracks.iter().flat_map(|t| t.clips.iter().map(|c| c.id.clone())).collect()
+        self.view
+            .project
+            .timeline
+            .tracks
+            .iter()
+            .flat_map(|t| t.clips.iter().map(|c| c.id.clone()))
+            .collect()
     }
 
     /// Nach einer Bearbeitung: die neu entstandenen Clips auswählen.
     fn select_new(&mut self, before: &[String]) {
-        let added: Vec<String> = self.all_clip_ids().into_iter().filter(|id| !before.contains(id)).collect();
+        let added: Vec<String> = self
+            .all_clip_ids()
+            .into_iter()
+            .filter(|id| !before.contains(id))
+            .collect();
         if !added.is_empty() {
             self.selection = added;
         }
@@ -931,7 +1126,11 @@ impl MeldoriApp {
         }
         let before = self.all_clip_ids();
         let start = Time(at.unwrap_or((self.playhead * TICKS_PER_SECOND as f64) as i64));
-        if self.edit(Edit::PasteClips { items: self.clipboard.clone(), start, target_track }) {
+        if self.edit(Edit::PasteClips {
+            items: self.clipboard.clone(),
+            start,
+            target_track,
+        }) {
             self.select_new(&before);
         }
     }
@@ -939,9 +1138,15 @@ impl MeldoriApp {
     /// Auswahl direkt hinter sich selbst kopieren.
     pub fn duplicate(&mut self) {
         let items = self.selected_items();
-        let Some(end) = items.iter().map(|i| i.clip.end()).max() else { return };
+        let Some(end) = items.iter().map(|i| i.clip.end()).max() else {
+            return;
+        };
         let before = self.all_clip_ids();
-        if self.edit(Edit::PasteClips { items, start: end, target_track: None }) {
+        if self.edit(Edit::PasteClips {
+            items,
+            start: end,
+            target_track: None,
+        }) {
             self.select_new(&before);
         }
     }
@@ -955,7 +1160,10 @@ impl MeldoriApp {
             return;
         }
         let ids = self.selection.clone();
-        if self.edit(Edit::DeleteClips { clip_ids: ids, ripple }) {
+        if self.edit(Edit::DeleteClips {
+            clip_ids: ids,
+            ripple,
+        }) {
             self.selection.clear();
         }
     }
@@ -977,20 +1185,51 @@ impl MeldoriApp {
 
     /// Abspielkopf um Bilder verschieben.
     pub fn step(&mut self, frames: i64) {
-        let fd = self.view.project.settings.frame_rate.frame_duration().map_or(1.0 / 30.0, |d| d.as_seconds_f64());
+        let fd = self
+            .view
+            .project
+            .settings
+            .frame_rate
+            .frame_duration()
+            .map_or(1.0 / 30.0, |d| d.as_seconds_f64());
         self.seek(self.playhead + frames as f64 * fd);
     }
 
     pub fn selected_clips(&self) -> Vec<Clip> {
-        self.view.project.timeline.tracks.iter().flat_map(|t| t.clips.iter()).filter(|c| self.selection.contains(&c.id)).cloned().collect()
+        self.view
+            .project
+            .timeline
+            .tracks
+            .iter()
+            .flat_map(|t| t.clips.iter())
+            .filter(|c| self.selection.contains(&c.id))
+            .cloned()
+            .collect()
     }
 
     /// Clips unter dem Abspielkopf teilen (ausgewählte, sonst alle).
     pub fn split(&mut self) {
         let at = Time::from_seconds_f64(self.playhead);
-        let all = self.view.project.timeline.tracks.iter().flat_map(|t| t.clips.iter());
-        let pool: Vec<_> = if self.selection.is_empty() { all.collect() } else { all.filter(|c| self.selection.contains(&c.id)).collect() };
-        let edits: Vec<Edit> = pool.iter().filter(|c| c.start < at && at < c.end()).map(|c| Edit::SplitClip { clip_id: c.id.clone(), at }).collect();
+        let all = self
+            .view
+            .project
+            .timeline
+            .tracks
+            .iter()
+            .flat_map(|t| t.clips.iter());
+        let pool: Vec<_> = if self.selection.is_empty() {
+            all.collect()
+        } else {
+            all.filter(|c| self.selection.contains(&c.id)).collect()
+        };
+        let edits: Vec<Edit> = pool
+            .iter()
+            .filter(|c| c.start < at && at < c.end())
+            .map(|c| Edit::SplitClip {
+                clip_id: c.id.clone(),
+                at,
+            })
+            .collect();
         if edits.is_empty() {
             self.toast(t("timeline.nothingToSplit"));
         } else {
@@ -1006,54 +1245,135 @@ impl MeldoriApp {
             if let Some(logo) = &self.logo {
                 ui.add(egui::Image::new((logo.id(), vec2(26.0, 26.0))));
             }
-            ui.label(egui::RichText::new("Meldori").font(theme::semibold(16.0)).color(TEXT));
-            let name = self.view.file.as_ref().and_then(|f| f.file_name()).map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| t("file.untitled"));
+            ui.label(
+                egui::RichText::new("Meldori")
+                    .font(theme::semibold(16.0))
+                    .color(TEXT),
+            );
+            let name = self
+                .view
+                .file
+                .as_ref()
+                .and_then(|f| f.file_name())
+                .map(|n| n.to_string_lossy().into_owned())
+                .unwrap_or_else(|| t("file.untitled"));
             let dirty = if self.view.history.dirty { "• " } else { "" };
-            ui.label(egui::RichText::new(format!("{dirty}{name}")).font(theme::font(13.0)).color(MUTED));
+            ui.label(
+                egui::RichText::new(format!("{dirty}{name}"))
+                    .font(theme::font(13.0))
+                    .color(MUTED),
+            );
             ui.add_space(8.0 - 10.0 + 10.0 - 4.0);
             ui.spacing_mut().item_spacing.x = 6.0;
             if Btn::new(t("file.new")).tooltip("Strg+N").show(ui).clicked() {
                 self.new_project();
             }
-            if Btn::new(t("file.open")).tooltip("Strg+O").show(ui).clicked() {
+            if Btn::new(t("file.open"))
+                .tooltip("Strg+O")
+                .show(ui)
+                .clicked()
+            {
                 self.open_project();
             }
-            if Btn::new(t("file.save")).tooltip("Strg+S").show(ui).clicked() {
+            if Btn::new(t("file.save"))
+                .tooltip("Strg+S")
+                .show(ui)
+                .clicked()
+            {
                 self.save_project(false);
             }
             // Trenner
             let (r, _) = ui.allocate_exact_size(vec2(9.0, 20.0), Sense::hover());
-            ui.painter().rect_filled(Rect::from_center_size(r.center(), vec2(1.0, 20.0)), CornerRadius::ZERO, BORDER);
+            ui.painter().rect_filled(
+                Rect::from_center_size(r.center(), vec2(1.0, 20.0)),
+                CornerRadius::ZERO,
+                BORDER,
+            );
             let h = self.view.history.clone();
-            if Btn::new("↶").font(theme::font(17.0)).pad(12.0, 3.0).enabled(h.undo.is_some()).tooltip(format!("{}: {} (Strg+Z)", t("edit.undo"), h.undo.unwrap_or("–"))).show(ui).clicked() {
+            if Btn::new("↶")
+                .font(theme::font(17.0))
+                .pad(12.0, 3.0)
+                .enabled(h.undo.is_some())
+                .tooltip(format!(
+                    "{}: {} (Strg+Z)",
+                    t("edit.undo"),
+                    h.undo.unwrap_or("–")
+                ))
+                .show(ui)
+                .clicked()
+            {
                 self.undo();
             }
-            if Btn::new("↷").font(theme::font(17.0)).pad(12.0, 3.0).enabled(h.redo.is_some()).tooltip(format!("{}: {} (Strg+Y)", t("edit.redo"), h.redo.unwrap_or("–"))).show(ui).clicked() {
+            if Btn::new("↷")
+                .font(theme::font(17.0))
+                .pad(12.0, 3.0)
+                .enabled(h.redo.is_some())
+                .tooltip(format!(
+                    "{}: {} (Strg+Y)",
+                    t("edit.redo"),
+                    h.redo.unwrap_or("–")
+                ))
+                .show(ui)
+                .clicked()
+            {
                 self.redo();
             }
-            if Btn::new("✂").tooltip(format!("{} (S)", t("edit.split"))).show(ui).clicked() {
+            if Btn::new("✂")
+                .tooltip(format!("{} (S)", t("edit.split")))
+                .show(ui)
+                .clicked()
+            {
                 self.split();
             }
             // rechte Seite
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 ui.spacing_mut().item_spacing.x = 10.0;
-                if Btn::new("⚙").tooltip(t("settings.title")).show(ui).clicked() {
+                if Btn::new("⚙")
+                    .tooltip(t("settings.title"))
+                    .show(ui)
+                    .clicked()
+                {
                     self.settings_open = true;
                 }
-                let export_label = if self.exporting.running && self.exporting.progress.is_some() { format!("{} {} %", t("export.title"), self.exporting.percent()) } else { t("export.button") };
-                if Btn::new(export_label).look(Look::Primary).show(ui).clicked() {
+                let export_label = if self.exporting.running && self.exporting.progress.is_some() {
+                    format!("{} {} %", t("export.title"), self.exporting.percent())
+                } else {
+                    t("export.button")
+                };
+                if Btn::new(export_label)
+                    .look(Look::Primary)
+                    .show(ui)
+                    .clicked()
+                {
                     self.exporting.open = true;
                 }
                 if let Some(a) = &self.updater.available
                     && !self.updater.dialog
-                    && Btn::new(t("update.badge").replace("{v}", &a.version)).look(Look::Primary).show(ui).clicked()
+                    && Btn::new(t("update.badge").replace("{v}", &a.version))
+                        .look(Look::Primary)
+                        .show(ui)
+                        .clicked()
                 {
                     self.updater.dialog = true;
                 }
-                let dot = self.plugin_ui.catalog.as_ref().is_some_and(|c| !c.updates.is_empty());
-                let r = Btn::new(t("plugins.button")).tooltip(if dot { t("catalog.updatesAvailable") } else { String::new() }).show(ui);
+                let dot = self
+                    .plugin_ui
+                    .catalog
+                    .as_ref()
+                    .is_some_and(|c| !c.updates.is_empty());
+                let r = Btn::new(t("plugins.button"))
+                    .tooltip(if dot {
+                        t("catalog.updatesAvailable")
+                    } else {
+                        String::new()
+                    })
+                    .show(ui);
                 if dot {
-                    ui.painter().circle_filled(pos2(r.rect.right() - 9.0, r.rect.center().y), 3.5, theme::BAD);
+                    ui.painter().circle_filled(
+                        pos2(r.rect.right() - 9.0, r.rect.center().y),
+                        3.5,
+                        theme::BAD,
+                    );
                 }
                 if r.clicked() {
                     self.plugin_manager_open = true;
@@ -1067,7 +1387,11 @@ impl MeldoriApp {
     fn format_selects(&mut self, ui: &mut Ui) {
         let s = &self.view.project.settings;
         let fps = s.frame_rate.num as f64 / s.frame_rate.den as f64;
-        let fps_label = if (fps - fps.round()).abs() < 0.01 { format!("{} fps", fps.round()) } else { format!("{fps:.2} fps") };
+        let fps_label = if (fps - fps.round()).abs() < 0.01 {
+            format!("{} fps", fps.round())
+        } else {
+            format!("{fps:.2} fps")
+        };
         let (w, h) = (s.width, s.height);
         let ratio = match (w * 9 == h * 16, w * 16 == h * 9, w == h, w * 5 == h * 4) {
             (true, ..) => "16:9",
@@ -1079,14 +1403,49 @@ impl MeldoriApp {
         ui.spacing_mut().item_spacing.x = 4.0;
         let fr = s.frame_rate;
         if select_like(ui, &fps_label, 80.0).clicked() {
-            let rates: [(&str, u32, u32); 6] = [("24", 24, 1), ("25", 25, 1), ("29,97", 30000, 1001), ("30", 30, 1), ("50", 50, 1), ("60", 60, 1)];
-            let items = rates.iter().map(|&(n, num, den)| crate::menu::Item::act(format!("{n} fps"), move |a: &mut MeldoriApp| a.set_format(w, h, num, den)).checked(fr.num == num && fr.den == den)).collect();
+            let rates: [(&str, u32, u32); 6] = [
+                ("24", 24, 1),
+                ("25", 25, 1),
+                ("29,97", 30000, 1001),
+                ("30", 30, 1),
+                ("50", 50, 1),
+                ("60", 60, 1),
+            ];
+            let items = rates
+                .iter()
+                .map(|&(n, num, den)| {
+                    crate::menu::Item::act(format!("{n} fps"), move |a: &mut MeldoriApp| {
+                        a.set_format(w, h, num, den)
+                    })
+                    .checked(fr.num == num && fr.den == den)
+                })
+                .collect();
             self.menu_below(ui, items);
         }
-        let label = if ratio.is_empty() { format!("{w}×{h}") } else { format!("{ratio} · {w}×{h}") };
+        let label = if ratio.is_empty() {
+            format!("{w}×{h}")
+        } else {
+            format!("{ratio} · {w}×{h}")
+        };
         if select_like(ui, &label, 126.0).clicked() {
-            let formats: [(&str, u32, u32); 6] = [("16:9", 1920, 1080), ("9:16", 1080, 1920), ("1:1", 1080, 1080), ("4:5", 1080, 1350), ("4:3", 1440, 1080), ("21:9", 2560, 1080)];
-            let items = formats.iter().map(|&(n, fw, fh)| crate::menu::Item::act(format!("{n} · {fw}×{fh}"), move |a: &mut MeldoriApp| a.set_format(fw, fh, fr.num, fr.den)).checked(fw == w && fh == h)).collect();
+            let formats: [(&str, u32, u32); 6] = [
+                ("16:9", 1920, 1080),
+                ("9:16", 1080, 1920),
+                ("1:1", 1080, 1080),
+                ("4:5", 1080, 1350),
+                ("4:3", 1440, 1080),
+                ("21:9", 2560, 1080),
+            ];
+            let items = formats
+                .iter()
+                .map(|&(n, fw, fh)| {
+                    crate::menu::Item::act(
+                        format!("{n} · {fw}×{fh}"),
+                        move |a: &mut MeldoriApp| a.set_format(fw, fh, fr.num, fr.den),
+                    )
+                    .checked(fw == w && fh == h)
+                })
+                .collect();
             self.menu_below(ui, items);
         }
     }
@@ -1094,7 +1453,10 @@ impl MeldoriApp {
     /// Menü unter dem zuletzt gezeichneten Element öffnen
     fn menu_below(&mut self, ui: &Ui, items: Vec<crate::menu::Item>) {
         let r = ui.min_rect();
-        let pos = ui.ctx().input(|i| i.pointer.interact_pos()).map_or(r.left_bottom(), |p| pos2(p.x - 20.0, r.bottom() + 4.0));
+        let pos = ui
+            .ctx()
+            .input(|i| i.pointer.interact_pos())
+            .map_or(r.left_bottom(), |p| pos2(p.x - 20.0, r.bottom() + 4.0));
         self.menu = crate::menu::Menu::new(ui.ctx(), pos, items);
     }
 
@@ -1107,31 +1469,59 @@ impl MeldoriApp {
             Err(e) => return self.toast(e),
         }
         let p = &self.view.project;
-        let video = p.timeline.tracks.iter().any(|t| t.kind == TrackKind::Video && t.clips.iter().any(|c| crate::automatik::has_video(p, c)));
+        let video = p.timeline.tracks.iter().any(|t| {
+            t.kind == TrackKind::Video && t.clips.iter().any(|c| crate::automatik::has_video(p, c))
+        });
         if video && (before - w as f64 / h as f64).abs() > 0.01 {
             self.auto_ui.adapt = true;
         }
     }
 
     fn sidebar(&mut self, ui: &mut Ui) {
-        Frame::new().inner_margin(Margin { left: 10, right: 10, top: 10, bottom: 0 }).show(ui, |ui| {
-            ui.horizontal(|ui| {
-                ui.spacing_mut().item_spacing.x = 4.0;
-                let tabs = [(SideTab::Media, t("media.title")), (SideTab::Text, t("text.tab")), (SideTab::Effects, t("plugins.effects")), (SideTab::Transitions, t("plugins.transitions")), (SideTab::Audio, t("plugins.audio"))];
-                let w = (ui.available_width() - 4.0 * 4.0) / 5.0;
-                for (tab, label) in tabs {
-                    if Btn::new(label).font(theme::font(12.0)).pad(0.0, 5.0).min_width(w).look(Look::Tab { active: self.side_tab == tab }).show(ui).clicked() {
-                        self.side_tab = tab;
+        Frame::new()
+            .inner_margin(Margin {
+                left: 10,
+                right: 10,
+                top: 10,
+                bottom: 0,
+            })
+            .show(ui, |ui| {
+                ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = 4.0;
+                    let tabs = [
+                        (SideTab::Media, t("media.title")),
+                        (SideTab::Text, t("text.tab")),
+                        (SideTab::Effects, t("plugins.effects")),
+                        (SideTab::Transitions, t("plugins.transitions")),
+                        (SideTab::Audio, t("plugins.audio")),
+                    ];
+                    let w = (ui.available_width() - 4.0 * 4.0) / 5.0;
+                    for (tab, label) in tabs {
+                        if Btn::new(label)
+                            .font(theme::font(12.0))
+                            .pad(0.0, 5.0)
+                            .min_width(w)
+                            .look(Look::Tab {
+                                active: self.side_tab == tab,
+                            })
+                            .show(ui)
+                            .clicked()
+                        {
+                            self.side_tab = tab;
+                        }
                     }
-                }
+                });
             });
-        });
         match self.side_tab {
             SideTab::Media => self.media_pool(ui),
             SideTab::Text => {
-                egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
-                    Frame::new().inner_margin(Margin::symmetric(16, 12)).show(ui, |ui| self.text_library(ui));
-                });
+                egui::ScrollArea::vertical()
+                    .auto_shrink([false, false])
+                    .show(ui, |ui| {
+                        Frame::new()
+                            .inner_margin(Margin::symmetric(16, 12))
+                            .show(ui, |ui| self.text_library(ui));
+                    });
             }
             tab => {
                 let kind = match tab {
@@ -1139,16 +1529,27 @@ impl MeldoriApp {
                     SideTab::Transitions => editor_plugin_api::PluginKind::Transition,
                     _ => editor_plugin_api::PluginKind::AudioEffect,
                 };
-                egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
-                    Frame::new().inner_margin(Margin::symmetric(16, 12)).show(ui, |ui| self.plugin_browser(ui, kind, true));
-                });
+                egui::ScrollArea::vertical()
+                    .auto_shrink([false, false])
+                    .show(ui, |ui| {
+                        Frame::new()
+                            .inner_margin(Margin::symmetric(16, 12))
+                            .show(ui, |ui| self.plugin_browser(ui, kind, true));
+                    });
             }
         }
     }
 
     fn text_library(&mut self, ui: &mut Ui) {
         ui.spacing_mut().item_spacing.y = 8.0;
-        ui.add(egui::Label::new(egui::RichText::new(t("text.hint")).font(theme::font(12.0)).color(MUTED)).wrap());
+        ui.add(
+            egui::Label::new(
+                egui::RichText::new(t("text.hint"))
+                    .font(theme::font(12.0))
+                    .color(MUTED),
+            )
+            .wrap(),
+        );
         ui.spacing_mut().item_spacing.y = 6.0;
         for (i, p) in crate::library::presets().iter().enumerate() {
             let w = ui.available_width();
@@ -1158,7 +1559,10 @@ impl MeldoriApp {
                 crate::library::add_text_preset(self, p, None, None);
             }
             if resp.drag_started() {
-                self.dragged = Some(Dragged::Text { preset: i, name: p.label.clone() });
+                self.dragged = Some(Dragged::Text {
+                    preset: i,
+                    name: p.label.clone(),
+                });
             }
         }
         ui.add_space(8.0);
@@ -1167,32 +1571,77 @@ impl MeldoriApp {
     }
 
     /// Liste der Plugins einer Art (zwei Spalten), mit Suche und Hinweis.
-    fn plugin_browser(&mut self, ui: &mut Ui, kind: editor_plugin_api::PluginKind, with_search: bool) {
+    fn plugin_browser(
+        &mut self,
+        ui: &mut Ui,
+        kind: editor_plugin_api::PluginKind,
+        with_search: bool,
+    ) {
         use editor_plugin_api::PluginKind;
         ui.spacing_mut().item_spacing.y = 8.0;
         if with_search {
-            ui.add(egui::TextEdit::singleline(&mut self.plugin_search).hint_text(t("plugins.search")).desired_width(f32::INFINITY).font(theme::font(14.0)));
+            ui.add(
+                egui::TextEdit::singleline(&mut self.plugin_search)
+                    .hint_text(t("plugins.search"))
+                    .desired_width(f32::INFINITY)
+                    .font(theme::font(14.0)),
+            );
             let hint = match kind {
                 PluginKind::Transition => t("plugins.hintTransition"),
                 PluginKind::AudioEffect => t("plugins.hintAudio"),
                 _ => t("plugins.hintEffect"),
             };
-            ui.add(egui::Label::new(egui::RichText::new(hint).font(theme::font(12.0)).color(MUTED)).wrap());
+            ui.add(
+                egui::Label::new(
+                    egui::RichText::new(hint)
+                        .font(theme::font(12.0))
+                        .color(MUTED),
+                )
+                .wrap(),
+            );
         }
-        let q = if with_search { self.plugin_search.to_lowercase() } else { String::new() };
-        let mut list: Vec<_> = self.plugins.iter().filter(|p| p.kind == kind).filter(|p| q.is_empty() || crate::library::label(&p.name).to_lowercase().contains(&q)).cloned().collect();
+        let q = if with_search {
+            self.plugin_search.to_lowercase()
+        } else {
+            String::new()
+        };
+        let mut list: Vec<_> = self
+            .plugins
+            .iter()
+            .filter(|p| p.kind == kind)
+            .filter(|p| q.is_empty() || crate::library::label(&p.name).to_lowercase().contains(&q))
+            .cloned()
+            .collect();
         list.sort_by_key(|p| crate::library::label(&p.name));
         let col = (ui.available_width() - 6.0) / 2.0;
         for pair in list.chunks(2) {
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = 6.0;
                 for p in pair {
-                    let (r, resp) = ui.allocate_exact_size(vec2(col, 35.0), Sense::click_and_drag());
+                    let (r, resp) =
+                        ui.allocate_exact_size(vec2(col, 35.0), Sense::click_and_drag());
                     let name = crate::library::label(&p.name);
-                    tile(ui, r, resp.hovered(), crate::library::kind_icon(p.kind), &name, false);
+                    tile(
+                        ui,
+                        r,
+                        resp.hovered(),
+                        crate::library::kind_icon(p.kind),
+                        &name,
+                        false,
+                    );
                     if !matches!(p.origin, editor_plugins::Origin::Builtin) {
-                        let tag = if matches!(p.origin, editor_plugins::Origin::Dev) { "dev".to_string() } else { t("plugins.user") };
-                        ui.painter().text(pos2(r.right() - 6.0, r.center().y), Align2::RIGHT_CENTER, tag, theme::font(10.0), MUTED);
+                        let tag = if matches!(p.origin, editor_plugins::Origin::Dev) {
+                            "dev".to_string()
+                        } else {
+                            t("plugins.user")
+                        };
+                        ui.painter().text(
+                            pos2(r.right() - 6.0, r.center().y),
+                            Align2::RIGHT_CENTER,
+                            tag,
+                            theme::font(10.0),
+                            MUTED,
+                        );
                     }
                     let resp = resp.on_hover_text(format!("{} {}", p.id, p.version));
                     if resp.double_clicked() {
@@ -1206,9 +1655,18 @@ impl MeldoriApp {
                     {
                         let pc = p.clone();
                         let items = vec![
-                            crate::menu::Item::act(if p.kind == PluginKind::Generator { t("menu.addToTimeline") } else { t("menu.applyToSelection") }, move |a| crate::library::apply_plugin(a, &pc, None)).icon(crate::library::kind_icon(p.kind)),
+                            crate::menu::Item::act(
+                                if p.kind == PluginKind::Generator {
+                                    t("menu.addToTimeline")
+                                } else {
+                                    t("menu.applyToSelection")
+                                },
+                                move |a| crate::library::apply_plugin(a, &pc, None),
+                            )
+                            .icon(crate::library::kind_icon(p.kind)),
                             crate::menu::Item::Sep,
-                            crate::menu::Item::act(format!("{} · {}", p.id, p.version), |_| {}).disabled(true),
+                            crate::menu::Item::act(format!("{} · {}", p.id, p.version), |_| {})
+                                .disabled(true),
                         ];
                         self.menu = crate::menu::Menu::new(ui.ctx(), pos, items);
                     }
@@ -1217,9 +1675,25 @@ impl MeldoriApp {
         }
         let errors = editor_host::plugins::plugins_list(&self.host.plugins).errors;
         if with_search && !errors.is_empty() {
-            egui::CollapsingHeader::new(egui::RichText::new(t("plugins.errors").replace("{n}", &errors.len().to_string())).font(theme::font(12.0)).color(theme::BAD)).show(ui, |ui| {
+            egui::CollapsingHeader::new(
+                egui::RichText::new(t("plugins.errors").replace("{n}", &errors.len().to_string()))
+                    .font(theme::font(12.0))
+                    .color(theme::BAD),
+            )
+            .show(ui, |ui| {
                 for e in errors {
-                    ui.add(egui::Label::new(egui::RichText::new(format!("{}: {}", e.id.clone().unwrap_or_default(), e.message)).font(theme::font(12.0)).color(theme::BAD)).wrap());
+                    ui.add(
+                        egui::Label::new(
+                            egui::RichText::new(format!(
+                                "{}: {}",
+                                e.id.clone().unwrap_or_default(),
+                                e.message
+                            ))
+                            .font(theme::font(12.0))
+                            .color(theme::BAD),
+                        )
+                        .wrap(),
+                    );
                 }
             });
         }
@@ -1228,25 +1702,50 @@ impl MeldoriApp {
     fn media_pool(&mut self, ui: &mut Ui) {
         Frame::new().inner_margin(Margin::same(16)).show(ui, |ui| {
             ui.spacing_mut().item_spacing.y = 12.0;
-            let assets: Vec<MediaAsset> = self.view.project.media.iter().filter(|m| !m.generated).cloned().collect();
+            let assets: Vec<MediaAsset> = self
+                .view
+                .project
+                .media
+                .iter()
+                .filter(|m| !m.generated)
+                .cloned()
+                .collect();
             // Kopfzeile: Überschrift links, Hauptknopf „+ Importieren“ mit Menü (Dateien / Link) rechts
             ui.horizontal(|ui| {
-                ui.label(egui::RichText::new(t("media.title")).font(theme::semibold(15.0)).color(TEXT));
+                ui.label(
+                    egui::RichText::new(t("media.title"))
+                        .font(theme::semibold(15.0))
+                        .color(TEXT),
+                );
                 if assets.is_empty() {
                     return; // Leerzustand hat eigene Knöpfe
                 }
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     ui.spacing_mut().item_spacing.x = 2.0;
-                    let more = Btn::new("▾").look(Look::Primary).pad(7.0, 6.0).tooltip(t("link.tooltip")).show(ui);
+                    let more = Btn::new("▾")
+                        .look(Look::Primary)
+                        .pad(7.0, 6.0)
+                        .tooltip(t("link.tooltip"))
+                        .show(ui);
                     if more.clicked() {
                         use crate::menu::Item;
                         let items = vec![
                             Item::act(t("media.fromFiles"), |s| s.pick_files()).icon("📂"),
-                            Item::act(t("media.fromLink"), |s| s.link = Some(LinkUi::default())).icon("🔗").key("Strg+V"),
+                            Item::act(t("media.fromLink"), |s| s.link = Some(LinkUi::default()))
+                                .icon("🔗")
+                                .key("Strg+V"),
                         ];
-                        self.menu = crate::menu::Menu::new(ui.ctx(), more.rect.left_bottom() + vec2(0.0, 4.0), items);
+                        self.menu = crate::menu::Menu::new(
+                            ui.ctx(),
+                            more.rect.left_bottom() + vec2(0.0, 4.0),
+                            items,
+                        );
                     }
-                    if Btn::new(format!("+ {}", t("media.import"))).look(Look::Primary).show(ui).clicked() {
+                    if Btn::new(format!("+ {}", t("media.import")))
+                        .look(Look::Primary)
+                        .show(ui)
+                        .clicked()
+                    {
                         self.pick_files();
                     }
                 });
@@ -1255,12 +1754,14 @@ impl MeldoriApp {
                 self.drop_zone(ui);
                 return;
             }
-            egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
-                ui.spacing_mut().item_spacing.y = 6.0;
-                for a in assets {
-                    self.media_card(ui, &a);
-                }
-            });
+            egui::ScrollArea::vertical()
+                .auto_shrink([false, false])
+                .show(ui, |ui| {
+                    ui.spacing_mut().item_spacing.y = 6.0;
+                    for a in assets {
+                        self.media_card(ui, &a);
+                    }
+                });
         });
     }
 
@@ -1271,31 +1772,88 @@ impl MeldoriApp {
         let p = ui.painter().clone();
         let color = if hovering { ACCENT } else { theme::BORDER };
         if hovering {
-            p.rect_filled(rect, CornerRadius::same(12), theme::rgba(170, 139, 255, 0.08));
+            p.rect_filled(
+                rect,
+                CornerRadius::same(12),
+                theme::rgba(170, 139, 255, 0.08),
+            );
         }
         let r = rect.shrink(1.0);
-        let pts = [r.left_top(), r.right_top(), r.right_bottom(), r.left_bottom(), r.left_top()];
-        p.extend(egui::Shape::dashed_line(&pts, egui::Stroke::new(1.5, color), 7.0, 5.0));
+        let pts = [
+            r.left_top(),
+            r.right_top(),
+            r.right_bottom(),
+            r.left_bottom(),
+            r.left_top(),
+        ];
+        p.extend(egui::Shape::dashed_line(
+            &pts,
+            egui::Stroke::new(1.5, color),
+            7.0,
+            5.0,
+        ));
         let c = rect.center_top();
-        p.text(c + vec2(0.0, 40.0), Align2::CENTER_CENTER, "⬇", theme::font(28.0), color);
-        p.text(c + vec2(0.0, 78.0), Align2::CENTER_CENTER, t("media.dropTitle"), theme::semibold(15.0), TEXT);
-        p.text(c + vec2(0.0, 102.0), Align2::CENTER_CENTER, t("media.dropOr"), theme::font(12.0), MUTED);
-        let inner = Rect::from_min_max(pos2(rect.left() + 16.0, rect.top() + 120.0), pos2(rect.right() - 16.0, rect.bottom() - 8.0));
-        let mut child = ui.new_child(egui::UiBuilder::new().max_rect(inner).layout(egui::Layout::top_down(egui::Align::Center)));
+        p.text(
+            c + vec2(0.0, 40.0),
+            Align2::CENTER_CENTER,
+            "⬇",
+            theme::font(28.0),
+            color,
+        );
+        p.text(
+            c + vec2(0.0, 78.0),
+            Align2::CENTER_CENTER,
+            t("media.dropTitle"),
+            theme::semibold(15.0),
+            TEXT,
+        );
+        p.text(
+            c + vec2(0.0, 102.0),
+            Align2::CENTER_CENTER,
+            t("media.dropOr"),
+            theme::font(12.0),
+            MUTED,
+        );
+        let inner = Rect::from_min_max(
+            pos2(rect.left() + 16.0, rect.top() + 120.0),
+            pos2(rect.right() - 16.0, rect.bottom() - 8.0),
+        );
+        let mut child = ui.new_child(
+            egui::UiBuilder::new()
+                .max_rect(inner)
+                .layout(egui::Layout::top_down(egui::Align::Center)),
+        );
         child.spacing_mut().item_spacing.y = 8.0;
         let w = (inner.width() * 0.8).min(220.0);
-        if Btn::new(t("media.fromFiles")).look(Look::Primary).min_width(w).show(&mut child).clicked() {
+        if Btn::new(t("media.fromFiles"))
+            .look(Look::Primary)
+            .min_width(w)
+            .show(&mut child)
+            .clicked()
+        {
             self.pick_files();
         }
-        if Btn::new(format!("🔗 {}", t("media.pasteLink"))).min_width(w).show(&mut child).clicked() {
+        if Btn::new(format!("🔗 {}", t("media.pasteLink")))
+            .min_width(w)
+            .show(&mut child)
+            .clicked()
+        {
             self.link = Some(LinkUi::default());
         }
-        ui.add(egui::Label::new(egui::RichText::new(t("media.pasteHint")).font(theme::font(12.0)).color(MUTED)).wrap());
+        ui.add(
+            egui::Label::new(
+                egui::RichText::new(t("media.pasteHint"))
+                    .font(theme::font(12.0))
+                    .color(MUTED),
+            )
+            .wrap(),
+        );
     }
 
     fn media_card(&mut self, ui: &mut Ui, a: &MediaAsset) {
         let w = ui.available_width();
-        let (rect, resp) = ui.allocate_exact_size(vec2(w, 54.0 + 12.0 + 2.0), Sense::click_and_drag());
+        let (rect, resp) =
+            ui.allocate_exact_size(vec2(w, 54.0 + 12.0 + 2.0), Sense::click_and_drag());
         let p = ui.painter().clone();
         if resp.hovered() && !a.missing {
             p.rect_filled(rect, CornerRadius::same(10), theme::CARD_HOVER);
@@ -1303,17 +1861,37 @@ impl MeldoriApp {
         }
         let alpha = if a.missing { 0.6 } else { 1.0 };
         let thumb = Rect::from_min_size(rect.min + vec2(7.0, 7.0), vec2(96.0, 54.0));
-        p.rect_filled(thumb, CornerRadius::same(6), theme::INPUT.gamma_multiply(alpha));
+        p.rect_filled(
+            thumb,
+            CornerRadius::same(6),
+            theme::INPUT.gamma_multiply(alpha),
+        );
         match self.thumb(ui.ctx(), a) {
             Some(tex) => {
                 // object-fit: cover
                 let [tw, th] = tex.resolution().map(|v| v as f32);
-                let (sx, sy) = ((96.0 / tw).max(54.0 / th) * tw, (96.0 / tw).max(54.0 / th) * th);
+                let (sx, sy) = (
+                    (96.0 / tw).max(54.0 / th) * tw,
+                    (96.0 / tw).max(54.0 / th) * th,
+                );
                 let uv = Rect::from_center_size(pos2(0.5, 0.5), vec2(96.0 / sx, 54.0 / sy));
-                p.add(egui::epaint::RectShape::filled(thumb, CornerRadius::same(6), Color32::WHITE.gamma_multiply(alpha)).with_texture(tex.id(), uv));
+                p.add(
+                    egui::epaint::RectShape::filled(
+                        thumb,
+                        CornerRadius::same(6),
+                        Color32::WHITE.gamma_multiply(alpha),
+                    )
+                    .with_texture(tex.id(), uv),
+                );
             }
             None if a.info.video.is_none() => {
-                p.text(thumb.center(), Align2::CENTER_CENTER, "♪", theme::font(22.0), theme::CREAM.gamma_multiply(alpha));
+                p.text(
+                    thumb.center(),
+                    Align2::CENTER_CENTER,
+                    "♪",
+                    theme::font(22.0),
+                    theme::CREAM.gamma_multiply(alpha),
+                );
             }
             None => {}
         }
@@ -1321,24 +1899,58 @@ impl MeldoriApp {
         let max_w = rect.right() - x - 6.0;
         let name = ellipsize(ui, &a.name, &theme::font(14.0), max_w);
         let mid = rect.center().y;
-        p.text(pos2(x, mid - 1.0), Align2::LEFT_BOTTOM, name, theme::font(14.0), TEXT.gamma_multiply(alpha));
-        p.text(pos2(x, mid + 1.0), Align2::LEFT_TOP, describe(a), theme::font(12.0), if a.missing { theme::BAD } else { MUTED });
+        p.text(
+            pos2(x, mid - 1.0),
+            Align2::LEFT_BOTTOM,
+            name,
+            theme::font(14.0),
+            TEXT.gamma_multiply(alpha),
+        );
+        p.text(
+            pos2(x, mid + 1.0),
+            Align2::LEFT_TOP,
+            describe(a),
+            theme::font(12.0),
+            if a.missing { theme::BAD } else { MUTED },
+        );
         let resp = resp.on_hover_text(format!("{}\n{}", a.path.display(), t("media.hint")));
         if resp.secondary_clicked()
             && let Some(pos) = resp.interact_pointer_pos()
         {
             use crate::menu::Item;
-            let used = self.view.project.timeline.tracks.iter().any(|t| t.clips.iter().any(|c| c.media_id == a.id || c.reversed_from.as_ref().is_some_and(|r| r.media_id == a.id)));
+            let used = self.view.project.timeline.tracks.iter().any(|t| {
+                t.clips.iter().any(|c| {
+                    c.media_id == a.id
+                        || c.reversed_from.as_ref().is_some_and(|r| r.media_id == a.id)
+                })
+            });
             let (id1, id2, id3, path) = (a.id.clone(), a.id.clone(), a.id.clone(), a.path.clone());
             let items = vec![
-                Item::act(t("menu.appendEnd"), move |s| crate::timeline::append(s, &id1)).icon("⇥").disabled(a.missing),
-                Item::act(t("menu.insertPlayhead"), move |s| crate::timeline::insert_at_playhead(s, &id2)).icon("▾").disabled(a.missing),
-                Item::Sep,
-                Item::act(t("menu.reveal"), move |_| crate::timeline::reveal(&path)).icon("📁").disabled(a.missing),
-                Item::act(if used { t("menu.removeMediaUsed") } else { t("menu.removeMedia") }, move |s| match s.host.media_remove(&id3) {
-                    Ok(v) => s.view = v,
-                    Err(e) => s.toast(e),
+                Item::act(t("menu.appendEnd"), move |s| {
+                    crate::timeline::append(s, &id1)
                 })
+                .icon("⇥")
+                .disabled(a.missing),
+                Item::act(t("menu.insertPlayhead"), move |s| {
+                    crate::timeline::insert_at_playhead(s, &id2)
+                })
+                .icon("▾")
+                .disabled(a.missing),
+                Item::Sep,
+                Item::act(t("menu.reveal"), move |_| crate::timeline::reveal(&path))
+                    .icon("📁")
+                    .disabled(a.missing),
+                Item::act(
+                    if used {
+                        t("menu.removeMediaUsed")
+                    } else {
+                        t("menu.removeMedia")
+                    },
+                    move |s| match s.host.media_remove(&id3) {
+                        Ok(v) => s.view = v,
+                        Err(e) => s.toast(e),
+                    },
+                )
                 .icon("🗑")
                 .danger()
                 .disabled(used),
@@ -1352,7 +1964,11 @@ impl MeldoriApp {
             crate::timeline::append(self, &a.id);
         }
         if resp.drag_started() {
-            self.dragged = Some(Dragged::Media { id: a.id.clone(), name: a.name.clone(), video: a.info.video.is_some() });
+            self.dragged = Some(Dragged::Media {
+                id: a.id.clone(),
+                name: a.name.clone(),
+                video: a.info.video.is_some(),
+            });
         }
     }
 
@@ -1367,15 +1983,26 @@ impl MeldoriApp {
         let (icon, name) = match d {
             Dragged::Media { name, video, .. } => (if *video { "🎞" } else { "♪" }, name.clone()),
             Dragged::Text { name, .. } => ("T", name.clone()),
-            Dragged::Plugin { plugin } => (crate::library::kind_icon(plugin.kind), crate::library::label(&plugin.name)),
+            Dragged::Plugin { plugin } => (
+                crate::library::kind_icon(plugin.kind),
+                crate::library::label(&plugin.name),
+            ),
         };
-        let Some(pos) = ctx.input(|i| i.pointer.latest_pos()) else { return };
+        let Some(pos) = ctx.input(|i| i.pointer.latest_pos()) else {
+            return;
+        };
         let layer = egui::LayerId::new(egui::Order::Tooltip, egui::Id::unique("drag-ghost"));
         let p = ctx.layer_painter(layer);
         let text = format!("{icon} {name}");
         let galley = p.layout_no_wrap(text, theme::font(13.0), TEXT);
         let r = Rect::from_min_size(pos + vec2(12.0, 10.0), galley.size() + vec2(20.0, 12.0));
-        p.rect(r, CornerRadius::same(8), theme::BUTTON.gamma_multiply(0.95), Stroke::new(1.0, ACCENT), egui::StrokeKind::Inside);
+        p.rect(
+            r,
+            CornerRadius::same(8),
+            theme::BUTTON.gamma_multiply(0.95),
+            Stroke::new(1.0, ACCENT),
+            egui::StrokeKind::Inside,
+        );
         p.galley(r.min + vec2(10.0, 6.0), galley, TEXT);
         ctx.set_cursor_icon(egui::CursorIcon::Grabbing);
     }
@@ -1384,12 +2011,41 @@ impl MeldoriApp {
 /// Kachel wie `li` in TextLibrary/PluginBrowser: #2a2445, Ecken 8, Akzent-Rand beim Überfahren.
 fn tile(ui: &Ui, r: Rect, hovered: bool, icon: &str, text: &str, bold_icon: bool) {
     let p = ui.painter();
-    p.rect(r, CornerRadius::same(8), theme::CARD_HOVER, Stroke::new(1.0, if hovered { ACCENT } else { Color32::TRANSPARENT }), egui::StrokeKind::Inside);
-    let font = if bold_icon { theme::semibold(13.0) } else { theme::font(13.0) };
-    p.text(pos2(r.left() + 10.0, r.center().y), Align2::LEFT_CENTER, icon, font, theme::CREAM);
+    p.rect(
+        r,
+        CornerRadius::same(8),
+        theme::CARD_HOVER,
+        Stroke::new(
+            1.0,
+            if hovered {
+                ACCENT
+            } else {
+                Color32::TRANSPARENT
+            },
+        ),
+        egui::StrokeKind::Inside,
+    );
+    let font = if bold_icon {
+        theme::semibold(13.0)
+    } else {
+        theme::font(13.0)
+    };
+    p.text(
+        pos2(r.left() + 10.0, r.center().y),
+        Align2::LEFT_CENTER,
+        icon,
+        font,
+        theme::CREAM,
+    );
     let x = r.left() + 10.0 + 14.0 + 8.0;
     let label = ellipsize(ui, text, &theme::font(13.0), r.right() - x - 8.0);
-    p.text(pos2(x, r.center().y), Align2::LEFT_CENTER, label, theme::font(13.0), TEXT);
+    p.text(
+        pos2(x, r.center().y),
+        Align2::LEFT_CENTER,
+        label,
+        theme::font(13.0),
+        TEXT,
+    );
     if hovered {
         ui.ctx().set_cursor_icon(egui::CursorIcon::Grab);
     }
@@ -1411,11 +2067,30 @@ fn describe(a: &MediaAsset) -> String {
 fn select_like(ui: &mut Ui, text: &str, w: f32) -> egui::Response {
     let (r, resp) = ui.allocate_exact_size(vec2(w, 26.0), Sense::click());
     let p = ui.painter();
-    p.rect(r, CornerRadius::same(8), theme::BUTTON, Stroke::new(1.0, if resp.hovered() { ACCENT } else { BORDER }), egui::StrokeKind::Inside);
-    p.text(pos2(r.left() + 7.0, r.center().y), Align2::LEFT_CENTER, text, theme::font(12.0), TEXT);
+    p.rect(
+        r,
+        CornerRadius::same(8),
+        theme::BUTTON,
+        Stroke::new(1.0, if resp.hovered() { ACCENT } else { BORDER }),
+        egui::StrokeKind::Inside,
+    );
+    p.text(
+        pos2(r.left() + 7.0, r.center().y),
+        Align2::LEFT_CENTER,
+        text,
+        theme::font(12.0),
+        TEXT,
+    );
     // Pfeil wie beim Auswahlfeld
     let c = pos2(r.right() - 11.0, r.center().y);
-    p.add(egui::Shape::line(vec![pos2(c.x - 3.5, c.y - 1.5), pos2(c.x, c.y + 2.0), pos2(c.x + 3.5, c.y - 1.5)], Stroke::new(1.3, TEXT)));
+    p.add(egui::Shape::line(
+        vec![
+            pos2(c.x - 3.5, c.y - 1.5),
+            pos2(c.x, c.y + 2.0),
+            pos2(c.x + 3.5, c.y - 1.5),
+        ],
+        Stroke::new(1.3, TEXT),
+    ));
     if resp.hovered() {
         ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
     }
@@ -1428,8 +2103,7 @@ fn confirm_discard(parent: Option<Parent>) -> bool {
         Some(p) => d.set_parent(p),
         None => d,
     };
-    d
-        .set_title("Meldori")
+    d.set_title("Meldori")
         .set_description(t("file.discard"))
         .set_buttons(rfd::MessageButtons::YesNo)
         .show()
@@ -1460,24 +2134,44 @@ impl eframe::App for MeldoriApp {
             self.last_activity = Instant::now();
         }
 
-        let header = egui::Panel::top("header").show_separator_line(false).frame(Frame::new().fill(PANEL).inner_margin(Margin::symmetric(16, 8))).show(ui, |ui| self.header(ui));
+        let header = egui::Panel::top("header")
+            .show_separator_line(false)
+            .frame(
+                Frame::new()
+                    .fill(PANEL)
+                    .inner_margin(Margin::symmetric(16, 8)),
+            )
+            .show(ui, |ui| self.header(ui));
         let r = header.response.rect;
         border(ui, r.left_bottom(), r.right_bottom());
 
         let win_h = ctx.content_rect().height();
-        let tl = egui::Panel::bottom("timeline").show_separator_line(false).frame(Frame::new().fill(PANEL)).show(ui, |ui| {
-            let mut timeline = std::mem::take(&mut self.timeline);
-            timeline.show(ui, self, win_h);
-            // Während `show` geänderte Werte (Ablegen-Markierung) nicht verlieren
-            self.timeline = timeline;
-        });
+        let tl = egui::Panel::bottom("timeline")
+            .show_separator_line(false)
+            .frame(Frame::new().fill(PANEL))
+            .show(ui, |ui| {
+                let mut timeline = std::mem::take(&mut self.timeline);
+                timeline.show(ui, self, win_h);
+                // Während `show` geänderte Werte (Ablegen-Markierung) nicht verlieren
+                self.timeline = timeline;
+            });
         let r = tl.response.rect;
         border(ui, r.left_top(), r.right_top());
 
-        let side = egui::Panel::left("side").exact_size(280.0).resizable(false).show_separator_line(false).frame(Frame::new().fill(PANEL)).show(ui, |ui| self.sidebar(ui));
+        let side = egui::Panel::left("side")
+            .exact_size(280.0)
+            .resizable(false)
+            .show_separator_line(false)
+            .frame(Frame::new().fill(PANEL))
+            .show(ui, |ui| self.sidebar(ui));
         let r = side.response.rect;
         border(ui, r.right_top(), r.right_bottom());
-        let insp = egui::Panel::right("inspector").exact_size(280.0).resizable(false).show_separator_line(false).frame(Frame::new().fill(PANEL)).show(ui, |ui| self.inspector(ui));
+        let insp = egui::Panel::right("inspector")
+            .exact_size(280.0)
+            .resizable(false)
+            .show_separator_line(false)
+            .frame(Frame::new().fill(PANEL))
+            .show(ui, |ui| self.inspector(ui));
         let r = insp.response.rect;
         border(ui, r.left_top(), r.left_bottom());
 
@@ -1491,7 +2185,9 @@ impl eframe::App for MeldoriApp {
         if self.dragged.is_some() {
             self.drag_ghost(&ctx);
             if ctx.input(|i| i.pointer.any_released()) {
-                if let (Some(d), Some(pos)) = (self.dragged.take(), ctx.input(|i| i.pointer.latest_pos())) {
+                if let (Some(d), Some(pos)) =
+                    (self.dragged.take(), ctx.input(|i| i.pointer.latest_pos()))
+                {
                     crate::timeline::drop(self, &d, pos);
                 }
                 self.timeline.drop_hint = None;
@@ -1529,12 +2225,27 @@ impl eframe::App for MeldoriApp {
         }
 
         if let Some((msg, _)) = &self.toast {
-            let p = ctx.layer_painter(egui::LayerId::new(egui::Order::Foreground, egui::Id::unique("toast")));
+            let p = ctx.layer_painter(egui::LayerId::new(
+                egui::Order::Foreground,
+                egui::Id::unique("toast"),
+            ));
             let galley = p.layout_no_wrap(msg.clone(), theme::font(13.0), TEXT);
             let screen = ctx.content_rect();
             let size = galley.size() + vec2(32.0, 16.0);
-            let r = Rect::from_min_size(pos2(screen.center().x - size.x / 2.0, screen.bottom() - 24.0 - size.y), size);
-            p.rect(r, CornerRadius::same(10), theme::BUTTON, Stroke::new(1.0, ACCENT), egui::StrokeKind::Inside);
+            let r = Rect::from_min_size(
+                pos2(
+                    screen.center().x - size.x / 2.0,
+                    screen.bottom() - 24.0 - size.y,
+                ),
+                size,
+            );
+            p.rect(
+                r,
+                CornerRadius::same(10),
+                theme::BUTTON,
+                Stroke::new(1.0, ACCENT),
+                egui::StrokeKind::Inside,
+            );
             p.galley(r.min + vec2(16.0, 8.0), galley, TEXT);
         }
 
