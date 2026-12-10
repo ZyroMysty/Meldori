@@ -158,7 +158,7 @@ pub struct MeldoriApp {
     pub link: Option<LinkUi>,
     /// Einrasten (im Profi-Modus abschaltbar)
     pub snap_on: bool,
-    toast: Option<(String, Instant)>,
+    toast: Option<(String, Instant, bool)>,
     thumbs: HashMap<String, Thumb>,
     thumb_tx: Sender<(String, Option<egui::ColorImage>)>,
     thumb_rx: Receiver<(String, Option<egui::ColorImage>)>,
@@ -282,7 +282,12 @@ impl MeldoriApp {
     }
 
     pub fn toast(&mut self, msg: impl Into<String>) {
-        self.toast = Some((msg.into(), Instant::now()));
+        self.toast = Some((msg.into(), Instant::now(), false));
+    }
+
+    /// Bestätigung (mit grünem Häkchen), z. B. „Clip geteilt“.
+    pub fn toast_ok(&mut self, msg: impl Into<String>) {
+        self.toast = Some((msg.into(), Instant::now(), true));
     }
 
     /// Bearbeitung anwenden; Fehler als Hinweis.
@@ -320,13 +325,21 @@ impl MeldoriApp {
     }
 
     pub fn undo(&mut self) {
+        let label = self.view.history.undo;
         self.view = self.host.undo();
         self.after_change();
+        if let Some(l) = label {
+            self.toast_ok(format!("{}: {l}", t("toast.undone")));
+        }
     }
 
     pub fn redo(&mut self) {
+        let label = self.view.history.redo;
         self.view = self.host.redo();
         self.after_change();
+        if let Some(l) = label {
+            self.toast_ok(format!("{}: {l}", t("toast.redone")));
+        }
     }
 
     pub fn seek(&mut self, seconds: f64) {
@@ -639,7 +652,7 @@ impl MeldoriApp {
         match self.host.project_save(path) {
             Ok(v) => {
                 self.view = v;
-                self.toast(t("file.saved"));
+                self.toast_ok(t("file.saved"));
             }
             Err(e) => self.toast(e),
         }
@@ -895,7 +908,7 @@ impl MeldoriApp {
                 _ => {}
             }
         }
-        if let Some((_, since)) = &self.toast
+        if let Some((_, since, _)) = &self.toast
             && since.elapsed() > Duration::from_millis(3500)
         {
             self.toast = None;
@@ -1111,7 +1124,7 @@ impl MeldoriApp {
         }
         let n = items.len();
         self.clipboard = items;
-        self.toast(t("timeline.copied").replace("{n}", &n.to_string()));
+        self.toast_ok(t("timeline.copied").replace("{n}", &n.to_string()));
         true
     }
 
@@ -1163,11 +1176,13 @@ impl MeldoriApp {
             return;
         }
         let ids = self.selection.clone();
+        let n = ids.len();
         if self.edit(Edit::DeleteClips {
             clip_ids: ids,
             ripple,
         }) {
             self.selection.clear();
+            self.toast_ok(t("toast.deleted").replace("{n}", &n.to_string()));
         }
     }
 
@@ -1235,8 +1250,8 @@ impl MeldoriApp {
             .collect();
         if edits.is_empty() {
             self.toast(t("timeline.nothingToSplit"));
-        } else {
-            self.edit(Edit::Batch { edits });
+        } else if self.edit(Edit::Batch { edits }) {
+            self.toast_ok(t("toast.split"));
         }
     }
 
@@ -2290,29 +2305,25 @@ impl eframe::App for MeldoriApp {
             }
         }
 
-        if let Some((msg, _)) = &self.toast {
-            let p = ctx.layer_painter(egui::LayerId::new(
-                egui::Order::Foreground,
-                egui::Id::unique("toast"),
-            ));
-            let galley = p.layout_no_wrap(msg.clone(), theme::font(13.0), TEXT);
+        if let Some((msg, since, ok)) = &self.toast {
+            // Einblenden (von unten herein) und Ausblenden
+            let age = since.elapsed().as_secs_f32();
+            let a_in = (age / 0.18).min(1.0);
+            let a = a_in.min(((3.5 - age) / 0.35).clamp(0.0, 1.0));
+            let ease = 1.0 - (1.0 - a_in).powi(3);
+            let p = ctx.layer_painter(egui::LayerId::new(egui::Order::Foreground, egui::Id::unique("toast")));
+            let galley = p.layout_no_wrap(msg.clone(), theme::font(13.0), TEXT.gamma_multiply(a));
+            let icon = if *ok { 22.0 } else { 0.0 };
             let screen = ctx.content_rect();
-            let size = galley.size() + vec2(32.0, 16.0);
-            let r = Rect::from_min_size(
-                pos2(
-                    screen.center().x - size.x / 2.0,
-                    screen.bottom() - 24.0 - size.y,
-                ),
-                size,
-            );
-            p.rect(
-                r,
-                CornerRadius::same(10),
-                theme::BUTTON,
-                Stroke::new(1.0, ACCENT),
-                egui::StrokeKind::Inside,
-            );
-            p.galley(r.min + vec2(16.0, 8.0), galley, TEXT);
+            let size = galley.size() + vec2(32.0 + icon, 16.0);
+            let r = Rect::from_min_size(pos2(screen.center().x - size.x / 2.0, screen.bottom() - 24.0 - size.y + (1.0 - ease) * 14.0), size);
+            p.rect_filled(r.translate(vec2(0.0, 3.0)), CornerRadius::same(10), Color32::from_black_alpha((60.0 * a) as u8));
+            p.rect(r, CornerRadius::same(10), theme::BUTTON.gamma_multiply(a), Stroke::new(1.0, if *ok { theme::OK } else { ACCENT }.gamma_multiply(a)), egui::StrokeKind::Inside);
+            if *ok {
+                p.text(r.left_center() + vec2(16.0, 0.0), Align2::LEFT_CENTER, "✓", theme::semibold(14.0), theme::OK.gamma_multiply(a));
+            }
+            p.galley(r.min + vec2(16.0 + icon, 8.0), galley, TEXT);
+            ctx.request_repaint();
         }
 
         // Neu zeichnen: beim Abspielen und kurz nach Eingaben laufend, sonst selten

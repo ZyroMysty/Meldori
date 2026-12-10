@@ -700,7 +700,7 @@ impl Timeline {
                     if a.edit(Edit::DetachAudio {
                         clip_id: id.clone(),
                     }) {
-                        a.toast(t("toast.audioDetached"));
+                        a.toast_ok(t("toast.audioDetached"));
                     }
                 })
                 .icon("♪")

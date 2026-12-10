@@ -88,15 +88,8 @@ impl Btn {
             Sense::hover()
         };
         let (rect, resp) = ui.allocate_exact_size(size, sense);
-        paint_button(
-            ui,
-            rect,
-            &self.text,
-            &self.font,
-            self.look,
-            self.enabled,
-            resp.hovered(),
-        );
+        let hover = ui.ctx().animate_bool_with_time(resp.id, resp.hovered() && self.enabled, 0.12);
+        paint_button_anim(ui, rect, &self.text, &self.font, self.look, self.enabled, hover);
         if resp.hovered() && self.enabled {
             ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
         }
@@ -117,26 +110,26 @@ pub fn paint_button(
     enabled: bool,
     hovered: bool,
 ) {
+    paint_button_anim(ui, rect, text, font, look, enabled, if hovered && enabled { 1.0 } else { 0.0 });
+}
+
+/// Mischfarbe zwischen `a` und `b` (t = 0 … 1).
+pub fn mix(a: Color32, b: Color32, t: f32) -> Color32 {
+    let l = |x: u8, y: u8| (x as f32 + (y as f32 - x as f32) * t).round() as u8;
+    Color32::from_rgba_premultiplied(l(a.r(), b.r()), l(a.g(), b.g()), l(a.b(), b.b()), l(a.a(), b.a()))
+}
+
+/// Wie `paint_button`, mit Hover-Anteil 0 … 1 (für weiche Übergänge).
+pub fn paint_button_anim(ui: &Ui, rect: Rect, text: &str, font: &FontId, look: Look, enabled: bool, hover: f32) {
     let p = ui.painter();
     let (fill, stroke, color, font) = match look {
-        Look::Normal => (
-            BUTTON,
-            if hovered && enabled { ACCENT } else { BORDER },
-            TEXT,
-            font.clone(),
-        ),
-        Look::Primary => (ACCENT, ACCENT, BG, theme::semibold(font.size)),
+        Look::Normal => (mix(BUTTON, theme::CARD_HOVER, hover), mix(BORDER, ACCENT, hover), TEXT, font.clone()),
+        Look::Primary => {
+            let f = mix(ACCENT, Color32::from_rgb(0xbf, 0xa8, 0xff), hover);
+            (f, f, BG, theme::semibold(font.size))
+        }
         Look::Tab { active: true } => (BUTTON, ACCENT, TEXT, font.clone()),
-        Look::Tab { active: false } => (
-            Color32::TRANSPARENT,
-            if hovered {
-                ACCENT
-            } else {
-                Color32::TRANSPARENT
-            },
-            TEXT,
-            font.clone(),
-        ),
+        Look::Tab { active: false } => (Color32::TRANSPARENT, mix(Color32::TRANSPARENT, ACCENT, hover), TEXT, font.clone()),
         Look::On => (BUTTON, ACCENT, ACCENT, font.clone()),
     };
     let alpha = if enabled { 1.0 } else { 0.5 };
