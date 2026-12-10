@@ -309,6 +309,20 @@ pub enum ParamName {
 }
 
 impl ParamName {
+    /// Alle Eigenschaften (Reihenfolge wie im Inspektor)
+    pub const ALL: [ParamName; 10] = [
+        ParamName::X,
+        ParamName::Y,
+        ParamName::Scale,
+        ParamName::Rotation,
+        ParamName::Opacity,
+        ParamName::Volume,
+        ParamName::CropLeft,
+        ParamName::CropRight,
+        ParamName::CropTop,
+        ParamName::CropBottom,
+    ];
+
     fn range(self) -> (f64, f64) {
         match self {
             ParamName::X | ParamName::Y => (-100_000.0, 100_000.0),

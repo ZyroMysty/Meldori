@@ -4,6 +4,8 @@
 
 mod app;
 mod i18n;
+mod menu;
+mod overview;
 mod preview;
 mod theme;
 mod timeline;

@@ -5,7 +5,9 @@ use crate::preview::Preview;
 use crate::theme::{self, ACCENT, BORDER, MUTED, PANEL, TEXT};
 use crate::timeline::Timeline;
 use crate::widgets::{Btn, Look, ellipsize, format_time};
-use editor_core::project::{Edit, MediaAsset, TrackKind};
+use editor_core::project::{Clip, Edit, MediaAsset, PasteItem, TrackKind};
+use editor_host::settings::AppSettings;
+use std::cell::RefCell;
 use editor_core::time::{TICKS_PER_SECOND, Time};
 use editor_host::{Host, ProjectView};
 use egui::{Align2, Color32, CornerRadius, Frame, Margin, Rect, Sense, Stroke, Ui, pos2, vec2};
@@ -88,6 +90,14 @@ pub struct MeldoriApp {
     pub preview: Preview,
     pub timeline: Timeline,
     pub dragged: Option<Dragged>,
+    pub menu: Option<crate::menu::Menu>,
+    pub overview: RefCell<crate::overview::Overview>,
+    pub clipboard: Vec<PasteItem>,
+    /// Laufende Hintergrundaufgaben an Clips (Rückwärts): Fortschritt 0–1
+    pub clip_jobs: HashMap<String, f32>,
+    pub settings: AppSettings,
+    /// Einrasten (im Profi-Modus abschaltbar)
+    pub snap_on: bool,
     toast: Option<(String, Instant)>,
     thumbs: HashMap<String, Thumb>,
     thumb_tx: Sender<(String, Option<egui::ColorImage>)>,
@@ -106,6 +116,8 @@ impl MeldoriApp {
             cc.egui_ctx.load_texture("logo", egui::ColorImage::from_rgba_unmultiplied([52, 52], &i), egui::TextureOptions::LINEAR)
         });
         host.plugins.clear_lock();
+        let settings = host.settings.get();
+        let overview = RefCell::new(crate::overview::Overview::new(host.clone(), cc.egui_ctx.clone()));
         let (dialog_tx, dialog_rx) = channel();
         Self {
             parent: None,
@@ -123,6 +135,12 @@ impl MeldoriApp {
             preview: Preview::default(),
             timeline: Timeline::default(),
             dragged: None,
+            menu: None,
+            overview,
+            clipboard: vec![],
+            clip_jobs: HashMap::new(),
+            settings,
+            snap_on: true,
             toast: None,
             thumbs: HashMap::new(),
             thumb_tx,
@@ -335,9 +353,26 @@ impl MeldoriApp {
             };
             self.thumbs.insert(key, t);
         }
-        while let Ok((name, _payload)) = self.events.try_recv() {
+        self.overview.borrow_mut().poll(ctx);
+        while let Ok((name, payload)) = self.events.try_recv() {
+            let clip = payload.get("clipId").and_then(|v| v.as_str()).map(str::to_string);
             match name.as_str() {
-                "plugins-changed" | "reverse-done" | "catalog-changed" => self.view = self.host.project_view(),
+                "reverse-progress" => {
+                    if let Some(id) = clip {
+                        let (d, tot) = (payload["done"].as_f64().unwrap_or(0.0), payload["total"].as_f64().unwrap_or(1.0).max(1.0));
+                        self.clip_jobs.insert(id, (d / tot) as f32);
+                    }
+                }
+                "reverse-done" => {
+                    if let Some(id) = clip {
+                        self.clip_jobs.remove(&id);
+                    }
+                    if let Some(e) = payload.get("error").and_then(|e| e.as_str()) {
+                        self.toast(e.to_string());
+                    }
+                    self.view = self.host.project_view();
+                }
+                "plugins-changed" | "catalog-changed" => self.view = self.host.project_view(),
                 _ => {}
             }
         }
@@ -387,9 +422,8 @@ impl MeldoriApp {
         if redo || redo2 {
             self.redo();
         }
-        if del && !self.selection.is_empty() {
-            let ids = std::mem::take(&mut self.selection);
-            self.edit(Edit::DeleteClips { clip_ids: ids, ripple: false });
+        if del {
+            self.remove(false);
         }
         if split {
             self.split();
@@ -405,6 +439,168 @@ impl MeldoriApp {
         if new {
             self.new_project();
         }
+        let ctrl = Modifiers::CTRL;
+        let k = ctx.input_mut(|i| {
+            [
+                i.consume_key(ctrl, Key::C),
+                i.consume_key(ctrl, Key::X),
+                i.consume_key(ctrl, Key::V),
+                i.consume_key(ctrl, Key::D),
+                i.consume_key(ctrl, Key::A),
+                i.consume_key(Modifiers::NONE, Key::ArrowLeft),
+                i.consume_key(Modifiers::NONE, Key::ArrowRight),
+                i.consume_key(Modifiers::SHIFT, Key::ArrowLeft),
+                i.consume_key(Modifiers::SHIFT, Key::ArrowRight),
+                i.consume_key(Modifiers::NONE, Key::Home),
+                i.consume_key(Modifiers::NONE, Key::End),
+                i.consume_key(Modifiers::NONE, Key::Plus) || i.consume_key(Modifiers::NONE, Key::Equals),
+                i.consume_key(Modifiers::NONE, Key::Minus),
+                i.consume_key(Modifiers::SHIFT, Key::Delete),
+                i.consume_key(Modifiers::NONE, Key::Backspace),
+            ]
+        });
+        if k[0] {
+            self.copy();
+        }
+        if k[1] {
+            self.cut();
+        }
+        if k[2] {
+            self.paste(None, None);
+        }
+        if k[3] {
+            self.duplicate();
+        }
+        if k[4] {
+            self.select_all();
+        }
+        if k[5] {
+            self.step(-1);
+        }
+        if k[6] {
+            self.step(1);
+        }
+        if k[7] {
+            self.seek(self.playhead - 1.0);
+        }
+        if k[8] {
+            self.seek(self.playhead + 1.0);
+        }
+        if k[9] {
+            self.seek(0.0);
+        }
+        if k[10] {
+            self.seek(self.duration());
+        }
+        if k[11] {
+            self.timeline.zoom(1.25);
+        }
+        if k[12] {
+            self.timeline.zoom(0.8);
+        }
+        if k[13] {
+            self.remove(true);
+        }
+        if k[14] {
+            self.remove(false);
+        }
+    }
+
+    // ------------------------------------------------------------ Zwischenablage
+
+    fn selected_items(&self) -> Vec<PasteItem> {
+        self.view.project.timeline.tracks.iter().flat_map(|t| t.clips.iter().filter(|c| self.selection.contains(&c.id)).map(|c| PasteItem { track_id: t.id.clone(), clip: c.clone() })).collect()
+    }
+
+    fn all_clip_ids(&self) -> Vec<String> {
+        self.view.project.timeline.tracks.iter().flat_map(|t| t.clips.iter().map(|c| c.id.clone())).collect()
+    }
+
+    /// Nach einer Bearbeitung: die neu entstandenen Clips auswählen.
+    fn select_new(&mut self, before: &[String]) {
+        let added: Vec<String> = self.all_clip_ids().into_iter().filter(|id| !before.contains(id)).collect();
+        if !added.is_empty() {
+            self.selection = added;
+        }
+    }
+
+    pub fn copy(&mut self) -> bool {
+        let items = self.selected_items();
+        if items.is_empty() {
+            return false;
+        }
+        let n = items.len();
+        self.clipboard = items;
+        self.toast(t("timeline.copied").replace("{n}", &n.to_string()));
+        true
+    }
+
+    pub fn cut(&mut self) {
+        if self.copy() {
+            self.remove(false);
+        }
+    }
+
+    /// Einfügen bei `at` (Standard: Abspielkopf); neue Clips werden ausgewählt.
+    pub fn paste(&mut self, at: Option<i64>, target_track: Option<String>) {
+        if self.clipboard.is_empty() {
+            self.toast(t("timeline.clipboardEmpty"));
+            return;
+        }
+        let before = self.all_clip_ids();
+        let start = Time(at.unwrap_or((self.playhead * TICKS_PER_SECOND as f64) as i64));
+        if self.edit(Edit::PasteClips { items: self.clipboard.clone(), start, target_track }) {
+            self.select_new(&before);
+        }
+    }
+
+    /// Auswahl direkt hinter sich selbst kopieren.
+    pub fn duplicate(&mut self) {
+        let items = self.selected_items();
+        let Some(end) = items.iter().map(|i| i.clip.end()).max() else { return };
+        let before = self.all_clip_ids();
+        if self.edit(Edit::PasteClips { items, start: end, target_track: None }) {
+            self.select_new(&before);
+        }
+    }
+
+    pub fn select_all(&mut self) {
+        self.selection = self.all_clip_ids();
+    }
+
+    pub fn remove(&mut self, ripple: bool) {
+        if self.selection.is_empty() {
+            return;
+        }
+        let ids = self.selection.clone();
+        if self.edit(Edit::DeleteClips { clip_ids: ids, ripple }) {
+            self.selection.clear();
+        }
+    }
+
+    /// Rückwärts an/aus; Anschalten rechnet im Hintergrund (Fortschritt am Clip).
+    pub fn toggle_reverse(&mut self, clip_id: &str, reversed: bool) {
+        if !reversed {
+            self.clip_jobs.insert(clip_id.to_string(), 0.0);
+        }
+        match editor_host::reverse::clip_reverse(&self.host, clip_id.to_string()) {
+            Ok(()) if reversed => self.view = self.host.project_view(),
+            Ok(()) => {}
+            Err(e) => {
+                self.clip_jobs.remove(clip_id);
+                self.toast(e);
+            }
+        }
+    }
+
+    /// Abspielkopf um Bilder verschieben.
+    pub fn step(&mut self, frames: i64) {
+        let fd = self.view.project.settings.frame_rate.frame_duration().map_or(1.0 / 30.0, |d| d.as_seconds_f64());
+        self.seek(self.playhead + frames as f64 * fd);
+    }
+
+    pub fn selected_clips(&self) -> Vec<Clip> {
+        self.view.project.timeline.tracks.iter().flat_map(|t| t.clips.iter()).filter(|c| self.selection.contains(&c.id)).cloned().collect()
     }
 
     /// Clips unter dem Abspielkopf teilen (ausgewählte, sonst alle).
@@ -696,6 +892,17 @@ impl eframe::App for MeldoriApp {
                     crate::timeline::drop(self, &d, pos);
                 }
                 self.timeline.drop_hint = None;
+            }
+        }
+
+        if let Some(m) = &mut self.menu {
+            match m.show(&ctx) {
+                Err(()) => self.menu = None,
+                Ok(Some(action)) => {
+                    self.menu = None;
+                    action(self);
+                }
+                Ok(None) => {}
             }
         }
 

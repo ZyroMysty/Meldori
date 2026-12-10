@@ -3,9 +3,11 @@
 
 use crate::app::{Dragged, MeldoriApp};
 use crate::i18n::t;
+use crate::menu::{Item, Menu};
+use crate::overview::{PEAKS_PER_SECOND, frame_index};
 use crate::theme::{self, BAD, BORDER, CLIP_TEXT, CREAM, MUTED, TIMELINE_BG, rgba};
 use crate::widgets::{Btn, format_time};
-use editor_core::project::{Clip, Edit, Generator, Track, TrackKind};
+use editor_core::project::{Clip, Edit, Generator, MediaAsset, ParamName, Track, TrackKind};
 use editor_core::time::{TICKS_PER_SECOND, Time};
 use egui::{Align2, Color32, CornerRadius, Pos2, Rect, Sense, Shape, Stroke, StrokeKind, Ui, pos2, vec2};
 
@@ -94,6 +96,9 @@ impl Timeline {
     // -------------------------------------------------------- Einrasten
 
     fn snap(&self, app: &MeldoriApp, value: i64, exclude: Option<&str>) -> i64 {
+        if !app.snap_on && app.settings.pro_mode {
+            return value;
+        }
         let tol = (SNAP_PX / self.px_per_sec) as f64 * T;
         let mut pts = vec![0, (app.playhead * T) as i64];
         for tr in &app.view.project.timeline.tracks {
@@ -183,6 +188,12 @@ impl Timeline {
                 if Btn::small(t("timeline.removeEmpty")).show(ui).clicked() {
                     remove_empty_tracks(app);
                 }
+                if app.settings.pro_mode {
+                    let look = if app.snap_on { crate::widgets::Look::On } else { crate::widgets::Look::Normal };
+                    if Btn::small(format!("🧲 {}", t("timeline.snap"))).look(look).tooltip(t("timeline.snap")).show(ui).clicked() {
+                        app.snap_on = !app.snap_on;
+                    }
+                }
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     if Btn::small("+").min_width(28.0).show(ui).clicked() {
                         self.zoom(1.25);
@@ -255,6 +266,12 @@ impl Timeline {
         }
         if resp.drag_stopped() || resp.clicked() {
             self.release(app, tracks);
+        }
+        if resp.secondary_clicked()
+            && let Some(p) = pointer.or(resp.hover_pos())
+        {
+            let items = self.context_menu(app, tracks, p);
+            app.menu = Menu::new(&ctx, p, items);
         }
 
         // Zeiger
@@ -374,6 +391,102 @@ impl Timeline {
         }
     }
 
+    // -------------------------------------------------------- Rechtsklick
+
+    fn context_menu(&self, app: &mut MeldoriApp, tracks: &[Track], p: Pos2) -> Vec<Item> {
+        if p.y < self.canvas.top() + RULER_H {
+            let at = self.ticks_at(p.x);
+            return vec![
+                Item::act(t("menu.playheadHere"), move |a| a.seek(at as f64 / T)).icon("▾"),
+                Item::Sep,
+                Item::act(t("menu.fit"), |a| {
+                    let dur = a.duration();
+                    a.timeline.fit(dur);
+                }),
+                Item::act(t("menu.zoomIn"), |a| a.timeline.zoom(1.25)).key("+"),
+                Item::act(t("menu.zoomOut"), |a| a.timeline.zoom(0.8)).key("−"),
+            ];
+        }
+        let Ok(ti) = usize::try_from(self.track_at(p.y)) else { return vec![] };
+        if ti >= tracks.len() {
+            return vec![Item::act(t("timeline.addVideo"), |a| _ = a.edit(Edit::AddTrack { kind: TrackKind::Video })), Item::act(t("timeline.addAudio"), |a| _ = a.edit(Edit::AddTrack { kind: TrackKind::Audio }))];
+        }
+        if p.x >= self.canvas.left() + HEADER_W
+            && let Some((c, ti, _)) = self.hit(tracks, p)
+        {
+            if !app.selection.contains(&c.id) {
+                app.selection = vec![c.id.clone()];
+            }
+            return self.clip_menu(app, tracks, &c, ti);
+        }
+        let at = if p.x >= self.canvas.left() + HEADER_W { self.snap(app, self.ticks_at(p.x), None) } else { (app.playhead * T) as i64 };
+        crate::menu::clean(track_menu(app, tracks, ti, at))
+    }
+
+    fn clip_menu(&self, app: &MeldoriApp, tracks: &[Track], c: &Clip, ti: usize) -> Vec<Item> {
+        let ids: Vec<String> = if app.selection.contains(&c.id) { app.selection.clone() } else { vec![c.id.clone()] };
+        let many = ids.len() > 1;
+        let m = app.view.project.media(&c.media_id).cloned();
+        let at = (app.playhead * T) as i64;
+        let all: Vec<&Clip> = tracks.iter().flat_map(|t| &t.clips).collect();
+        let can_split = all.iter().any(|x| ids.contains(&x.id) && x.start.0 < at && at < x.end().0);
+        let fx = c.effects.len();
+        let video = m.as_ref().and_then(|m| m.info.video.as_ref());
+        let still = video.is_some_and(|v| v.still);
+        let speeds = [0.25, 0.5, 0.75, 1.0, 1.5, 2.0, 4.0];
+        let id = c.id.clone();
+        let mut items: Vec<Option<Item>> = vec![
+            Some(Item::act(t("edit.split"), |a| a.split()).icon("✂").key("S").disabled(!can_split)),
+            Some(Item::act(t("menu.duplicate"), |a| a.duplicate()).icon("⧉").key("Strg+D")),
+            Some(Item::Sep),
+            Some(Item::act(t("menu.cut"), |a| a.cut()).key("Strg+X")),
+            Some(Item::act(t("menu.copy"), |a| _ = a.copy()).key("Strg+C")),
+            Some(Item::act(t("menu.paste"), |a| a.paste(None, None)).key("Strg+V").disabled(app.clipboard.is_empty())),
+            Some(Item::Sep),
+        ];
+        let sp_ids = ids.clone();
+        items.push(Some(Item::sub(t("inspector.speed"), speeds.iter().map(|&sp| {
+            let ids = sp_ids.clone();
+            Item::act(format!("{sp}×"), move |a| _ = a.edit(Edit::Batch { edits: ids.iter().map(|id| Edit::SetSpeed { clip_id: id.clone(), speed: sp }).collect() })).checked(!many && c.speed == sp)
+        }).collect()).icon("⏱")));
+        let inside = at > c.start.0 && at < c.end().0;
+        if !many && !c.hold && c.generator.is_none() && video.is_some() && !still && inside {
+            let id = id.clone();
+            items.push(Some(Item::act(t("menu.freeze"), move |a| _ = a.edit(Edit::InsertFreezeFrame { clip_id: id, at: Time(at), duration: Time(2 * TICKS_PER_SECOND) })).icon("❄")));
+        }
+        if !many && !c.hold && c.generator.is_none() && m.is_some() && !still {
+            let (id, rev) = (id.clone(), c.reversed_from.is_some());
+            items.push(Some(Item::act(t("menu.reverse"), move |a| a.toggle_reverse(&id, rev)).icon("⏪").checked(rev).disabled(app.clip_jobs.contains_key(&c.id))));
+        }
+        if !many && fx > 0 {
+            let (id, eff): (String, Vec<String>) = (id.clone(), c.effects.iter().map(|e| e.id.clone()).collect());
+            items.push(Some(Item::act(t("menu.removeEffects").replace("{n}", &fx.to_string()), move |a| _ = a.edit(Edit::Batch { edits: eff.iter().map(|e| Edit::RemoveEffect { clip_id: id.clone(), effect_id: e.clone() }).collect() })).icon("✦")));
+        }
+        if !many && c.transition_in.is_some() {
+            let id = id.clone();
+            items.push(Some(Item::act(t("menu.removeTransition"), move |a| _ = a.edit(Edit::RemoveTransition { clip_id: id })).icon("⇄")));
+        }
+        if !many && let Some(m) = m.as_ref().filter(|m| !m.missing) {
+            let path = m.path.clone();
+            items.push(Some(Item::act(t("menu.reveal"), move |_| reveal(&path)).icon("📁")));
+        }
+        items.push(Some(Item::Sep));
+        let n = ids.len();
+        items.push(Some(Item::act(if many { t("menu.deleteN").replace("{n}", &n.to_string()) } else { t("menu.delete") }, |a| a.remove(false)).icon("🗑").key("Entf").danger()));
+        items.push(Some(Item::act(t("menu.rippleDelete"), |a| a.remove(true)).key("Umschalt+Entf").danger()));
+        items.push(Some(Item::Sep));
+        let sub = crate::menu::clean(track_menu(app, tracks, ti, c.start.0));
+        items.push(Some(Item::sub(t("menu.trackSubmenu").replace("{name}", &track_label(tracks, ti)), sub)));
+        crate::menu::clean(items)
+    }
+
+    /// Ganze Timeline in die Breite einpassen.
+    pub fn fit(&mut self, duration: f64) {
+        let dur = duration as f32;
+        self.px_per_sec = if dur > 0.0 { ((self.canvas.width() - HEADER_W - 24.0) / dur).clamp(4.0, 800.0) } else { 60.0 };
+        self.scroll_sec = 0.0;
+    }
+
     // -------------------------------------------------------- Zeichnen
 
     /// Clip so, wie er gerade gezogen/getrimmt angezeigt wird.
@@ -479,6 +592,12 @@ impl Timeline {
         }
         let rad = CornerRadius::same(6);
         g.rect_filled(r, rad, clip_color(c, tr.kind, missing).gamma_multiply(alpha));
+        if let Some(m) = m
+            && !missing
+            && w > 8.0
+        {
+            self.draw_overview(g, app, c, m, r, tr.kind == TrackKind::Audio, alpha);
+        }
 
         // Blenden: abgedunkelte Schräge mit Linie
         let fi = (c.fade_in.0 as f64 / T) as f32 * self.px_per_sec;
@@ -500,6 +619,11 @@ impl Timeline {
             }
         }
 
+        if let Some(p) = app.clip_jobs.get(&c.id) {
+            g.rect_filled(r, CornerRadius::ZERO, rgba(10, 8, 18, 0.6));
+            g.rect_filled(Rect::from_min_size(pos2(x, y + h - 4.0), vec2(w * p, 4.0)), CornerRadius::ZERO, BAD);
+            g.text(pos2(x + 8.0, y + h - 14.0), Align2::LEFT_CENTER, format!("⏪ {} %", (p * 100.0).round()), theme::font(11.0), CLIP_TEXT);
+        }
         // Dunkler Rand, Auswahl
         g.rect_stroke(r.shrink(0.5), rad, Stroke::new(1.5, rgba(10, 8, 18, 0.85)), StrokeKind::Middle);
         if app.selection.contains(&c.id) {
@@ -520,8 +644,111 @@ impl Timeline {
             g.rect_filled(Rect::from_min_size(pos2(x - tw / 2.0, y), vec2(tw, h)), CornerRadius::ZERO, rgba(255, 229, 189, 0.35));
             g.line_segment([pos2(x - tw / 2.0, y + h), pos2(x + tw / 2.0, y)], Stroke::new(1.0, CREAM));
         }
+        // Keyframe-Rauten (alle Eigenschaften)
+        let mut times: Vec<i64> = ParamName::ALL.iter().flat_map(|&n| c.props.get(n).keyframes.iter().map(|k| k.time.0)).collect();
+        times.sort_unstable();
+        times.dedup();
+        for kt in times {
+            let kx = self.x_of(c.start.0 + ((kt - c.source_in.0) as f64 / c.speed) as i64);
+            if kx < x - 1.0 || kx > x + w + 1.0 {
+                continue;
+            }
+            g.add(Shape::convex_polygon(vec![pos2(kx, y + h - 10.0), pos2(kx + 4.0, y + h - 6.0), pos2(kx, y + h - 2.0), pos2(kx - 4.0, y + h - 6.0)], CREAM, Stroke::NONE));
+        }
         let _ = ui;
     }
+
+    /// Vorschaubilder (Video) und Tonwelle (Ton), nur der sichtbare Teil.
+    fn draw_overview(&self, g: &egui::Painter, app: &MeldoriApp, c: &Clip, m: &MediaAsset, r: Rect, audio_track: bool, alpha: f32) {
+        let (x, y, w, h) = (r.left(), r.top(), r.width(), r.height());
+        let x0 = x.max(self.canvas.left() + HEADER_W);
+        let x1 = (x + w).min(self.canvas.right());
+        if x1 <= x0 {
+            return;
+        }
+        let src_at = |px: f32| -> f64 {
+            if c.hold { c.source_in.0 as f64 / T } else { (c.source_in.0 as f64 + ((px - x) / self.px_per_sec) as f64 * T * c.speed) / T }
+        };
+        let gc = g.with_clip_rect(r.intersect(g.clip_rect()));
+        let mut ov = app.overview.borrow_mut();
+        if !audio_track
+            && m.info.video.is_some()
+            && let Some(strip) = ov.strip(m)
+        {
+            let tw = (h * strip.w as f32 / strip.h as f32).round().max(16.0);
+            let [tex_w, _] = strip.tex.resolution().map(|v| v as f32);
+            let still = m.info.video.as_ref().is_some_and(|v| v.still);
+            let mut tx = x0 - (x0 - x) % tw;
+            while tx < x1 {
+                let i = if still { 0 } else { frame_index(&strip.times, src_at(tx)) };
+                let u0 = i as f32 * strip.w as f32 / tex_w;
+                let u1 = (i + 1) as f32 * strip.w as f32 / tex_w;
+                gc.image(strip.tex.id(), Rect::from_min_size(pos2(tx, y), vec2(tw, h)), Rect::from_min_max(pos2(u0, 0.0), pos2(u1, 1.0)), Color32::WHITE.gamma_multiply(0.55 * alpha));
+                tx += tw;
+            }
+            // Text lesbar halten: Verlauf von oben
+            let mut mesh = egui::Mesh::default();
+            let (top, bottom) = (rgba(20, 16, 32, 0.55), rgba(20, 16, 32, 0.0));
+            let (a, b) = (pos2(x0, y), pos2(x1, y + h * 0.7));
+            mesh.colored_vertex(a, top);
+            mesh.colored_vertex(pos2(b.x, a.y), top);
+            mesh.colored_vertex(b, bottom);
+            mesh.colored_vertex(pos2(a.x, b.y), bottom);
+            mesh.add_triangle(0, 1, 2);
+            mesh.add_triangle(0, 2, 3);
+            gc.add(Shape::mesh(mesh));
+        }
+        if let Some(wave) = ov.wave(m) {
+            let band = if audio_track { h - 6.0 } else { 12.0 };
+            let mid = if audio_track { y + h / 2.0 + 4.0 } else { y + h - band / 2.0 - 1.0 };
+            let color = if audio_track { rgba(200, 255, 230, 0.55 * alpha) } else { rgba(255, 229, 189, 0.55 * alpha) };
+            let vol = c.props.volume.value.max(0.15) as f32;
+            let mut px = x0.floor();
+            while px < x1 {
+                let a = (src_at(px) * PEAKS_PER_SECOND).floor().max(0.0) as usize;
+                let b = ((src_at(px + 1.0) * PEAKS_PER_SECOND).floor() as usize).max(a + 1);
+                let peak = wave.get(a..b.min(wave.len())).and_then(|s| s.iter().max().copied()).unwrap_or(0);
+                let amp = peak as f32 / 255.0 * (band / 2.0) * vol;
+                if amp > 0.3 {
+                    gc.rect_filled(Rect::from_min_max(pos2(px, mid - amp), pos2(px + 1.0, mid + amp)), CornerRadius::ZERO, color);
+                }
+                px += 1.0;
+            }
+        }
+    }
+}
+
+/// Spurmenü (Rechtsklick auf freie Fläche oder Untermenü am Clip).
+fn track_menu(app: &MeldoriApp, tracks: &[Track], ti: usize, at: i64) -> Vec<Option<Item>> {
+    let tr = &tracks[ti];
+    let same_kind = tracks.iter().filter(|x| x.kind == tr.kind).count();
+    let id = tr.id.clone();
+    let (muted, video) = (tr.muted, tr.kind == TrackKind::Video);
+    vec![
+        (!app.clipboard.is_empty()).then(|| {
+            let id = id.clone();
+            Item::act(t("menu.pasteHere"), move |a| a.paste(Some(at), Some(id))).icon("📋")
+        }),
+        Some(Item::act(t("menu.selectAll"), |a| a.select_all()).key("Strg+A")),
+        Some(Item::Sep),
+        (app.settings.pro_mode || muted).then(|| {
+            let id = id.clone();
+            Item::act(if video { t("menu.hideTrack") } else { t("menu.muteTrack") }, move |a| _ = a.edit(Edit::SetTrackMuted { track_id: id, muted: !muted })).checked(muted).icon(if video { "👁" } else { "🔇" })
+        }),
+        Some({
+            let id = id.clone();
+            Item::act(t("menu.removeTrack").replace("{name}", &track_label(tracks, ti)), move |a| _ = a.edit(Edit::RemoveTrack { track_id: id })).danger().disabled(!tr.clips.is_empty() || same_kind <= 1)
+        }),
+        Some(Item::Sep),
+        Some(Item::act(t("timeline.addVideo"), |a| _ = a.edit(Edit::AddTrack { kind: TrackKind::Video }))),
+        Some(Item::act(t("timeline.addAudio"), |a| _ = a.edit(Edit::AddTrack { kind: TrackKind::Audio }))),
+        Some(Item::act(t("timeline.removeEmpty"), remove_empty_tracks)),
+    ]
+}
+
+/// Datei im Explorer markieren.
+pub fn reveal(path: &std::path::Path) {
+    let _ = std::process::Command::new("explorer").arg(format!("/select,{}", path.display())).spawn();
 }
 
 fn clip_name(app: &MeldoriApp, c: &Clip) -> String {
