@@ -52,7 +52,7 @@ Das testen wir vor dem Release mit einer echten 1.0.1-Installation.
 
 ## 4. Neuer Aufbau
 
-- `crates/editor-app` (neu, ohne Oberfläche): der ganze App-Zustand und alle Befehle, die heute
+- `crates/editor-host` (neu, ohne Oberfläche): der ganze App-Zustand und alle Befehle, die heute
   in `src-tauri` liegen. Dazu gehören Editor, Wiedergabe, Export, Plugins, Katalog, Untertitel,
   Einstellungen, Wiederherstellung, Filmstreifen, Rückwärts und Automatik. Ereignisse laufen über
   einen Kanal statt `emit`. Diese Schicht nutzen später auch MCP und der fensterlose Modus.
@@ -64,7 +64,7 @@ Das testen wir vor dem Release mit einer echten 1.0.1-Installation.
 
 | Phase | Inhalt | Abnahme |
 |---|---|---|
-| **N1 Kern trennen** | Logik aus `src-tauri` nach `crates/editor-app`; die Tauri-App läuft unverändert darauf | Alle Tests grün; Tauri-App funktioniert wie vorher |
+| **N1 Kern trennen** | Logik aus `src-tauri` nach `crates/editor-host`; die Tauri-App läuft unverändert darauf | Alle Tests grün; Tauri-App funktioniert wie vorher |
 | **N2 Prototyp** | Fenster, Thema, Kopfleiste, Vorschau direkt auf der GPU, Timeline mit Clips ziehen/trimmen, Abspielen | **Userin vergleicht** mit der heutigen App (Bilder nebeneinander); Ziehen/Skalieren flüssig (Ziel 60 fps) |
 | **N3 Timeline komplett** | Blenden-Griffe, Filmstreifen, Wellen, Einrasten, Mehrfachauswahl, Rechtsklick-Menüs, Tastenkürzel, Kopieren/Einfügen, Ziehen aus Medien/Explorer | Alle Timeline-Abläufe aus 1.x mit echter Maus |
 | **N4 Seitenleisten** | Medien, Text, Effekte, Übergänge, Audio, Inspektor (Profi-Modus, Keyframes, Zahlenfelder), Griffe und Zuschnitt in der Vorschau | Gleiche Funktionen und gleicher Look wie 1.x |

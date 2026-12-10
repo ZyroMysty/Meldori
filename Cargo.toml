@@ -20,6 +20,7 @@ editor-wasm = { path = "crates/editor-wasm" }
 editor-catalog = { path = "crates/editor-catalog" }
 editor-speech = { path = "crates/editor-speech" }
 editor-export = { path = "crates/editor-export" }
+editor-host = { path = "crates/editor-host" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 thiserror = "2"

@@ -4,10 +4,9 @@
 //! Oberfläche das erste Bild zeigt (`app_ready`). Liegt die Datei beim nächsten Start noch da,
 //! ist die App beim letzten Mal abgestürzt → nur mitgelieferte Plugins laden.
 
+use crate::{Host, Paths};
 use editor_media::timeline::SharedPlugins;
 use editor_plugin_api::{Localized, ParamSpec, PluginKind};
-use crate::editor::Editor;
-use crate::playback::Playback;
 use editor_plugins::pack::{self, PackInfo, Trust};
 use editor_plugins::{LoadError, Origin, Registry};
 use serde::{Deserialize, Serialize};
@@ -15,14 +14,13 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime};
-use tauri::{AppHandle, Emitter, Manager, State};
 
 pub struct Plugins {
     pub registry: SharedPlugins,
     pub safe_mode: bool,
     lock_file: Option<PathBuf>,
     builtin: PathBuf,
-    user: Option<PathBuf>,
+    pub user: Option<PathBuf>,
     settings_file: Option<PathBuf>,
     /// Entwickler-Ordner (wird beobachtet und bei Änderungen neu geladen)
     dev: Mutex<Option<PathBuf>>,
@@ -30,18 +28,9 @@ pub struct Plugins {
     pub blocked: Mutex<Vec<(String, Vec<String>, String)>>,
 }
 
-fn builtin_dir(app: &AppHandle) -> PathBuf {
-    let bundled = app.path().resource_dir().map(|d| d.join("plugins-builtin")).ok();
-    match bundled {
-        Some(d) if d.is_dir() => d,
-        // Entwicklung: direkt aus dem Quellbaum
-        _ => PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../plugins-builtin"),
-    }
-}
-
 /// Ordner für vom Benutzer installierte Plugins.
-pub fn user_dir(app: &AppHandle) -> Option<PathBuf> {
-    let d = app.path().app_data_dir().ok()?.join("plugins");
+pub fn user_dir(paths: &Paths) -> Option<PathBuf> {
+    let d = paths.data.join("plugins");
     std::fs::create_dir_all(&d).ok()?;
     Some(d)
 }
@@ -53,8 +42,8 @@ struct Settings {
 }
 
 impl Plugins {
-    pub fn load(app: &AppHandle) -> Self {
-        let data = app.path().app_data_dir().ok();
+    pub fn load(paths: &Paths) -> Self {
+        let data = Some(paths.data.clone());
         if let Some(d) = &data {
             let _ = std::fs::create_dir_all(d);
         }
@@ -64,13 +53,17 @@ impl Plugins {
         if let Some(f) = &lock_file {
             let _ = std::fs::write(f, b"1");
         }
-        let settings: Settings = settings_file.as_ref().and_then(|f| std::fs::read(f).ok()).and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
+        let settings: Settings = settings_file
+            .as_ref()
+            .and_then(|f| std::fs::read(f).ok())
+            .and_then(|b| serde_json::from_slice(&b).ok())
+            .unwrap_or_default();
         let p = Self {
             registry: Arc::default(),
             safe_mode,
             lock_file,
-            builtin: builtin_dir(app),
-            user: user_dir(app),
+            builtin: paths.builtin_plugins.clone(),
+            user: user_dir(paths),
             settings_file,
             dev: Mutex::new(settings.dev_folder),
             blocked: Mutex::new(vec![]),
@@ -93,7 +86,12 @@ impl Plugins {
     pub fn reload(&self) {
         let mut registry = Registry::load(&self.roots());
         for (id, versions, reason) in self.blocked.lock().unwrap().iter() {
-            let hit = registry.get(id).is_some_and(|p| p.origin != Origin::Builtin && versions.iter().any(|v| v == "*" || *v == p.manifest.version));
+            let hit = registry.get(id).is_some_and(|p| {
+                p.origin != Origin::Builtin
+                    && versions
+                        .iter()
+                        .any(|v| v == "*" || *v == p.manifest.version)
+            });
             if hit {
                 registry.disable(id, &format!("Vom Katalog gesperrt: {reason}"));
             }
@@ -111,50 +109,52 @@ impl Plugins {
     }
 
     fn save_settings(&self) {
-        let s = Settings { dev_folder: self.dev.lock().unwrap().clone() };
+        let s = Settings {
+            dev_folder: self.dev.lock().unwrap().clone(),
+        };
         if let Some(f) = &self.settings_file {
             let _ = std::fs::write(f, serde_json::to_vec_pretty(&s).unwrap());
         }
     }
 }
 
-/// Nach jeder Änderung an den Plugins: Vorschau neu zeichnen und Oberfläche informieren.
-pub fn changed(app: &AppHandle) {
-    let editor = app.state::<Editor>();
-    app.state::<Playback>().update(editor.project());
-    let _ = app.emit("plugins-changed", ());
+impl Host {
+    /// Nach jeder Änderung an den Plugins: Vorschau neu zeichnen und Oberfläche informieren.
+    pub fn plugins_changed(&self) {
+        self.refresh_preview();
+        self.emit("plugins-changed", ());
+    }
 }
 
-#[derive(Serialize)]
+#[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PluginInfo {
-    id: String,
-    version: String,
-    kind: PluginKind,
-    name: Localized,
-    category: Option<String>,
-    origin: Origin,
-    trust: Trust,
-    author: String,
+    pub id: String,
+    pub version: String,
+    pub kind: PluginKind,
+    pub name: Localized,
+    pub category: Option<String>,
+    pub origin: Origin,
+    pub trust: Trust,
+    pub author: String,
     /// Modell-Plugins: Größe der Modelldatei und ob sie schon geladen ist
-    model_size: Option<u64>,
-    model_ready: bool,
-    params: Vec<ParamSpec>,
+    pub model_size: Option<u64>,
+    pub model_ready: bool,
+    pub params: Vec<ParamSpec>,
     /// Standardwerte pro Parameter (für „Effekt hinzufügen“).
-    defaults: BTreeMap<String, Vec<f64>>,
+    pub defaults: BTreeMap<String, Vec<f64>>,
 }
 
-#[derive(Serialize)]
+#[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PluginList {
-    plugins: Vec<PluginInfo>,
-    errors: Vec<LoadError>,
-    safe_mode: bool,
-    dev_folder: Option<PathBuf>,
+    pub plugins: Vec<PluginInfo>,
+    pub errors: Vec<LoadError>,
+    pub safe_mode: bool,
+    pub dev_folder: Option<PathBuf>,
 }
 
-#[tauri::command]
-pub fn plugins_list(plugins: State<'_, Plugins>) -> PluginList {
+pub fn plugins_list(plugins: &Plugins) -> PluginList {
     let r = plugins.registry.read().unwrap();
     PluginList {
         plugins: r
@@ -171,7 +171,12 @@ pub fn plugins_list(plugins: State<'_, Plugins>) -> PluginList {
                 model_size: p.manifest.model.as_ref().map(|m| m.size),
                 model_ready: p.model_ready(),
                 params: p.manifest.params.clone(),
-                defaults: p.manifest.params.iter().map(|s| (s.id.clone(), s.default_values())).collect(),
+                defaults: p
+                    .manifest
+                    .params
+                    .iter()
+                    .map(|s| (s.id.clone(), s.default_values()))
+                    .collect(),
             })
             .collect(),
         errors: r.errors().to_vec(),
@@ -189,87 +194,81 @@ pub fn preload_fonts() {
     });
 }
 
-#[tauri::command]
-pub async fn fonts_list() -> Vec<String> {
-    tauri::async_runtime::spawn_blocking(|| FONTS.get_or_init(|| editor_render::text::TextRenderer::new().families()).clone())
-        .await
-        .unwrap_or_default()
-}
-
-/// Die Oberfläche läuft: Start war erfolgreich, kein abgesicherter Modus beim nächsten Mal nötig.
-#[tauri::command]
-pub fn app_ready(plugins: State<'_, Plugins>) {
-    plugins.clear_lock();
+/// Installierte Schriftfamilien (blockiert beim ersten Mal kurz).
+pub fn fonts_list() -> Vec<String> {
+    FONTS
+        .get_or_init(|| editor_render::text::TextRenderer::new().families())
+        .clone()
 }
 
 // ---------------------------------------------------------------- Installieren
 
-#[derive(Serialize)]
+#[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct InstallPreview {
     #[serde(flatten)]
-    info: PackInfo,
+    pub info: PackInfo,
     /// Bereits installierte Version dieses Plugins (falls vorhanden)
-    installed: Option<String>,
-    installed_origin: Option<Origin>,
+    pub installed: Option<String>,
+    pub installed_origin: Option<Origin>,
 }
 
-/// Paket prüfen und anzeigen, was installiert würde.
-#[tauri::command]
-pub async fn plugin_inspect(path: PathBuf, app: AppHandle) -> Result<InstallPreview, String> {
-    tauri::async_runtime::spawn_blocking(move || {
-        let scratch = app.path().app_cache_dir().map_err(|e| e.to_string())?;
-        std::fs::create_dir_all(&scratch).map_err(|e| e.to_string())?;
-        let info = pack::inspect(&path, &scratch).map_err(|e| e.to_string())?;
-        let plugins = app.state::<Plugins>();
-        let r = plugins.registry.read().unwrap();
+impl Host {
+    /// Paket prüfen und anzeigen, was installiert würde.
+    pub fn plugin_inspect(&self, path: &Path) -> Result<InstallPreview, String> {
+        let scratch = &self.paths.cache;
+        std::fs::create_dir_all(scratch).map_err(|e| e.to_string())?;
+        let info = pack::inspect(path, scratch).map_err(|e| e.to_string())?;
+        let r = self.plugins.registry.read().unwrap();
         let existing = r.get(&info.manifest.id);
-        Ok(InstallPreview { installed: existing.map(|p| p.manifest.version.clone()), installed_origin: existing.map(|p| p.origin), info })
-    })
-    .await
-    .map_err(|e| e.to_string())?
-}
+        Ok(InstallPreview {
+            installed: existing.map(|p| p.manifest.version.clone()),
+            installed_origin: existing.map(|p| p.origin),
+            info,
+        })
+    }
 
-#[tauri::command]
-pub async fn plugin_install(path: PathBuf, app: AppHandle) -> Result<PackInfo, String> {
-    tauri::async_runtime::spawn_blocking(move || {
-        let plugins = app.state::<Plugins>();
-        let root = plugins.user.clone().ok_or("Kein Plugin-Ordner verfügbar")?;
-        let info = pack::install(&path, &root).map_err(|e| e.to_string())?;
-        plugins.reload();
-        changed(&app);
+    pub fn plugin_install(self: &Arc<Self>, path: &Path) -> Result<PackInfo, String> {
+        let root = self
+            .plugins
+            .user
+            .clone()
+            .ok_or("Kein Plugin-Ordner verfügbar")?;
+        let info = pack::install(path, &root).map_err(|e| e.to_string())?;
+        self.plugins.reload();
+        self.plugins_changed();
         if info.manifest.kind == PluginKind::Model {
-            crate::subtitles::start_model_download(&app, &info.manifest.id)?;
+            self.model_download(&info.manifest.id)?;
         }
         Ok(info)
-    })
-    .await
-    .map_err(|e| e.to_string())?
-}
-
-#[tauri::command]
-pub fn plugin_uninstall(id: String, app: AppHandle, plugins: State<'_, Plugins>) -> Result<(), String> {
-    let root = plugins.user.clone().ok_or("Kein Plugin-Ordner verfügbar")?;
-    pack::uninstall(&root, &id).map_err(|e| e.to_string())?;
-    plugins.reload();
-    changed(&app);
-    Ok(())
-}
-
-// ---------------------------------------------------------------- Entwickler-Ordner
-
-#[tauri::command]
-pub fn dev_folder_set(path: Option<PathBuf>, app: AppHandle, plugins: State<'_, Plugins>) -> Result<(), String> {
-    if let Some(p) = &path
-        && !p.is_dir()
-    {
-        return Err("Ordner nicht gefunden".into());
     }
-    *plugins.dev.lock().unwrap() = path;
-    plugins.save_settings();
-    plugins.reload();
-    changed(&app);
-    Ok(())
+
+    pub fn plugin_uninstall(&self, id: &str) -> Result<(), String> {
+        let root = self
+            .plugins
+            .user
+            .clone()
+            .ok_or("Kein Plugin-Ordner verfügbar")?;
+        pack::uninstall(&root, id).map_err(|e| e.to_string())?;
+        self.plugins.reload();
+        self.plugins_changed();
+        Ok(())
+    }
+
+    // ------------------------------------------------------------ Entwickler-Ordner
+
+    pub fn dev_folder_set(&self, path: Option<PathBuf>) -> Result<(), String> {
+        if let Some(p) = &path
+            && !p.is_dir()
+        {
+            return Err("Ordner nicht gefunden".into());
+        }
+        *self.plugins.dev.lock().unwrap() = path;
+        self.plugins.save_settings();
+        self.plugins.reload();
+        self.plugins_changed();
+        Ok(())
+    }
 }
 
 /// Fingerabdruck aller Dateien im Ordner (Pfad, Größe, Änderungszeit), um Änderungen zu bemerken.
@@ -277,7 +276,9 @@ fn snapshot(dir: &Path) -> Vec<(PathBuf, u64, Option<SystemTime>)> {
     let mut out = vec![];
     let mut stack = vec![(dir.to_path_buf(), 0)];
     while let Some((d, depth)) = stack.pop() {
-        let Ok(entries) = std::fs::read_dir(&d) else { continue };
+        let Ok(entries) = std::fs::read_dir(&d) else {
+            continue;
+        };
         for e in entries.flatten() {
             let Ok(meta) = e.metadata() else { continue };
             if meta.is_dir() {
@@ -295,16 +296,16 @@ fn snapshot(dir: &Path) -> Vec<(PathBuf, u64, Option<SystemTime>)> {
 
 /// Beobachtet den Entwickler-Ordner und lädt die Plugins bei Änderungen neu. Meldet außerdem,
 /// wenn der Wächter (Vorschau, Ton, Export) ein Plugin abgeschaltet hat.
-pub fn watch_dev_folder(app: AppHandle) {
+pub fn watch_dev_folder(host: Arc<Host>) {
     std::thread::spawn(move || {
         let mut last: Option<(PathBuf, Vec<_>)> = None;
         let mut errors = usize::MAX;
         loop {
             std::thread::sleep(Duration::from_millis(500));
-            let plugins = app.state::<Plugins>();
+            let plugins = &host.plugins;
             let n = plugins.registry.read().unwrap().errors().len();
             if errors != usize::MAX && n != errors {
-                let _ = app.emit("plugins-changed", ());
+                host.emit("plugins-changed", ());
             }
             errors = n;
             let Some(dir) = plugins.dev.lock().unwrap().clone() else {
@@ -319,7 +320,7 @@ pub fn watch_dev_folder(app: AppHandle) {
                 // Kurz warten, falls der Editor die Datei in mehreren Schritten schreibt
                 std::thread::sleep(Duration::from_millis(150));
                 plugins.reload();
-                changed(&app);
+                host.plugins_changed();
             }
         }
     });
@@ -332,15 +333,17 @@ pub fn files_in_args(args: &[String]) -> Vec<PathBuf> {
     args.iter()
         .skip(1)
         .map(PathBuf::from)
-        .filter(|p| p.extension().is_some_and(|e| e.eq_ignore_ascii_case(pack::EXTENSION) || e.eq_ignore_ascii_case("meld")))
+        .filter(|p| {
+            p.extension().is_some_and(|e| {
+                e.eq_ignore_ascii_case(pack::EXTENSION) || e.eq_ignore_ascii_case("meld")
+            })
+        })
         .collect()
 }
 
-#[derive(Default)]
-pub struct PendingOpen(pub Mutex<Vec<PathBuf>>);
-
-/// Beim Start übergebene Dateien abholen (die Oberfläche fragt einmal, wenn sie bereit ist).
-#[tauri::command]
-pub fn pending_files(pending: State<'_, PendingOpen>) -> Vec<PathBuf> {
-    std::mem::take(&mut *pending.0.lock().unwrap())
+impl Host {
+    /// Beim Start übergebene Dateien abholen (die Oberfläche fragt einmal, wenn sie bereit ist).
+    pub fn take_pending_files(&self) -> Vec<PathBuf> {
+        std::mem::take(&mut *self.pending_files.lock().unwrap())
+    }
 }

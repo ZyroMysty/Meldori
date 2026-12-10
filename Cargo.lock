@@ -1405,6 +1405,7 @@ dependencies = [
  "editor-catalog",
  "editor-core",
  "editor-export",
+ "editor-host",
  "editor-media",
  "editor-plugin-api",
  "editor-plugins",
@@ -1464,6 +1465,23 @@ dependencies = [
  "image",
  "serde",
  "thiserror 2.0.21",
+]
+
+[[package]]
+name = "editor-host"
+version = "1.0.1"
+dependencies = [
+ "editor-audio",
+ "editor-catalog",
+ "editor-core",
+ "editor-export",
+ "editor-media",
+ "editor-plugin-api",
+ "editor-plugins",
+ "editor-render",
+ "editor-speech",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]
