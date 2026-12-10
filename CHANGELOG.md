@@ -5,6 +5,8 @@ Neue Punkte zuerst unter „Unveröffentlicht“ sammeln. Beim Versionssprung in
 
 ## Unveröffentlicht
 
+## 2.2.0 – 2026-12-10
+
 - Stille entfernen: Rechtsklick → Automatik → „Stille entfernen“ schneidet Pausen aus Sprachaufnahmen
   heraus, der Rest rückt zusammen (ein Rückgängig-Schritt)
 - Profi-Modus: eigene Farb-LUTs (.cube) importieren (Effekte → „LUT importieren …“), jede LUT ist ein
