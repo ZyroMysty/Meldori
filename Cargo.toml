@@ -5,7 +5,7 @@ members = ["crates/*", "src-tauri", "sdk/meldori-plugin", "tools/meldori-catalog
 exclude = ["sdk/rust", "plugins-src"]
 
 [workspace.package]
-version = "1.0.0"
+version = "1.0.1"
 edition = "2024"
 publish = false
 

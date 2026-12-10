@@ -5,6 +5,8 @@ Neue Punkte zuerst unter „Unveröffentlicht“ sammeln. Beim Versionssprung in
 
 ## Unveröffentlicht
 
+## 1.0.1 – 2026-12-10
+
 - Ziehen in die Timeline funktioniert jetzt zuverlässig (Medien, Texte, Formen, Effekte, Übergänge);
   ist die Stelle belegt, landet der Clip auf einer freien oder neuen Spur statt am Spurende
 - Dateien aus dem Explorer direkt auf die Timeline ziehen: sie landen genau dort
