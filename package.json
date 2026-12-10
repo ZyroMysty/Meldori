@@ -4,8 +4,8 @@
   "version": "1.0.1",
   "type": "module",
   "scripts": {
-    "dev": "tauri dev",
-    "build": "tauri build",
+    "dev": "node scripts/tools.mjs tauri dev",
+    "build": "node scripts/tools.mjs tauri build",
     "dev:web": "vite",
     "build:web": "vite build",
     "check": "svelte-check --tsconfig ./tsconfig.json",

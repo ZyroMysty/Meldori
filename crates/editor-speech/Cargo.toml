@@ -1,0 +1,12 @@
+[package]
+name = "editor-speech"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+whisper-rs = "0.16.0"
+thiserror.workspace = true
+
+[dev-dependencies]
+editor-media = { path = "../editor-media" }
