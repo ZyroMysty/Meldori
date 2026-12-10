@@ -507,6 +507,9 @@ pub enum Edit {
     TrimClip { clip_id: String, start: Time, source_in: Time, source_out: Time },
     /// Clip am Timeline-Zeitpunkt `at` teilen.
     SplitClip { clip_id: String, at: Time },
+    /// Ton eines Video-Clips als eigenen Clip auf eine freie Audiospur legen (sonst neue Spur);
+    /// der Video-Clip wird stumm.
+    DetachAudio { clip_id: String },
     /// Clips löschen; mit `ripple` rücken spätere Clips derselben Spur nach.
     DeleteClips { clip_ids: Vec<String>, ripple: bool },
     /// Eigenschaft setzen. Ist sie animiert, wird am Timeline-Zeitpunkt `at` ein Keyframe gesetzt.
@@ -576,6 +579,7 @@ impl Edit {
             Edit::MoveClip { .. } => "Clip verschieben",
             Edit::TrimClip { .. } => "Clip trimmen",
             Edit::SplitClip { .. } => "Clip teilen",
+            Edit::DetachAudio { .. } => "Audio trennen",
             Edit::DeleteClips { .. } => "Clips löschen",
             Edit::SetParam { .. } => "Eigenschaft ändern",
             Edit::AddKeyframe { .. } => "Keyframe setzen",
@@ -900,6 +904,29 @@ impl Project {
                 track.clips[ci].source_out = cut;
                 track.clips[ci].fade_out = Time::ZERO; // Ausblenden gehört zum hinteren Teil
                 track.clips.insert(ci + 1, Clip { id, start: *at, source_in: cut, transition_in: None, fade_in: Time::ZERO, ..c });
+            }
+            Edit::DetachAudio { clip_id } => {
+                let (ti, ci) = self.timeline.find_clip(clip_id).ok_or_else(|| EditError::UnknownClip(clip_id.clone()))?;
+                let c = self.timeline.tracks[ti].clips[ci].clone();
+                if self.timeline.tracks[ti].kind != TrackKind::Audio && !c.hold && c.generator.is_none() {
+                    self.check_kind(&c.media_id, TrackKind::Audio)?;
+                } else {
+                    return Err(EditError::WrongTrackKind);
+                }
+                let free = self.timeline.tracks.iter().position(|t| t.kind == TrackKind::Audio && !t.overlaps(c.start, c.end(), None));
+                let ta = match free {
+                    Some(i) => i,
+                    None => {
+                        self.apply_inner(&Edit::AddTrack { kind: TrackKind::Audio })?;
+                        self.timeline.tracks.len() - 1
+                    }
+                };
+                let id = self.new_id("c");
+                let props = ClipProps { volume: c.props.volume.clone(), ..ClipProps::default() };
+                let audio = Clip { id, props, effects: vec![], transition_in: None, ..c };
+                self.timeline.tracks[ta].clips.push(audio);
+                self.timeline.tracks[ta].sort();
+                self.timeline.tracks[ti].clips[ci].props.volume = Param::constant(0.0);
             }
             Edit::SetParam { clip_id, param, value, at } => {
                 let (lo, hi) = param.range();
@@ -1381,6 +1408,22 @@ mod tests {
         assert_eq!(err, Err(EditError::InvalidRange));
         let clip = p.timeline.clip(&c).unwrap();
         assert_eq!((clip.start, clip.source_in, clip.end()), (secs(2.0), secs(2.0), secs(10.0)));
+    }
+
+    #[test]
+    fn detach_audio_moves_sound_to_free_audio_track() {
+        let (mut p, v, a) = setup();
+        add(&mut p, &a, "m4", 2.0).unwrap(); // Audiospur ist bei 2–6 s belegt
+        let c = add(&mut p, &v, "m3", 1.0).unwrap();
+        p.apply(&Edit::SetParam { clip_id: c.clone(), param: ParamName::Volume, value: 0.5, at: Time::ZERO }).unwrap();
+        p.apply(&Edit::DetachAudio { clip_id: c.clone() }).unwrap();
+        assert_eq!(p.timeline.tracks.len(), 3, "neue Audiospur, weil die vorhandene belegt ist");
+        let video = &p.timeline.tracks[0].clips[0];
+        assert_eq!(video.props.volume.value, 0.0);
+        let det = &p.timeline.tracks[2].clips[0];
+        assert_eq!((det.media_id.as_str(), det.start, det.end(), det.props.volume.value), ("m3", secs(1.0), secs(11.0), 0.5));
+        // Audio-Clips lassen sich nicht nochmals trennen
+        assert_eq!(p.apply(&Edit::DetachAudio { clip_id: det.id.clone() }), Err(EditError::WrongTrackKind));
     }
 
     #[test]

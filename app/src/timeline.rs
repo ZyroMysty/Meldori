@@ -451,6 +451,15 @@ impl Timeline {
         let mut items: Vec<Option<Item>> = vec![
             Some(Item::act(t("edit.split"), |a| a.split()).icon("✂").key("S").disabled(!can_split)),
             Some(Item::act(t("menu.duplicate"), |a| a.duplicate()).icon("⧉").key("Strg+D")),
+            (!many && tracks[ti].kind == TrackKind::Video && c.generator.is_none() && !c.hold && !still && m.as_ref().is_some_and(|m| m.info.audio.is_some())).then(|| {
+                let id = id.clone();
+                Item::act(t("menu.detachAudio"), move |a| {
+                    if a.edit(Edit::DetachAudio { clip_id: id.clone() }) {
+                        a.toast(t("toast.audioDetached"));
+                    }
+                })
+                .icon("♪")
+            }),
             Some(Item::Sep),
             Some(Item::act(t("menu.cut"), |a| a.cut()).key("Strg+X")),
             Some(Item::act(t("menu.copy"), |a| _ = a.copy()).key("Strg+C")),

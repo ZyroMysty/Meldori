@@ -223,6 +223,8 @@
   "menu.paste": "Paste at playhead",
   "menu.pasteHere": "Paste here",
   "menu.duplicate": "Duplicate",
+  "menu.detachAudio": "Detach audio",
+  "toast.audioDetached": "Audio detached",
   "menu.selectAll": "Select all",
   "menu.delete": "Delete",
   "menu.deleteN": "Delete {n} clips",
