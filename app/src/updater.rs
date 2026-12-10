@@ -44,7 +44,7 @@ fn version_tuple(v: &str) -> Vec<u64> {
 
 /// `latest.json` holen; `Some`, wenn die Version neuer ist als diese App.
 pub fn check(current: &str) -> Result<Option<Available>, String> {
-    let body = ureq::get(endpoint())
+    let body = editor_catalog::http().get(endpoint())
         .call()
         .map_err(|e| e.to_string())?
         .into_body()
@@ -92,7 +92,7 @@ pub fn verify(data: &[u8], signature_b64: &str) -> Result<(), String> {
 
 /// Installationsprogramm laden und prüfen; gibt den Pfad der geprüften Datei zurück.
 pub fn download(a: &Available, mut progress: impl FnMut(f32)) -> Result<PathBuf, String> {
-    let resp = ureq::get(&a.url).call().map_err(|e| e.to_string())?;
+    let resp = editor_catalog::http().get(&a.url).call().map_err(|e| e.to_string())?;
     let total = resp
         .headers()
         .get("content-length")
@@ -130,6 +130,14 @@ pub fn run_installer(path: &std::path::Path) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Echter Abruf (Netz): `cargo test -p meldori live_update_check -- --ignored`
+    #[test]
+    #[ignore]
+    fn live_update_check() {
+        let a = check("1.0.0").expect("Abruf über HTTPS").expect("neuere Version");
+        assert!(version_tuple(&a.version) >= version_tuple("2.0.0"));
+    }
 
     #[test]
     fn versions_compare() {

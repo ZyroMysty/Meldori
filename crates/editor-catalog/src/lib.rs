@@ -16,6 +16,13 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::path::{Path, PathBuf};
 
+/// HTTP-Client mit Windows-TLS (ureq nimmt sonst Rustls, das hier nicht mitgebaut ist → Absturz).
+pub fn http() -> ureq::Agent {
+    let tls = ureq::tls::TlsConfig::builder().provider(ureq::tls::TlsProvider::NativeTls).build();
+    ureq::Agent::config_builder().tls_config(tls).build().into()
+}
+
+
 pub const INDEX: &str = "index.json";
 pub const INDEX_SIG: &str = "index.json.sig";
 const MAX_INDEX: u64 = 5 * 1024 * 1024;
@@ -170,7 +177,7 @@ pub fn fetch(loc: &str, limit: u64) -> Result<Vec<u8>, CatalogError> {
     }
     let mut out = vec![];
     if is_web(loc) {
-        let resp = ureq::get(loc).call().map_err(|e| CatalogError::Fetch(e.to_string()))?;
+        let resp = http().get(loc).call().map_err(|e| CatalogError::Fetch(e.to_string()))?;
         resp.into_body().into_reader().take(limit + 1).read_to_end(&mut out).map_err(|e| CatalogError::Fetch(e.to_string()))?;
     } else {
         std::fs::File::open(local_path(loc)).map_err(|e| CatalogError::Fetch(format!("{loc}: {e}")))?.take(limit + 1).read_to_end(&mut out)?;

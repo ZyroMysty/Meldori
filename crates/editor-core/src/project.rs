@@ -459,6 +459,38 @@ impl Track {
 #[serde(rename_all = "camelCase")]
 pub struct Timeline {
     pub tracks: Vec<Track>,
+    /// Marker (z. B. Kapitel), nach Zeit sortiert
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub markers: Vec<Marker>,
+}
+
+/// Marke auf der Timeline, z. B. ein YouTube-Kapitel.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Marker {
+    pub id: String,
+    pub time: Time,
+    #[serde(default)]
+    pub label: String,
+}
+
+impl Timeline {
+    /// Kapitelliste für YouTube („0:00 Titel“ je Zeile). YouTube verlangt ein Kapitel bei 0:00.
+    pub fn youtube_chapters(&self) -> String {
+        let fmt = |t: Time| {
+            let s = t.as_seconds_f64().floor() as i64;
+            if s >= 3600 { format!("{}:{:02}:{:02}", s / 3600, s / 60 % 60, s % 60) } else { format!("{}:{:02}", s / 60, s % 60) }
+        };
+        let mut lines = vec![];
+        if self.markers.first().is_none_or(|m| m.time.as_seconds_f64() >= 1.0) {
+            lines.push("0:00 Intro".to_string());
+        }
+        for (k, m) in self.markers.iter().enumerate() {
+            let label = if m.label.trim().is_empty() { format!("Kapitel {}", k + 1) } else { m.label.trim().to_string() };
+            lines.push(format!("{} {label}", fmt(m.time)));
+        }
+        lines.join("\n")
+    }
 }
 
 impl Timeline {
@@ -510,6 +542,11 @@ pub enum Edit {
     /// Ton eines Video-Clips als eigenen Clip auf eine freie Audiospur legen (sonst neue Spur);
     /// der Video-Clip wird stumm.
     DetachAudio { clip_id: String },
+    /// Marker setzen (Bezeichnung leer = „Kapitel n“).
+    AddMarker { time: Time, label: String },
+    /// Marker verschieben oder umbenennen.
+    SetMarker { id: String, time: Time, label: String },
+    RemoveMarker { id: String },
     /// Bereiche (Timeline-Zeit) aus einem Clip herausschneiden; der Rest rückt zusammen, spätere
     /// Clips derselben Spur rücken nach (z. B. „Stille entfernen“).
     CutRanges { clip_id: String, ranges: Vec<(Time, Time)> },
@@ -583,6 +620,9 @@ impl Edit {
             Edit::TrimClip { .. } => "Clip trimmen",
             Edit::SplitClip { .. } => "Clip teilen",
             Edit::DetachAudio { .. } => "Audio trennen",
+            Edit::AddMarker { .. } => "Marker setzen",
+            Edit::SetMarker { .. } => "Marker ändern",
+            Edit::RemoveMarker { .. } => "Marker entfernen",
             Edit::CutRanges { .. } => "Stellen herausschneiden",
             Edit::DeleteClips { .. } => "Clips löschen",
             Edit::SetParam { .. } => "Eigenschaft ändern",
@@ -910,6 +950,24 @@ impl Project {
                 track.clips[ci].source_out = cut;
                 track.clips[ci].fade_out = Time::ZERO; // Ausblenden gehört zum hinteren Teil
                 track.clips.insert(ci + 1, Clip { id, start: *at, source_in: cut, transition_in: None, fade_in: Time::ZERO, ..c });
+            }
+            Edit::AddMarker { time, label } => {
+                let id = self.new_id("mk");
+                self.timeline.markers.push(Marker { id, time: (*time).max(Time::ZERO), label: label.clone() });
+                self.timeline.markers.sort_by_key(|m| m.time);
+            }
+            Edit::SetMarker { id, time, label } => {
+                let m = self.timeline.markers.iter_mut().find(|m| m.id == *id).ok_or_else(|| EditError::UnknownClip(id.clone()))?;
+                m.time = (*time).max(Time::ZERO);
+                m.label = label.clone();
+                self.timeline.markers.sort_by_key(|m| m.time);
+            }
+            Edit::RemoveMarker { id } => {
+                let before = self.timeline.markers.len();
+                self.timeline.markers.retain(|m| m.id != *id);
+                if self.timeline.markers.len() == before {
+                    return Err(EditError::UnknownClip(id.clone()));
+                }
             }
             Edit::CutRanges { clip_id, ranges } => {
                 let (ti, ci) = self.timeline.find_clip(clip_id).ok_or_else(|| EditError::UnknownClip(clip_id.clone()))?;
@@ -1507,6 +1565,19 @@ mod tests {
         let spans: Vec<(f64, f64, f64)> = clips.iter().map(|c| (c.start.as_seconds_f64(), c.end().as_seconds_f64(), c.source_in.as_seconds_f64())).collect();
         assert_eq!(spans, vec![(0.0, 2.0, 0.0), (2.0, 4.0, 3.0), (4.0, 7.0, 7.0), (7.0, 17.0, 0.0)]);
         assert_eq!(clips[0].id, c, "erstes Stück behält die ID");
+    }
+
+    #[test]
+    fn markers_and_youtube_chapters() {
+        let (mut p, _, _) = setup();
+        p.apply(&Edit::AddMarker { time: secs(75.0), label: "Teil zwei".into() }).unwrap();
+        p.apply(&Edit::AddMarker { time: secs(12.5), label: String::new() }).unwrap();
+        assert_eq!(p.timeline.youtube_chapters(), "0:00 Intro\n0:12 Kapitel 1\n1:15 Teil zwei");
+        let id = p.timeline.markers[0].id.clone();
+        p.apply(&Edit::SetMarker { id: id.clone(), time: Time::ZERO, label: "Start".into() }).unwrap();
+        assert_eq!(p.timeline.youtube_chapters(), "0:00 Start\n1:15 Teil zwei");
+        p.apply(&Edit::RemoveMarker { id }).unwrap();
+        assert_eq!(p.timeline.markers.len(), 1);
     }
 
     #[test]

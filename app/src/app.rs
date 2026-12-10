@@ -157,6 +157,8 @@ pub struct MeldoriApp {
     mcp_running: bool,
     /// Link-Import: Dialog offen, Adresse, Fortschritt (Some = läuft), Fehler
     pub link: Option<LinkUi>,
+    /// Marker umbenennen: (ID, Text)
+    pub marker_edit: Option<(String, String)>,
     /// Einrasten (im Profi-Modus abschaltbar)
     pub snap_on: bool,
     toast: Option<(String, Instant, bool)>,
@@ -238,6 +240,7 @@ impl MeldoriApp {
             handoff_check: Instant::now(),
             mcp_running: false,
             link: None,
+            marker_edit: None,
             snap_on: true,
             toast: None,
             thumbs: HashMap::new(),
@@ -323,6 +326,21 @@ impl MeldoriApp {
             .collect();
         self.selection.retain(|s| ids.contains(&s.as_str()));
         self.last_activity = Instant::now();
+    }
+
+    /// Marker am Abspielkopf (Taste M).
+    pub fn add_marker(&mut self) {
+        let time = Time::from_seconds_f64(self.playhead);
+        if self.edit(Edit::AddMarker { time, label: String::new() }) {
+            self.toast_ok(t("marker.added"));
+        }
+    }
+
+    /// Kapitelliste für die YouTube-Beschreibung in die Zwischenablage.
+    pub fn copy_chapters(&mut self) {
+        let text = self.view.project.timeline.youtube_chapters();
+        self.ctx.copy_text(text);
+        self.toast_ok(t("marker.copied"));
     }
 
     pub fn undo(&mut self) {
@@ -995,6 +1013,9 @@ impl MeldoriApp {
         }
         if open {
             self.open_project();
+        }
+        if ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::M)) {
+            self.add_marker();
         }
         if new {
             self.new_project();
@@ -2303,6 +2324,9 @@ impl eframe::App for MeldoriApp {
         crate::plugins_ui::dialogs(&ctx, self);
         if self.link.is_some() {
             crate::dialogs::link_dialog(&ctx, self);
+        }
+        if self.marker_edit.is_some() {
+            crate::dialogs::marker_dialog(&ctx, self);
         }
         if self.updater.dialog {
             crate::dialogs::update_dialog(&ctx, self);

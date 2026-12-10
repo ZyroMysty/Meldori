@@ -120,6 +120,14 @@ impl Timeline {
 
     // -------------------------------------------------------- Umrechnung
 
+    /// Marker unter dem Zeiger (nur im Lineal, ±6 px).
+    fn marker_at(&self, app: &MeldoriApp, p: Pos2) -> Option<editor_core::project::Marker> {
+        if p.y >= self.canvas.top() + RULER_H {
+            return None;
+        }
+        app.view.project.timeline.markers.iter().find(|m| (self.x_of(m.time.0) - p.x).abs() <= 6.0).cloned()
+    }
+
     fn x_of(&self, ticks: i64) -> f32 {
         self.canvas.left()
             + HEADER_W
@@ -145,6 +153,7 @@ impl Timeline {
         }
         let tol = (SNAP_PX / self.px_per_sec) as f64 * T;
         let mut pts = vec![0, (app.playhead * T) as i64];
+        pts.extend(app.view.project.timeline.markers.iter().map(|m| m.time.0));
         for tr in &app.view.project.timeline.tracks {
             for c in &tr.clips {
                 if Some(c.id.as_str()) != exclude {
@@ -384,6 +393,11 @@ impl Timeline {
 
     fn press(&mut self, app: &mut MeldoriApp, tracks: &[Track], p: Pos2, mods: egui::Modifiers) {
         if p.y < self.canvas.top() + RULER_H {
+            // Klick auf einen Marker springt genau dorthin
+            if let Some(m) = self.marker_at(app, p) {
+                app.seek(m.time.as_seconds_f64());
+                return;
+            }
             self.drag = Some(Drag::Scrub);
             app.seek(self.ticks_at(p.x) as f64 / T);
             return;
@@ -613,9 +627,21 @@ impl Timeline {
 
     fn context_menu(&self, app: &mut MeldoriApp, tracks: &[Track], p: Pos2) -> Vec<Item> {
         if p.y < self.canvas.top() + RULER_H {
+            if let Some(m) = self.marker_at(app, p) {
+                let (id1, id2, label) = (m.id.clone(), m.id.clone(), m.label.clone());
+                return vec![
+                    Item::act(t("marker.rename"), move |a| a.marker_edit = Some((id1.clone(), label.clone()))).icon("✎"),
+                    Item::act(t("marker.copyChapters"), |a| a.copy_chapters()).icon("▶"),
+                    Item::Sep,
+                    Item::act(t("marker.remove"), move |a| _ = a.edit(Edit::RemoveMarker { id: id2.clone() })).icon("🗑").danger(),
+                ];
+            }
             let at = self.ticks_at(p.x);
+            let has_markers = !app.view.project.timeline.markers.is_empty();
             return vec![
                 Item::act(t("menu.playheadHere"), move |a| a.seek(at as f64 / T)).icon("▾"),
+                Item::act(t("marker.addHere"), move |a| _ = a.edit(Edit::AddMarker { time: editor_core::time::Time(at), label: String::new() })).icon("⚑").key("M"),
+                Item::act(t("marker.copyChapters"), |a| a.copy_chapters()).icon("▶").disabled(!has_markers),
                 Item::Sep,
                 Item::act(t("menu.fit"), |a| {
                     let dur = a.duration();
@@ -1063,6 +1089,21 @@ impl Timeline {
                 theme::mono(11.0),
                 MUTED,
             );
+        }
+
+        // Marker: Fähnchen im Lineal, feine Linie über die Spuren
+        for m in &app.view.project.timeline.markers {
+            let x = self.x_of(m.time.0);
+            if x < left + HEADER_W || x > full.right() {
+                continue;
+            }
+            let top = full.top();
+            g.line_segment([pos2(x, top + RULER_H), pos2(x, full.bottom())], Stroke::new(1.0, rgba(255, 229, 189, 0.25)));
+            g.add(Shape::convex_polygon(vec![pos2(x, top + 13.0), pos2(x + 8.0, top + 17.5), pos2(x, top + 22.0)], CREAM, Stroke::NONE));
+            g.line_segment([pos2(x, top + 13.0), pos2(x, top + RULER_H)], Stroke::new(1.5, CREAM));
+            if !m.label.is_empty() {
+                g.text(pos2(x + 10.0, top + 18.0), Align2::LEFT_CENTER, &m.label, theme::font(10.5), CREAM);
+            }
         }
 
         // Abspielkopf

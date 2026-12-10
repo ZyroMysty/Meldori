@@ -25,7 +25,7 @@ pub fn download(spec: &ModelSpec, dest: &Path, cancel: &AtomicBool, mut progress
     let mut reader: Box<dyn Read> = match mirror(&spec.file) {
         Some(local) => Box::new(std::fs::File::open(local)?),
         None => {
-            let resp = ureq::get(&spec.url).call().map_err(|e| CatalogError::Fetch(e.to_string()))?;
+            let resp = crate::http().get(&spec.url).call().map_err(|e| CatalogError::Fetch(e.to_string()))?;
             Box::new(resp.into_body().into_with_config().limit(spec.size + 1).reader())
         }
     };

@@ -841,6 +841,39 @@ pub fn update_dialog(ctx: &egui::Context, app: &mut MeldoriApp) {
 
 // ------------------------------------------------------------ Video-Link
 
+/// Marker umbenennen (Rechtsklick auf einen Marker → Umbenennen).
+pub fn marker_dialog(ctx: &egui::Context, app: &mut MeldoriApp) {
+    let Some((id, label)) = &mut app.marker_edit else { return };
+    let mut ok = false;
+    let close = frame(ctx, "marker", &t("marker.rename"), 360.0, true, |ui| {
+        let r = ui.add(egui::TextEdit::singleline(label).hint_text(t("marker.placeholder")).desired_width(f32::INFINITY).font(theme::font(14.0)));
+        // Fokus nur beim Öffnen setzen, sonst geht Enter verloren
+        if ui.memory(|m| m.focused().is_none()) {
+            r.request_focus();
+        }
+        if (r.lost_focus() || r.has_focus()) && ui.input(|i| i.key_pressed(egui::Key::Enter)) {
+            ok = true;
+        }
+        ui.horizontal(|ui| {
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                if primary(ui, t("common.ok"), true).clicked() {
+                    ok = true;
+                }
+            });
+        });
+    });
+    if ok {
+        let (id, label) = (id.clone(), label.trim().to_string());
+        if let Some(m) = app.view.project.timeline.markers.iter().find(|m| m.id == id) {
+            let time = m.time;
+            app.edit(editor_core::project::Edit::SetMarker { id, time, label });
+        }
+        app.marker_edit = None;
+    } else if close {
+        app.marker_edit = None;
+    }
+}
+
 pub fn link_dialog(ctx: &egui::Context, app: &mut MeldoriApp) {
     let Some(l) = &mut app.link else { return };
     let running = l.progress.is_some();
