@@ -178,7 +178,8 @@ freigibt (1.1, 1.2 …). Veröffentlicht wird nur auf ihren ausdrücklichen Wuns
    das kostenlos, Grenzen: 1 GB Seitengröße, weiche Grenze 100 GB Datenverkehr im Monat. Pages
    enthält nur `index.json` und kleine Pakete. Große Modelldateien kommen aus der offiziellen
    whisper.cpp-Ablage, größere eigene Pakete bei Bedarf als Release-Dateien.
-   Endgültige Entscheidung spätestens vor Phase 15.
+   **Entscheidung vor Phase 15 (10.12.):** vorerst nur lokal testen; der öffentliche Ort wird vor
+   einem Release entschieden. Modelle zum Testen: `ggml-base.bin` und `ggml-small.bin` von Hugging Face.
 3. **Profi-Modus für bestehende Nutzer:** Startet ebenfalls aus, mit einmaligem Hinweis.
 
 ---
