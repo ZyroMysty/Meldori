@@ -510,6 +510,9 @@ pub enum Edit {
     /// Ton eines Video-Clips als eigenen Clip auf eine freie Audiospur legen (sonst neue Spur);
     /// der Video-Clip wird stumm.
     DetachAudio { clip_id: String },
+    /// Bereiche (Timeline-Zeit) aus einem Clip herausschneiden; der Rest rückt zusammen, spätere
+    /// Clips derselben Spur rücken nach (z. B. „Stille entfernen“).
+    CutRanges { clip_id: String, ranges: Vec<(Time, Time)> },
     /// Clips löschen; mit `ripple` rücken spätere Clips derselben Spur nach.
     DeleteClips { clip_ids: Vec<String>, ripple: bool },
     /// Eigenschaft setzen. Ist sie animiert, wird am Timeline-Zeitpunkt `at` ein Keyframe gesetzt.
@@ -580,6 +583,7 @@ impl Edit {
             Edit::TrimClip { .. } => "Clip trimmen",
             Edit::SplitClip { .. } => "Clip teilen",
             Edit::DetachAudio { .. } => "Audio trennen",
+            Edit::CutRanges { .. } => "Stellen herausschneiden",
             Edit::DeleteClips { .. } => "Clips löschen",
             Edit::SetParam { .. } => "Eigenschaft ändern",
             Edit::AddKeyframe { .. } => "Keyframe setzen",
@@ -906,6 +910,67 @@ impl Project {
                 track.clips[ci].source_out = cut;
                 track.clips[ci].fade_out = Time::ZERO; // Ausblenden gehört zum hinteren Teil
                 track.clips.insert(ci + 1, Clip { id, start: *at, source_in: cut, transition_in: None, fade_in: Time::ZERO, ..c });
+            }
+            Edit::CutRanges { clip_id, ranges } => {
+                let (ti, ci) = self.timeline.find_clip(clip_id).ok_or_else(|| EditError::UnknownClip(clip_id.clone()))?;
+                let c = self.timeline.tracks[ti].clips[ci].clone();
+                let min = self.min_len();
+                // Bereiche auf den Clip begrenzen, sortieren, zusammenfassen
+                let mut cut: Vec<(Time, Time)> = ranges.iter().map(|(a, b)| ((*a).max(c.start), (*b).min(c.end()))).filter(|(a, b)| *b - *a >= min).collect();
+                cut.sort();
+                let mut merged: Vec<(Time, Time)> = vec![];
+                for (a, b) in cut {
+                    match merged.last_mut() {
+                        Some(last) if a <= last.1 => last.1 = last.1.max(b),
+                        _ => merged.push((a, b)),
+                    }
+                }
+                if merged.is_empty() {
+                    return Err(EditError::InvalidRange);
+                }
+                // Behaltene Stücke
+                let mut keep = vec![];
+                let mut pos = c.start;
+                for (a, b) in &merged {
+                    if *a - pos >= min {
+                        keep.push((pos, *a));
+                    }
+                    pos = *b;
+                }
+                if c.end() - pos >= min {
+                    keep.push((pos, c.end()));
+                }
+                if keep.is_empty() {
+                    return Err(EditError::InvalidRange);
+                }
+                let removed = (c.end() - c.start) - keep.iter().fold(Time::ZERO, |acc, (a, b)| acc + (*b - *a));
+                let mut pieces = vec![];
+                let mut cursor = c.start;
+                let n = keep.len();
+                for (k, (a, b)) in keep.into_iter().enumerate() {
+                    let id = if k == 0 { c.id.clone() } else { self.new_id("c") };
+                    let (sin, sout) = (c.source_time(a), c.source_time(b));
+                    let sout = if c.hold { sin + (b - a) } else { sout };
+                    pieces.push(Clip {
+                        id,
+                        start: cursor,
+                        source_in: sin,
+                        source_out: sout,
+                        transition_in: if k == 0 { c.transition_in.clone() } else { None },
+                        fade_in: if k == 0 { c.fade_in } else { Time::ZERO },
+                        fade_out: if k + 1 == n { c.fade_out } else { Time::ZERO },
+                        ..c.clone()
+                    });
+                    cursor = cursor + (b - a);
+                }
+                let old_end = c.end();
+                let track = &mut self.timeline.tracks[ti];
+                track.clips.remove(ci);
+                for other in track.clips.iter_mut().filter(|o| o.start >= old_end) {
+                    other.start = other.start - removed;
+                }
+                track.clips.extend(pieces);
+                track.sort();
             }
             Edit::DetachAudio { clip_id } => {
                 let (ti, ci) = self.timeline.find_clip(clip_id).ok_or_else(|| EditError::UnknownClip(clip_id.clone()))?;
@@ -1430,6 +1495,18 @@ mod tests {
         // Audio-Clips lassen sich nicht nochmals trennen, der stumme Video-Clip auch nicht
         assert_eq!(p.apply(&Edit::DetachAudio { clip_id: det.id.clone() }), Err(EditError::WrongTrackKind));
         assert_eq!(p.apply(&Edit::DetachAudio { clip_id: c }), Err(EditError::NoAudio));
+    }
+
+    #[test]
+    fn cut_ranges_removes_parts_and_closes_gaps() {
+        let (mut p, v, _) = setup();
+        let c = add(&mut p, &v, "m3", 0.0).unwrap(); // 0–10 s
+        add(&mut p, &v, "m3", 10.0).unwrap(); // 10–20 s
+        p.apply(&Edit::CutRanges { clip_id: c.clone(), ranges: vec![(secs(2.0), secs(3.0)), (secs(5.0), secs(7.0))] }).unwrap();
+        let clips = &p.timeline.tracks[0].clips;
+        let spans: Vec<(f64, f64, f64)> = clips.iter().map(|c| (c.start.as_seconds_f64(), c.end().as_seconds_f64(), c.source_in.as_seconds_f64())).collect();
+        assert_eq!(spans, vec![(0.0, 2.0, 0.0), (2.0, 4.0, 3.0), (4.0, 7.0, 7.0), (7.0, 17.0, 0.0)]);
+        assert_eq!(clips[0].id, c, "erstes Stück behält die ID");
     }
 
     #[test]

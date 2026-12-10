@@ -195,6 +195,14 @@ pub fn match_loudness(app: &mut MeldoriApp, ids: Vec<String>) {
     });
 }
 
+/// Pausen aus Sprach-Clips herausschneiden (Rechtsklick → Automatik → Stille entfernen).
+pub fn remove_silence(app: &mut MeldoriApp, ids: Vec<String>) {
+    app.run_background(move |host| match editor_host::audiotools::silence_edit(&host, &ids, Default::default()) {
+        (Some(e), secs) => DialogDone::Edit(Box::new(e), Some(t("auto.silenceRemoved").replace("{s}", &format!("{secs:.1}")))),
+        (None, _) => DialogDone::Toast(t("auto.noSilence")),
+    });
+}
+
 /// Lautstärke-Keyframes auf den Musik-Clips: leiser, wo in anderen Clips gesprochen wird.
 pub fn duck_music(app: &mut MeldoriApp, music_ids: Vec<String>, o: DuckOptions) {
     let p = app.view.project.clone();

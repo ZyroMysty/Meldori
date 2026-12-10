@@ -742,6 +742,8 @@ impl Timeline {
                         crate::automatik::duck_music(a, a1, crate::automatik::DUCK_DEFAULTS)
                     }
                 }));
+                let a3 = audio.clone();
+                sub.push(Item::act(t("auto.silence"), move |a| crate::automatik::remove_silence(a, a3)));
                 sub.push(Item::act(t("auto.loudness"), move |a| {
                     crate::automatik::match_loudness(a, a2)
                 }));
