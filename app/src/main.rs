@@ -3,6 +3,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod app;
+mod automatik;
 mod dialogs;
 mod i18n;
 mod inspector;
@@ -10,6 +11,7 @@ mod library;
 mod menu;
 mod overview;
 mod preview;
+mod subtitles;
 mod theme;
 mod timeline;
 mod updater;

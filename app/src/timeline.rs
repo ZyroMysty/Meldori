@@ -457,6 +457,30 @@ impl Timeline {
             Some(Item::act(t("menu.paste"), |a| a.paste(None, None)).key("Strg+V").disabled(app.clipboard.is_empty())),
             Some(Item::Sep),
         ];
+        // Automatik
+        {
+            let p = &app.view.project;
+            let sel: Vec<&Clip> = all.iter().copied().filter(|x| ids.contains(&x.id)).collect();
+            let audio: Vec<String> = sel.iter().filter(|x| crate::automatik::has_audio(p, x)).map(|x| x.id.clone()).collect();
+            let video = sel.iter().any(|x| crate::automatik::has_video(p, x));
+            let mut sub = vec![];
+            if !audio.is_empty() {
+                let (a1, a2) = (audio.clone(), audio.clone());
+                let pro = app.settings.pro_mode;
+                sub.push(Item::act(t("auto.duck"), move |a| if pro { a.auto_ui.duck_ids = Some(a1) } else { crate::automatik::duck_music(a, a1, crate::automatik::DUCK_DEFAULTS) }));
+                sub.push(Item::act(t("auto.loudness"), move |a| crate::automatik::match_loudness(a, a2)));
+            }
+            if video {
+                let (v1, v2) = (ids.clone(), ids.clone());
+                sub.push(Item::act(t("auto.fill"), move |a| crate::automatik::fill_frame(a, Some(v1))));
+                sub.push(Item::act(t("auto.blur"), move |a| crate::automatik::blur_background(a, Some(v2))));
+            }
+            let empty = sub.is_empty();
+            items.push(Some(Item::sub(t("auto.menu"), sub).icon("✨").disabled(empty)));
+            if !audio.is_empty() {
+                items.push(Some(Item::act(t("subs.createFromClips"), move |a| a.open_subtitles(audio)).icon("💬")));
+            }
+        }
         let sp_ids = ids.clone();
         items.push(Some(Item::sub(t("inspector.speed"), speeds.iter().map(|&sp| {
             let ids = sp_ids.clone();
@@ -737,7 +761,18 @@ fn track_menu(app: &MeldoriApp, tracks: &[Track], ti: usize, at: i64) -> Vec<Opt
     let same_kind = tracks.iter().filter(|x| x.kind == tr.kind).count();
     let id = tr.id.clone();
     let (muted, video) = (tr.muted, tr.kind == TrackKind::Video);
+    let subs = tr.subtitles;
     vec![
+        subs.then(|| {
+            let id = id.clone();
+            Item::act(t("subs.edit"), move |a| a.subs.editor_track = Some(id)).icon("💬")
+        }),
+        subs.then(|| {
+            let id = id.clone();
+            Item::act(t("subs.saveSrt"), move |a| a.save_srt(id)).icon("💾")
+        }),
+        subs.then_some(Item::Sep),
+        Some(Item::act(t("subs.create"), |a| a.open_subtitles(vec![])).icon("💬")),
         (!app.clipboard.is_empty()).then(|| {
             let id = id.clone();
             Item::act(t("menu.pasteHere"), move |a| a.paste(Some(at), Some(id))).icon("📋")

@@ -68,12 +68,17 @@ pub enum DialogDone {
     Export(Box<editor_export::ExportSettings>),
     /// Wiederherstellen nach einem Absturz?
     Recover(bool),
+    /// Ergebnis einer Hintergrundaufgabe: Bearbeitung (und Hinweis)
+    Edit(Box<Edit>, Option<String>),
+    Toast(String),
+    /// Untertitel-Spur als SRT speichern
+    Srt(String, PathBuf),
 }
 
 /// Der Fenster-Griff wird nur an den Dialog weitergereicht (Windows erlaubt das aus jedem Thread).
 unsafe impl Send for Parent {}
 
-fn file_dialog(parent: Option<Parent>) -> rfd::FileDialog {
+pub fn file_dialog(parent: Option<Parent>) -> rfd::FileDialog {
     match &parent {
         Some(p) => rfd::FileDialog::new().set_parent(p),
         None => rfd::FileDialog::new(),
@@ -116,6 +121,8 @@ pub struct MeldoriApp {
     pub updater: crate::updater::Updater,
     pub plugin_manager_open: bool,
     started: bool,
+    pub auto_ui: crate::automatik::AutoUi,
+    pub subs: crate::subtitles::Subs,
     /// Einrasten (im Profi-Modus abschaltbar)
     pub snap_on: bool,
     toast: Option<(String, Instant)>,
@@ -174,6 +181,8 @@ impl MeldoriApp {
             updater: Default::default(),
             plugin_manager_open: false,
             started: false,
+            auto_ui: Default::default(),
+            subs: Default::default(),
             snap_on: true,
             toast: None,
             thumbs: HashMap::new(),
@@ -292,6 +301,20 @@ impl MeldoriApp {
 
     /// Dialog in eigenem Thread öffnen: die Oberfläche läuft weiter (ein blockierender Dialog
     /// mitten im Zeichnen lässt egui den nächsten Mausdruck verlieren). Ergebnis über [`Self::poll`].
+    /// Längere Arbeit (Messen) im Hintergrund; das Ergebnis kommt wie ein Dialog zurück.
+    pub fn run_background(&mut self, f: impl FnOnce(Arc<Host>) -> DialogDone + Send + 'static) {
+        self.auto_ui.busy = true;
+        let (host, tx, ctx) = (self.host.clone(), self.dialog_tx.clone(), self.ctx.clone());
+        std::thread::spawn(move || {
+            let _ = tx.send(Some(f(host)));
+            ctx.request_repaint();
+        });
+    }
+
+    pub fn spawn_dialog_pub(&mut self, f: impl FnOnce(Option<Parent>) -> Option<DialogDone> + Send + 'static) {
+        self.spawn_dialog(f)
+    }
+
     fn spawn_dialog(&mut self, f: impl FnOnce(Option<Parent>) -> Option<DialogDone> + Send + 'static) {
         if self.dialog_open {
             return;
@@ -449,7 +472,9 @@ impl MeldoriApp {
 
     fn poll(&mut self, ctx: &egui::Context) {
         while let Ok(done) = self.dialog_rx.try_recv() {
-            self.dialog_open = false;
+            if !matches!(done, Some(DialogDone::Edit(..)) | Some(DialogDone::Toast(_))) {
+                self.dialog_open = false;
+            }
             match done {
                 Some(DialogDone::Import(files)) => {
                     self.import(files);
@@ -463,6 +488,22 @@ impl MeldoriApp {
                         self.exporting.running = false;
                         self.exporting.error = Some(e);
                     }
+                }
+                Some(DialogDone::Edit(e, msg)) => {
+                    self.auto_ui.busy = false;
+                    if self.edit(*e)
+                        && let Some(m) = msg
+                    {
+                        self.toast(m);
+                    }
+                }
+                Some(DialogDone::Srt(track, path)) => match self.host.subtitles_srt(&track, path) {
+                    Ok(()) => self.toast(t("subs.srtSaved")),
+                    Err(e) => self.toast(e),
+                },
+                Some(DialogDone::Toast(m)) => {
+                    self.auto_ui.busy = false;
+                    self.toast(m);
                 }
                 Some(DialogDone::Recover(yes)) => {
                     if yes {
@@ -515,6 +556,7 @@ impl MeldoriApp {
                     self.plugins = editor_host::plugins::plugins_list(&self.host.plugins).plugins;
                 }
                 "export-progress" | "export-done" | "export-error" => self.exporting.event(&name, &payload),
+                "subtitles-progress" | "subtitles-done" | "model-progress" | "model-done" => self.subtitles_event(&name, &payload),
                 "png-done" => match payload.as_str() {
                     Some(e) => self.toast(e.to_string()),
                     None => self.toast(t("export.pngSaved")),
@@ -835,8 +877,40 @@ impl MeldoriApp {
             _ => "",
         };
         ui.spacing_mut().item_spacing.x = 4.0;
-        select_like(ui, &fps_label, 80.0);
-        select_like(ui, &format!("{ratio} · {w}×{h}"), 126.0);
+        let fr = s.frame_rate;
+        if select_like(ui, &fps_label, 80.0).clicked() {
+            let rates: [(&str, u32, u32); 6] = [("24", 24, 1), ("25", 25, 1), ("29,97", 30000, 1001), ("30", 30, 1), ("50", 50, 1), ("60", 60, 1)];
+            let items = rates.iter().map(|&(n, num, den)| crate::menu::Item::act(format!("{n} fps"), move |a: &mut MeldoriApp| a.set_format(w, h, num, den)).checked(fr.num == num && fr.den == den)).collect();
+            self.menu_below(ui, items);
+        }
+        let label = if ratio.is_empty() { format!("{w}×{h}") } else { format!("{ratio} · {w}×{h}") };
+        if select_like(ui, &label, 126.0).clicked() {
+            let formats: [(&str, u32, u32); 6] = [("16:9", 1920, 1080), ("9:16", 1080, 1920), ("1:1", 1080, 1080), ("4:5", 1080, 1350), ("4:3", 1440, 1080), ("21:9", 2560, 1080)];
+            let items = formats.iter().map(|&(n, fw, fh)| crate::menu::Item::act(format!("{n} · {fw}×{fh}"), move |a: &mut MeldoriApp| a.set_format(fw, fh, fr.num, fr.den)).checked(fw == w && fh == h)).collect();
+            self.menu_below(ui, items);
+        }
+    }
+
+    /// Menü unter dem zuletzt gezeichneten Element öffnen
+    fn menu_below(&mut self, ui: &Ui, items: Vec<crate::menu::Item>) {
+        let r = ui.min_rect();
+        let pos = ui.ctx().input(|i| i.pointer.interact_pos()).map_or(r.left_bottom(), |p| pos2(p.x - 20.0, r.bottom() + 4.0));
+        self.menu = crate::menu::Menu::new(ui.ctx(), pos, items);
+    }
+
+    /// Projektformat ändern; bei anderem Seitenverhältnis Anpassen anbieten.
+    pub fn set_format(&mut self, w: u32, h: u32, num: u32, den: u32) {
+        let s = &self.view.project.settings;
+        let before = s.width as f64 / s.height as f64;
+        match self.host.project_set_format(w, h, num, den) {
+            Ok(v) => self.view = v,
+            Err(e) => return self.toast(e),
+        }
+        let p = &self.view.project;
+        let video = p.timeline.tracks.iter().any(|t| t.kind == TrackKind::Video && t.clips.iter().any(|c| crate::automatik::has_video(p, c)));
+        if video && (before - w as f64 / h as f64).abs() > 0.01 {
+            self.auto_ui.adapt = true;
+        }
     }
 
     fn sidebar(&mut self, ui: &mut Ui) {
@@ -1088,7 +1162,7 @@ fn describe(a: &MediaAsset) -> String {
 }
 
 /// Sieht aus wie `<select>` (12 px, #2d2650, Ecken 8) – Auswahl folgt in Phase N5.
-fn select_like(ui: &mut Ui, text: &str, w: f32) {
+fn select_like(ui: &mut Ui, text: &str, w: f32) -> egui::Response {
     let (r, resp) = ui.allocate_exact_size(vec2(w, 26.0), Sense::click());
     let p = ui.painter();
     p.rect(r, CornerRadius::same(8), theme::BUTTON, Stroke::new(1.0, if resp.hovered() { ACCENT } else { BORDER }), egui::StrokeKind::Inside);
@@ -1096,6 +1170,10 @@ fn select_like(ui: &mut Ui, text: &str, w: f32) {
     // Pfeil wie beim Auswahlfeld
     let c = pos2(r.right() - 11.0, r.center().y);
     p.add(egui::Shape::line(vec![pos2(c.x - 3.5, c.y - 1.5), pos2(c.x, c.y + 2.0), pos2(c.x + 3.5, c.y - 1.5)], Stroke::new(1.3, TEXT)));
+    if resp.hovered() {
+        ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+    }
+    resp
 }
 
 fn confirm_discard(parent: Option<Parent>) -> bool {
@@ -1183,6 +1261,8 @@ impl eframe::App for MeldoriApp {
         if self.settings_open {
             crate::dialogs::settings_dialog(&ctx, self);
         }
+        crate::automatik::dialogs(&ctx, self);
+        crate::subtitles::dialogs(&ctx, self);
 
         if let Some(m) = &mut self.menu {
             match m.show(&ctx) {
