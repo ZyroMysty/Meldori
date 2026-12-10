@@ -25,7 +25,8 @@ fn main() {
     let _ = std::fs::remove_dir_all(&root);
     report("Start");
     let paths = Paths { data: root.join("data"), cache: root.join("cache"), builtin_plugins: if std::env::var("NOPLUG").is_ok() { root.join("none") } else { editor_host::default_builtin_plugins() } };
-    let host = Host::new(paths, Box::new(NoEvents), false);
+    let host = Host::new(paths, Box::new(NoEvents), std::env::var("AUDIO").is_ok());
+    if std::env::var("BG").is_ok() { host.start_background(); }
     sleep(Duration::from_secs(2));
     report("Host bereit");
     if std::env::var("FULL").is_ok() { host.playback.set_quality(editor_host::settings::PreviewQuality::Full); }
@@ -34,6 +35,13 @@ fn main() {
     host.edit(&Edit::PlaceMedia { media_id: r.imported[0].clone(), track_id: track, start: editor_core::time::Time::ZERO }, None).unwrap();
     sleep(Duration::from_secs(3));
     report("Importiert + platziert");
+    if std::env::var("EXTRAS").is_ok() {
+        let id = r.imported[0].clone();
+        let _ = host.media_thumbnail(&id); report("+ Vorschaubild");
+        let _ = editor_host::overview::media_filmstrip(&host, &id); report("+ Filmstreifen");
+        let _ = editor_host::overview::media_waveform(&host, &id); report("+ Wellenform");
+        sleep(Duration::from_secs(2)); report("2s danach");
+    }
     if let Ok(out) = std::env::var("SAVE") { host.project_save(Some(PathBuf::from(out))).unwrap(); host.shutdown(); return; }
     host.playback.play().unwrap();
     let (mut last, mut n) = (None, 0);

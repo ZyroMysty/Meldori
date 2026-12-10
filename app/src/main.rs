@@ -58,7 +58,16 @@ fn main() -> eframe::Result {
     if let Some(i) = icon() {
         viewport = viewport.with_icon(i);
     }
-    let options = eframe::NativeOptions { viewport, renderer: eframe::Renderer::Wgpu, ..Default::default() };
+    let mut options = eframe::NativeOptions { viewport, renderer: eframe::Renderer::Wgpu, ..Default::default() };
+    if let eframe::egui_wgpu::WgpuSetup::CreateNew(setup) = &mut options.wgpu_options.wgpu_setup {
+        // Kleine Speicherblöcke statt der großen Standard-Blöcke (spart RAM bei Upload und Rücklesen).
+        let base = setup.device_descriptor.clone();
+        setup.device_descriptor = std::sync::Arc::new(move |adapter| {
+            let mut d = base(adapter);
+            d.memory_hints = eframe::wgpu::MemoryHints::MemoryUsage;
+            d
+        });
+    }
     eframe::run_native(
         "Meldori",
         options,
