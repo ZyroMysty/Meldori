@@ -84,6 +84,21 @@ pub struct Clip {
     pub fade_in: Time,
     #[serde(default, skip_serializing_if = "Time::is_zero")]
     pub fade_out: Time,
+    /// Standbild: zeigt für die ganze Dauer das Bild bei `source_in`, ohne Ton.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub hold: bool,
+    /// Rückwärts: Der Clip spielt eine umgedrehte Kopie; hier steht, woraus sie entstand.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reversed_from: Option<ReverseOrigin>,
+}
+
+/// Ursprung eines rückwärts laufenden Clips (zum Zurückschalten).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ReverseOrigin {
+    pub media_id: String,
+    pub source_in: Time,
+    pub source_out: Time,
 }
 
 /// Inhalt, der nicht aus einer Datei kommt.
@@ -322,6 +337,9 @@ impl Clip {
     }
     /// Quellzeit für einen Timeline-Zeitpunkt.
     pub fn source_time(&self, t: Time) -> Time {
+        if self.hold {
+            return self.source_in;
+        }
         self.source_in + Time(((t - self.start).0 as f64 * self.speed).round() as i64)
     }
 
@@ -460,6 +478,11 @@ pub enum Edit {
     /// Medium ablegen (Ziehen aus dem Medienpool): auf `track_id`, sonst auf eine andere Spur
     /// derselben Art mit Platz, sonst auf eine neue Spur. Immer genau bei `start`.
     PlaceMedia { media_id: String, track_id: String, start: Time },
+    /// Standbild bei `at` einfügen: Clip wird dort geteilt, dazwischen steht das Bild für
+    /// `duration`; alles Spätere auf der Spur rückt nach hinten.
+    InsertFreezeFrame { clip_id: String, at: Time, duration: Time },
+    /// Quelle eines Clips austauschen (Rückwärts an/aus). Länge bleibt gleich.
+    ReplaceSource { clip_id: String, media_id: String, source_in: Time, source_out: Time, reversed_from: Option<ReverseOrigin> },
     /// Ein-/Ausblenden eines Clips (Timeline-Dauer). Zu lange Werte werden gekürzt.
     SetFades { clip_id: String, fade_in: Time, fade_out: Time },
     /// Spur stummschalten (Audio) bzw. ausblenden (Video).
@@ -512,6 +535,9 @@ impl Edit {
             Edit::SetTrackMuted { .. } => "Spur einschalten",
             Edit::PasteClips { .. } => "Einfügen",
             Edit::SetFades { .. } => "Blende ändern",
+            Edit::InsertFreezeFrame { .. } => "Standbild einfügen",
+            Edit::ReplaceSource { reversed_from: Some(_), .. } => "Rückwärts",
+            Edit::ReplaceSource { .. } => "Vorwärts",
             Edit::PlaceMedia { .. } => "Clip hinzufügen",
             Edit::AddTrack { .. } => "Spur hinzufügen",
             Edit::RemoveTrack { .. } => "Spur entfernen",
@@ -748,6 +774,8 @@ impl Project {
                     generator: None,
                     fade_in: Time::ZERO,
                     fade_out: Time::ZERO,
+                    hold: false,
+                    reversed_from: None,
                 });
                 track.sort();
             }
@@ -767,7 +795,21 @@ impl Project {
             Edit::TrimClip { clip_id, start, source_in, source_out } => {
                 let (ti, ci) = self.timeline.find_clip(clip_id).ok_or_else(|| EditError::UnknownClip(clip_id.clone()))?;
                 let media_id = self.timeline.tracks[ti].clips[ci].media_id.clone();
-                self.check_range(&media_id, *source_in, *source_out)?;
+                let held = self.timeline.tracks[ti].clips[ci].hold;
+                let (source_in, source_out) = if held {
+                    // Standbild: Bild bleibt, nur die Länge ändert sich
+                    let keep = self.timeline.tracks[ti].clips[ci].source_in;
+                    (&keep.clone(), &(keep + (*source_out - *source_in)))
+                } else {
+                    (source_in, source_out)
+                };
+                if held {
+                    if *source_out - *source_in < self.min_len() {
+                        return Err(EditError::InvalidRange);
+                    }
+                } else {
+                    self.check_range(&media_id, *source_in, *source_out)?;
+                }
                 if *start < Time::ZERO {
                     return Err(EditError::InvalidRange);
                 }
@@ -793,6 +835,14 @@ impl Project {
                 }
                 let cut = c.source_time(*at);
                 let id = self.new_id("c");
+                if c.hold {
+                    let track = &mut self.timeline.tracks[ti];
+                    track.clips[ci].source_out = c.source_in + (*at - c.start);
+                    track.clips[ci].fade_out = Time::ZERO;
+                    let right = Clip { id, start: *at, source_out: c.source_in + (c.end() - *at), transition_in: None, fade_in: Time::ZERO, ..c };
+                    track.clips.insert(ci + 1, right);
+                    return Ok(());
+                }
                 let track = &mut self.timeline.tracks[ti];
                 track.clips[ci].source_out = cut;
                 track.clips[ci].fade_out = Time::ZERO; // Ausblenden gehört zum hinteren Teil
@@ -860,6 +910,60 @@ impl Project {
                     TrackKind::Video => self.timeline.tracks.insert(0, track),
                     TrackKind::Audio => self.timeline.tracks.push(track),
                 }
+            }
+            Edit::InsertFreezeFrame { clip_id, at, duration } => {
+                let (ti, ci) = self.timeline.find_clip(clip_id).ok_or_else(|| EditError::UnknownClip(clip_id.clone()))?;
+                let c = self.timeline.tracks[ti].clips[ci].clone();
+                if c.media_id.is_empty() || c.hold || *duration < self.min_len() || *at < c.start || *at > c.end() {
+                    return Err(EditError::InvalidValue);
+                }
+                if !self.media(&c.media_id).is_some_and(|m| m.info.video.is_some() && !m.info.is_still()) {
+                    return Err(EditError::InvalidValue);
+                }
+                let min = self.min_len();
+                let src = c.source_time((*at).min(c.end() - Time(1)));
+                // Teilen, wenn der Punkt nicht am Rand liegt
+                if *at - c.start >= min && c.end() - *at >= min {
+                    self.apply_inner(&Edit::SplitClip { clip_id: clip_id.clone(), at: *at })?;
+                }
+                // Alles ab `at` nach hinten schieben
+                let track = &mut self.timeline.tracks[ti];
+                for x in track.clips.iter_mut().filter(|x| x.start >= *at) {
+                    x.start = x.start + *duration;
+                }
+                let id = self.new_id("c");
+                let mut effects = c.effects.clone();
+                for fx in &mut effects {
+                    fx.id = self.new_id("e");
+                }
+                let track = &mut self.timeline.tracks[ti];
+                track.clips.push(Clip {
+                    id,
+                    media_id: c.media_id.clone(),
+                    start: *at,
+                    source_in: src,
+                    source_out: src + *duration,
+                    speed: 1.0,
+                    props: c.props.clone(),
+                    effects,
+                    transition_in: None,
+                    generator: None,
+                    fade_in: Time::ZERO,
+                    fade_out: Time::ZERO,
+                    hold: true,
+                    reversed_from: None,
+                });
+                track.sort();
+            }
+            Edit::ReplaceSource { clip_id, media_id, source_in, source_out, reversed_from } => {
+                let (ti, ci) = self.timeline.find_clip(clip_id).ok_or_else(|| EditError::UnknownClip(clip_id.clone()))?;
+                self.check_kind(media_id, self.timeline.tracks[ti].kind)?;
+                self.check_range(media_id, *source_in, *source_out)?;
+                let c = &mut self.timeline.tracks[ti].clips[ci];
+                let len = c.duration();
+                (c.media_id, c.source_in, c.source_out, c.reversed_from) = (media_id.clone(), *source_in, *source_out, reversed_from.clone());
+                // Länge bleibt; Rundungen beim Umkodieren ausgleichen
+                c.source_out = c.source_in + Time((len.0 as f64 * c.speed).round() as i64).min(*source_out - *source_in);
             }
             Edit::SetFades { clip_id, fade_in, fade_out } => {
                 let c = self.clip_mut(clip_id)?;
@@ -1035,6 +1139,8 @@ impl Project {
                     generator: Some(generator.clone()),
                     fade_in: Time::ZERO,
                     fade_out: Time::ZERO,
+                    hold: false,
+                    reversed_from: None,
                 });
                 track.sort();
             }
@@ -1469,6 +1575,32 @@ mod tests {
         // Projekt ohne Zuschnitt-Felder (älteres Format)
         let old: ClipProps = serde_json::from_str(r#"{"x":{"value":5}}"#).unwrap();
         assert_eq!((old.x.value, old.crop_top.value, old.scale.value), (5.0, 0.0, 1.0));
+    }
+
+    #[test]
+    fn freeze_frame_splits_inserts_and_ripples() {
+        let (mut p, v, _) = setup();
+        let a = add(&mut p, &v, "m3", 0.0).unwrap(); // 0–10 s
+        let b = add(&mut p, &v, "m3", 12.0).unwrap(); // 12–22 s
+        p.apply(&Edit::InsertFreezeFrame { clip_id: a.clone(), at: secs(4.0), duration: secs(2.0) }).unwrap();
+        let clips = &p.timeline.tracks[p.timeline.track_index(&v).unwrap()].clips;
+        let spans: Vec<(f64, f64, bool)> = clips.iter().map(|c| (c.start.as_seconds_f64(), c.end().as_seconds_f64(), c.hold)).collect();
+        assert_eq!(spans, vec![(0.0, 4.0, false), (4.0, 6.0, true), (6.0, 12.0, false), (14.0, 24.0, false)]);
+        let hold = &clips[1];
+        assert_eq!(hold.source_time(secs(5.5)), secs(4.0), "zeigt immer dasselbe Bild");
+        assert_eq!(clips[3].id, b);
+        // Standbild verlängern über das Medienende hinaus ist erlaubt (Bild bleibt)
+        let h = hold.id.clone();
+        p.apply(&Edit::DeleteClips { clip_ids: vec![clips[2].id.clone(), b], ripple: false }).unwrap();
+        p.apply(&Edit::TrimClip { clip_id: h.clone(), start: secs(4.0), source_in: secs(4.0), source_out: secs(4.0 + 30.0) }).unwrap();
+        let hold = p.timeline.clip(&h).unwrap();
+        assert_eq!((hold.source_in, hold.duration()), (secs(4.0), secs(30.0)));
+        // Teilen eines Standbilds: beide Teile zeigen dasselbe Bild
+        p.apply(&Edit::SplitClip { clip_id: h.clone(), at: secs(10.0) }).unwrap();
+        let parts: Vec<_> = p.timeline.tracks[0].clips.iter().filter(|c| c.hold).collect();
+        assert_eq!(parts.len(), 2);
+        assert!(parts.iter().all(|c| c.source_in == secs(4.0)));
+        assert_eq!(parts[0].duration() + parts[1].duration(), secs(30.0));
     }
 
     #[test]

@@ -654,6 +654,9 @@ impl TimelineAudio {
     }
 
     fn mix_clip(&mut self, clip: &Clip, out: &mut [f32], block_end: Time) -> Result<(), DecodeError> {
+        if clip.hold {
+            return Ok(()); // Standbild hat keinen Ton
+        }
         let Some(media) = self.project.media(&clip.media_id).filter(|m| !m.missing && m.info.audio.is_some()) else {
             return Ok(());
         };
@@ -844,6 +847,26 @@ mod tests {
             all.extend(c.samples);
         }
         all
+    }
+
+    #[test]
+    fn freeze_frame_shows_one_picture_and_no_sound() {
+        let mut p = Project::new();
+        let m = p.add_media(test_media("ramp_5s.mp4"), probe(&test_media("ramp_5s.mp4")).unwrap()).id.clone();
+        let vt = p.timeline.tracks[0].id.clone();
+        p.apply(&Edit::AddClip { track_id: vt, media_id: m, start: Time::ZERO, source_in: None, source_out: None }).unwrap();
+        let id = p.timeline.tracks[0].clips[0].id.clone();
+        p.apply(&Edit::InsertFreezeFrame { clip_id: id, at: secs(1.0), duration: secs(2.0) }).unwrap();
+        let luma = |f: &VideoFrame| f.rgba.chunks_exact(4).map(|c| c[1] as u64).sum::<u64>() / (f.rgba.len() / 4) as u64;
+        let mut v = video(p.clone());
+        let a = luma(&v.seek(secs(1.2)).unwrap().unwrap());
+        let b = luma(&v.seek(secs(2.8)).unwrap().unwrap());
+        let after = luma(&v.seek(secs(3.5)).unwrap().unwrap()); // Quelle bei 1,5 s
+        assert!(a.abs_diff(b) <= 2, "Standbild bleibt gleich: {a} vs {b}");
+        assert!(after > a + 10, "danach läuft das Video weiter: {after} vs {a}");
+        let out = render_audio(&mut TimelineAudio::new(shared(p), plugins(), 48_000));
+        let sec = |t: f64| &out[(t * 96_000.0) as usize..(t * 96_000.0) as usize + 9600];
+        assert!(rms(sec(1.5)) < 1e-4 && rms(sec(3.5)) > 0.05, "Standbild ist still, danach Ton");
     }
 
     #[test]
