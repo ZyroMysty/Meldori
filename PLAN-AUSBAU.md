@@ -1,7 +1,7 @@
 # Ausbauplan nach 1.0: Bedienung im Alltag und Automatik
 
 > Fortsetzung von `PLAN.md` (Phasen 0–10 sind fertig, Version 1.0.1 ist veröffentlicht).
-> Dieser Plan gilt erst, wenn die Userin ihn abgenommen hat. Es gelten dieselben Regeln wie in
+> Von der Userin am 10.12.2026 abgenommen. Es gelten dieselben Regeln wie in
 > `PLAN.md` Abschnitt 0: Phase für Phase, jede mit Abnahmekriterien; Commits ohne Co-Author-Zeile;
 > mit eigenem Test-Identifier testen; UI-Tests mit **echten** Mausereignissen.
 
@@ -171,17 +171,15 @@ freigibt (1.1, 1.2 …). Veröffentlicht wird nur auf ihren ausdrücklichen Wuns
 
 ---
 
-## 6. Offene Fragen an die Userin
+## 6. Geklärt (10.12.2026)
 
-1. **Untertitel-Aufteilung:** Engine in der App, Modell als Plugin im Katalog (Abschnitt 4.4).
-   Ist das so in Ordnung, obwohl damit nicht *alles* im Plugin steckt?
-2. **Öffentlicher Katalog:** Damit andere Nutzer Plugins wie das Untertitel-Modell installieren
-   können, braucht der Katalog einen öffentlichen Ort. Bisher gibt es ihn nur lokal. Möglichkeiten:
-   - **GitHub Pages** im öffentlichen Repo (kostenlos, nur Dateien, keine Actions nötig)
-   - ein eigener Webspace
-   - vorerst gar nicht: Untertitel dann per Datei (`.meldpack`) installieren
-3. **Profi-Modus für bestehende Nutzer:** Wie in Abschnitt 2 auch dort erst aus, mit einmaligem
-   Hinweis? Oder bleibt bei Updates von 1.0.x alles sichtbar, also der Profi-Modus an?
+1. **Untertitel:** Abgenommen. Die Engine steckt in der App, das Modell kommt als Plugin aus dem Katalog.
+2. **Öffentlicher Katalog:** Tendenz **GitHub Pages** im öffentlichen Repo. Für öffentliche Repos ist
+   das kostenlos, Grenzen: 1 GB Seitengröße, weiche Grenze 100 GB Datenverkehr im Monat. Pages
+   enthält nur `index.json` und kleine Pakete. Große Modelldateien kommen aus der offiziellen
+   whisper.cpp-Ablage, größere eigene Pakete bei Bedarf als Release-Dateien.
+   Endgültige Entscheidung spätestens vor Phase 15.
+3. **Profi-Modus für bestehende Nutzer:** Startet ebenfalls aus, mit einmaligem Hinweis.
 
 ---
 
