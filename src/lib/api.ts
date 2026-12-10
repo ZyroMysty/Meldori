@@ -44,6 +44,9 @@ export interface Clip {
   effects?: EffectInstance[];
   transitionIn?: Transition | null;
   generator?: Generator | null;
+  /** Ein-/Ausblenden (Ticks Timeline-Dauer) */
+  fadeIn?: number;
+  fadeOut?: number;
 }
 
 export type TextAnimation = 'none' | 'fade' | 'slideUp' | 'slideLeft' | 'pop' | 'typewriter';
@@ -163,6 +166,7 @@ export type Edit =
   | { type: 'setParam'; clipId: string; param: ParamName; value: number; at: number }
   | { type: 'addKeyframe'; clipId: string; param: ParamName; at: number }
   | { type: 'setTrackMuted'; trackId: string; muted: boolean }
+  | { type: 'setFades'; clipId: string; fadeIn: number; fadeOut: number }
   | { type: 'placeMedia'; mediaId: string; trackId: string; start: number }
   | { type: 'pasteClips'; items: { trackId: string; clip: Clip }[]; start: number; targetTrack?: string | null }
   | { type: 'setKeyframeEasing'; clipId: string; param: ParamName; at: number; easing: Easing }

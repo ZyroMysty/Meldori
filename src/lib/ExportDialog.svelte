@@ -1,5 +1,6 @@
 <script lang="ts">
   import Dialog from './Dialog.svelte';
+  import { settings } from './settings.svelte';
   import { save } from '@tauri-apps/plugin-dialog';
   import { revealItemInDir } from '@tauri-apps/plugin-opener';
   import * as api from './api';
@@ -132,6 +133,9 @@
         <p class="warn">{t('export.aspectHint')} <button onclick={fixAspect}>{t('export.aspectFix')}</button></p>
       {/if}
 
+      {#if !settings.proMode}
+        <p class="muted">{container.toUpperCase()}{hasVideo ? ` · ${({ h264: 'H.264', hevc: 'H.265', av1: 'AV1', vp9: 'VP9' })[codec]} · ${size[0]} × ${size[1]}` : ''} · {api.formatTime(duration)}</p>
+      {:else}
       <div class="grid">
         <label class="field"><span>{t('export.container')}</span>
           <select bind:value={container}>{#each ['mp4', 'mov', 'webm', 'mp3', 'wav'] as c}<option value={c}>{c.toUpperCase()}</option>{/each}</select>
@@ -160,6 +164,7 @@
           <input type="number" min="0" step="0.1" bind:value={from} /> – <input type="number" min="0" step="0.1" bind:value={to} /> s
         {/if}
       </div>
+      {/if}
 
       <footer>
         {#if hasVideo}<button onclick={savePng}>{t('export.png')}</button>{/if}

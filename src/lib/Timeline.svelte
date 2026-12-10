@@ -11,11 +11,16 @@
   import { openMenu, sep, type MenuItem } from './menu.svelte';
   import { clipboard } from './clipboard.svelte';
   import { revealItemInDir } from '@tauri-apps/plugin-opener';
+  import { settings } from './settings.svelte';
+  import { PEAKS_PER_SECOND, frameIndex, overview, stripFor, waveFor } from './overview.svelte';
 
   const HEADER_W = 56;
   const RULER_H = 26;
   const TRACK_H = 58;
   const EDGE = 7; // Greifbereich an Clip-Kanten (px)
+  const FADE_GRIP = 7; // Greifbereich der Blenden-Griffe oben im Clip (px)
+  /** Einrasten (im Profi-Modus abschaltbar) */
+  let snapOn = $state(true);
   const SNAP_PX = 8;
 
   let canvas: HTMLCanvasElement;
@@ -28,7 +33,8 @@
   type Drag =
     | { kind: 'scrub' }
     | { kind: 'move'; clip: Clip; trackIndex: number; grabOffset: number; start: number; moved: boolean }
-    | { kind: 'trim-l' | 'trim-r'; clip: Clip; trackIndex: number; start: number; sourceIn: number; sourceOut: number };
+    | { kind: 'trim-l' | 'trim-r'; clip: Clip; trackIndex: number; start: number; sourceIn: number; sourceOut: number }
+    | { kind: 'fade-in' | 'fade-out'; clip: Clip; fadeIn: number; fadeOut: number };
   let drag = $state<Drag | null>(null);
 
   const project = $derived(editor.view?.project ?? null);
@@ -57,6 +63,7 @@
 
   /** Rastet `value` auf den nächsten Punkt ein, falls nah genug. */
   function snap(value: number, exclude: string | null): number {
+    if (!snapOn && settings.proMode) return value;
     const tol = (SNAP_PX / pxPerSec) * TICKS_PER_SECOND;
     let best = value;
     let dist = tol;
@@ -78,9 +85,98 @@
   function clipView(c: Clip, ti: number): { clip: Clip; ti: number } {
     if (drag && drag.kind !== 'scrub' && drag.clip.id === c.id) {
       if (drag.kind === 'move') return { clip: { ...c, start: drag.start }, ti: drag.trackIndex };
-      return { clip: { ...c, start: drag.start, sourceIn: drag.sourceIn, sourceOut: drag.sourceOut }, ti };
+      if (drag.kind === 'fade-in' || drag.kind === 'fade-out') return { clip: { ...c, fadeIn: drag.fadeIn, fadeOut: drag.fadeOut }, ti };
+      if (drag.kind === 'trim-l' || drag.kind === 'trim-r') return { clip: { ...c, start: drag.start, sourceIn: drag.sourceIn, sourceOut: drag.sourceOut }, ti };
     }
     return { clip: c, ti };
+  }
+
+  /** Vorschaubilder (Video) und Wellenform (Ton) innerhalb eines Clips, nur der sichtbare Teil. */
+  function drawOverview(g: CanvasRenderingContext2D, c: Clip, m: NonNullable<ReturnType<typeof media>>, x: number, y: number, w: number, h: number, audioTrack: boolean) {
+    const x0 = Math.max(x, HEADER_W);
+    const x1 = Math.min(x + w, width);
+    if (x1 <= x0) return;
+    const srcAt = (px: number) => (c.sourceIn + ((px - x) / pxPerSec) * TICKS_PER_SECOND * (c.speed ?? 1)) / TICKS_PER_SECOND;
+    g.save();
+    g.beginPath();
+    g.roundRect(x, y, w, h, 6);
+    g.clip();
+    const strip = !audioTrack && m.info.video ? stripFor(m) : null;
+    if (strip) {
+      const tw = Math.max(16, Math.round((h * strip.w) / strip.h));
+      g.globalAlpha *= 0.55;
+      for (let tx = x0 - ((x0 - x) % tw); tx < x1; tx += tw) {
+        const i = m.info.video?.still ? 0 : frameIndex(strip.times, srcAt(tx));
+        g.drawImage(strip.img, i * strip.w, 0, strip.w, strip.h, tx, y, tw, h);
+      }
+      g.globalAlpha /= 0.55;
+      // Text lesbar halten
+      const grad = g.createLinearGradient(0, y, 0, y + h);
+      grad.addColorStop(0, 'rgba(20,16,32,0.55)');
+      grad.addColorStop(0.7, 'rgba(20,16,32,0)');
+      g.fillStyle = grad;
+      g.fillRect(x0, y, x1 - x0, h);
+    }
+    const wave = m.info.audio ? waveFor(m) : null;
+    if (wave) {
+      // Audiospur: Welle über die ganze Höhe; Video mit Ton: schmales Band unten
+      const band = audioTrack ? h - 6 : 12;
+      const mid = audioTrack ? y + h / 2 + 4 : y + h - band / 2 - 1;
+      g.fillStyle = audioTrack ? 'rgba(200,255,230,0.55)' : 'rgba(255,229,189,0.55)';
+      for (let px = Math.floor(x0); px < x1; px++) {
+        const a = Math.floor(srcAt(px) * PEAKS_PER_SECOND);
+        const b = Math.max(a + 1, Math.floor(srcAt(px + 1) * PEAKS_PER_SECOND));
+        let peak = 0;
+        for (let k = a; k < b && k < wave.length; k++) peak = Math.max(peak, wave[k]);
+        const amp = (peak / 255) * (band / 2) * Math.max(0.15, c.props?.volume?.value ?? 1);
+        if (amp > 0.3) g.fillRect(px, mid - amp, 1, amp * 2);
+      }
+    }
+    g.restore();
+  }
+
+  /** Blenden als abgedunkelte Schräge, mit Griffen oben. */
+  function drawFades(g: CanvasRenderingContext2D, c: Clip, x: number, y: number, w: number, h: number) {
+    const fi = ((c.fadeIn ?? 0) / TICKS_PER_SECOND) * pxPerSec;
+    const fo = ((c.fadeOut ?? 0) / TICKS_PER_SECOND) * pxPerSec;
+    g.save();
+    g.beginPath();
+    g.roundRect(x, y, w, h, 6);
+    g.clip();
+    g.fillStyle = 'rgba(10,8,18,0.45)';
+    g.strokeStyle = 'rgba(255,229,189,0.9)';
+    if (fi > 0) {
+      g.beginPath();
+      g.moveTo(x, y);
+      g.lineTo(x + fi, y);
+      g.lineTo(x, y + h);
+      g.fill();
+      g.beginPath();
+      g.moveTo(x, y + h);
+      g.lineTo(x + fi, y);
+      g.stroke();
+    }
+    if (fo > 0) {
+      g.beginPath();
+      g.moveTo(x + w, y);
+      g.lineTo(x + w - fo, y);
+      g.lineTo(x + w, y + h);
+      g.fill();
+      g.beginPath();
+      g.moveTo(x + w, y + h);
+      g.lineTo(x + w - fo, y);
+      g.stroke();
+    }
+    g.restore();
+    // Griffe (nur bei breiten Clips, sonst stören sie)
+    if (w > 36) {
+      g.fillStyle = '#ffe5bd';
+      for (const gx of [x + Math.max(fi, 5), x + w - Math.max(fo, 5)]) {
+        g.beginPath();
+        g.arc(gx, y + 5, 3.5, 0, Math.PI * 2);
+        g.fill();
+      }
+    }
   }
 
   function draw() {
@@ -140,7 +236,18 @@
         g.beginPath();
         g.roundRect(x, y, w, h, 6);
         g.fill();
+        if (m && !m.missing && w > 8) drawOverview(g, c, m, x, y, w, h, tr.kind === 'audio');
+        drawFades(g, c, x, y, w, h);
+        // Dunkler Rand: aneinanderliegende Clips bleiben unterscheidbar
+        g.strokeStyle = 'rgba(10,8,18,0.85)';
+        g.lineWidth = 1.5;
+        g.beginPath();
+        g.roundRect(x + 0.5, y + 0.5, w - 1, h - 1, 6);
+        g.stroke();
+        g.lineWidth = 1;
         if (selection.clips.includes(c.id)) {
+          g.beginPath();
+          g.roundRect(x, y, w, h, 6);
           g.strokeStyle = '#ffe5bd';
           g.lineWidth = 2;
           g.stroke();
@@ -227,7 +334,7 @@
 
   $effect(() => {
     // Abhängigkeiten für das Neuzeichnen
-    void [project, width, height, pxPerSec, scrollSec, selection.clips, drag, dropHint, playhead.position];
+    void [project, width, height, pxPerSec, scrollSec, selection.clips, drag, dropHint, playhead.position, overview.version, settings.proMode];
     draw();
   });
 
@@ -244,6 +351,25 @@
   });
 
   // ---------------------------------------------------------------- Maus
+
+  /** Blenden-Griff unter dem Zeiger? */
+  function fadeHit(x: number, y: number): { clip: Clip; which: 'in' | 'out' } | null {
+    const ti = trackAt(y);
+    const tr = tracks[ti];
+    if (!tr || x < HEADER_W) return null;
+    const top = RULER_H + ti * TRACK_H + 4;
+    if (y < top || y > top + 12) return null;
+    for (const c of tr.clips) {
+      const x0 = xOf(c.start);
+      const x1 = xOf(clipEnd(c));
+      if (x1 - x0 <= 36) continue;
+      const gi = x0 + Math.max(((c.fadeIn ?? 0) / TICKS_PER_SECOND) * pxPerSec, 5);
+      const go = x1 - Math.max(((c.fadeOut ?? 0) / TICKS_PER_SECOND) * pxPerSec, 5);
+      if (Math.abs(x - gi) <= FADE_GRIP) return { clip: c, which: 'in' };
+      if (Math.abs(x - go) <= FADE_GRIP) return { clip: c, which: 'out' };
+    }
+    return null;
+  }
 
   function hit(x: number, y: number): { clip: Clip; ti: number; edge: 'l' | 'r' | null } | null {
     const ti = trackAt(y);
@@ -280,6 +406,12 @@
       seekTo(ticksAt(x));
       return;
     }
+    const fh = fadeHit(x, y);
+    if (fh) {
+      selection.clips = [fh.clip.id];
+      drag = { kind: fh.which === 'in' ? 'fade-in' : 'fade-out', clip: fh.clip, fadeIn: fh.clip.fadeIn ?? 0, fadeOut: fh.clip.fadeOut ?? 0 };
+      return;
+    }
     const h = hit(x, y);
     if (!h) {
       selection.clips = [];
@@ -301,13 +433,20 @@
   function onpointermove(e: PointerEvent) {
     const { x, y } = pos(e);
     if (!drag) {
+      const fh = y >= RULER_H ? fadeHit(x, y) : null;
       const h = y >= RULER_H ? hit(x, y) : null;
-      canvas.style.cursor = h?.edge ? 'ew-resize' : h ? 'grab' : 'default';
+      canvas.style.cursor = fh ? 'col-resize' : h?.edge ? 'ew-resize' : h ? 'grab' : 'default';
+      canvas.title = fh ? t(fh.which === 'in' ? 'timeline.fadeInHint' : 'timeline.fadeOutHint') : '';
       return;
     }
     const at = ticksAt(x);
     if (drag.kind === 'scrub') {
       seekTo(at);
+    } else if (drag.kind === 'fade-in' || drag.kind === 'fade-out') {
+      const c = drag.clip;
+      const dur = clipDuration(c);
+      if (drag.kind === 'fade-in') drag.fadeIn = Math.round(Math.min(Math.max(0, at - c.start), dur - drag.fadeOut));
+      else drag.fadeOut = Math.round(Math.min(Math.max(0, clipEnd(c) - at), dur - drag.fadeIn));
     } else if (drag.kind === 'move') {
       const len = clipDuration(drag.clip);
       const kind = tracks[drag.trackIndex].kind;
@@ -315,7 +454,7 @@
       if (tracks[ti]?.kind === kind) drag.trackIndex = ti;
       drag.start = snapClip(at - drag.grabOffset, len, drag.clip.id);
       drag.moved = true;
-    } else {
+    } else if (drag.kind === 'trim-l' || drag.kind === 'trim-r') {
       const c = drag.clip;
       const sp = c.speed ?? 1;
       const maxOut = isStill(c) ? Infinity : (media(c.mediaId)?.info.duration ?? c.sourceOut);
@@ -338,11 +477,16 @@
     const d = drag;
     drag = null;
     if (!d || d.kind === 'scrub') return;
+    if (d.kind === 'fade-in' || d.kind === 'fade-out') {
+      if (d.fadeIn !== (d.clip.fadeIn ?? 0) || d.fadeOut !== (d.clip.fadeOut ?? 0))
+        await edit({ type: 'setFades', clipId: d.clip.id, fadeIn: d.fadeIn, fadeOut: d.fadeOut });
+      return;
+    }
     if (d.kind === 'move') {
       const track = tracks[d.trackIndex];
       if (d.moved && (d.start !== d.clip.start || !track.clips.some((c) => c.id === d.clip.id)))
         await edit({ type: 'moveClip', clipId: d.clip.id, trackId: track.id, start: Math.round(d.start) });
-    } else if (d.start !== d.clip.start || d.sourceIn !== d.clip.sourceIn || d.sourceOut !== d.clip.sourceOut) {
+    } else if ((d.kind === 'trim-l' || d.kind === 'trim-r') && (d.start !== d.clip.start || d.sourceIn !== d.clip.sourceIn || d.sourceOut !== d.clip.sourceOut)) {
       await edit({ type: 'trimClip', clipId: d.clip.id, start: Math.round(d.start), sourceIn: Math.round(d.sourceIn), sourceOut: Math.round(d.sourceOut) });
     }
   }
@@ -559,7 +703,7 @@
       clipboard.items.length > 0 && { label: t('menu.pasteHere'), icon: '📋', shortcut: '', action: () => paste(at, tr.id) },
       { label: t('menu.selectAll'), shortcut: 'Strg+A', action: selectAll },
       sep,
-      { label: tr.kind === 'video' ? t('menu.hideTrack') : t('menu.muteTrack'), checked: tr.muted, icon: tr.kind === 'video' ? '👁' : '🔇',
+      (settings.proMode || tr.muted) && { label: tr.kind === 'video' ? t('menu.hideTrack') : t('menu.muteTrack'), checked: tr.muted, icon: tr.kind === 'video' ? '👁' : '🔇',
         action: () => edit({ type: 'setTrackMuted', trackId: tr.id, muted: !tr.muted }) },
       { label: t('menu.removeTrack').replace('{name}', trackLabel(ti)), danger: true, disabled: tr.clips.length > 0 || sameKind <= 1,
         action: () => edit({ type: 'removeTrack', trackId: tr.id }) },
@@ -685,6 +829,9 @@
   <button onclick={() => addTrack('video')}>{t('timeline.addVideo')}</button>
   <button onclick={() => addTrack('audio')}>{t('timeline.addAudio')}</button>
   <button onclick={removeEmptyTracks}>{t('timeline.removeEmpty')}</button>
+  {#if settings.proMode}
+    <button class:on={snapOn} aria-pressed={snapOn} title={t('timeline.snap')} onclick={() => (snapOn = !snapOn)}>🧲 {t('timeline.snap')}</button>
+  {/if}
   <span class="spacer"></span>
   <button onclick={() => zoom(0.8)} aria-label="Zoom −">−</button>
   <button onclick={() => zoom(1.25)} aria-label="Zoom +">+</button>
@@ -710,6 +857,7 @@
   .bar { display: flex; gap: 6px; padding: 6px 10px; border-top: 1px solid var(--border); background: var(--panel); }
   .bar button { padding: 3px 10px; font-size: 12px; }
   .spacer { flex: 1; }
+  .bar .on { border-color: var(--accent); color: var(--accent); }
   .timeline { position: relative; max-height: 40vh; overflow-y: auto !important; border-top: 1px solid var(--border); overflow: hidden; background: #16121f; }
   canvas { display: block; touch-action: none; }
   .hint { position: absolute; left: 72px; top: 52px; margin: 0; color: var(--muted); font-size: 13px; pointer-events: none; }

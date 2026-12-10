@@ -5,6 +5,11 @@ Neue Punkte zuerst unter „Unveröffentlicht“ sammeln. Beim Versionssprung in
 
 ## Unveröffentlicht
 
+- Profi-Modus (Einstellungen): Keyframes, Zahlenfelder, Zeitcode mit Einzelbildern, Export-Details,
+  Spur-Werkzeuge und Einrasten-Schalter; ohne ihn bleibt Meldori schlicht
+- Timeline zeigt Vorschaubilder in Videoclips und die Tonwelle (berechnet im Hintergrund, zwischengespeichert)
+- Ein- und Ausblenden per Ziehgriff oben am Clip – für Bild und Ton
+
 ## 1.0.1 – 2026-12-10
 
 - Ziehen in die Timeline funktioniert jetzt zuverlässig (Medien, Texte, Formen, Effekte, Übergänge);

@@ -17,6 +17,17 @@
     }
   }
 
+  /** Zeitcode hh:mm:ss:bb (Bilder) für den Profi-Modus. */
+  function timecode(sec: number) {
+    const fr = editor.view?.project.settings.frameRate;
+    const fps = fr ? fr.num / fr.den : 30;
+    const total = Math.round(sec * fps);
+    const f = total % Math.round(fps);
+    const s = Math.floor(total / Math.round(fps));
+    const pad = (n: number) => String(n).padStart(2, '0');
+    return `${pad(Math.floor(s / 3600))}:${pad(Math.floor(s / 60) % 60)}:${pad(s % 60)}:${pad(f)}`;
+  }
+
   function stageMenu(e: MouseEvent) {
     const qs: PreviewQuality[] = ['full', 'half', 'quarter'];
     openMenu(e, [
@@ -104,7 +115,7 @@
     <button class="play" onclick={toggle} disabled={empty} aria-label={playhead.playing ? t('preview.pause') : t('preview.play')}>
       {playhead.playing ? '❚❚' : '▶'}
     </button>
-    <span class="time">{formatTime(playhead.position)} / {formatTime(duration)}</span>
+    <span class="time">{settings.proMode ? timecode(playhead.position) : formatTime(playhead.position)} / {settings.proMode ? timecode(duration) : formatTime(duration)}</span>
     <input
       type="range" min="0" max={duration || 1} step="0.001" value={playhead.position} disabled={empty}
       onpointerdown={() => (scrubbing = true)}

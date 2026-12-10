@@ -18,7 +18,7 @@
   import { t } from './lib/i18n/index.svelte';
   import { isPack, requestInstall } from './lib/plugins.svelte';
   import { listen } from '@tauri-apps/api/event';
-  import { loadSettings, settings } from './lib/settings.svelte';
+  import { loadSettings, saveSettings, settings } from './lib/settings.svelte';
   import { checkForUpdate, updater } from './lib/updater.svelte';
   import SettingsDialog from './lib/SettingsDialog.svelte';
   import UpdateDialog from './lib/UpdateDialog.svelte';
@@ -55,6 +55,11 @@
     });
     listen<string[]>('open-files', (e) => openFiles(e.payload));
     loadSettings().then(() => {
+      // Einmaliger Hinweis auf den Profi-Modus
+      if (!settings.proHintShown && !settings.proMode) {
+        setTimeout(() => store.toast(t('settings.proIntro')), 1500);
+        saveSettings({ proHintShown: true });
+      }
       // Kurz nach dem Start leise nach Updates suchen (nicht im Entwicklungsmodus)
       if (settings.checkUpdates && !import.meta.env.DEV) setTimeout(() => checkForUpdate(true), 4000);
     });

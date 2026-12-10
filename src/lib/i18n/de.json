@@ -252,5 +252,13 @@
   "menu.savePng": "Bild als PNG speichern …",
   "media.importMenu": "Dateien importieren …",
   "timeline.copied": "{n} Clip(s) kopiert",
-  "timeline.clipboardEmpty": "Nichts zum Einfügen – zuerst Clips kopieren (Strg+C)."
+  "timeline.clipboardEmpty": "Nichts zum Einfügen – zuerst Clips kopieren (Strg+C).",
+  "settings.proMode": "Profi-Modus",
+  "settings.proModeHint": "Zeigt Keyframes, Zahlenfelder, Export-Details, Spur-Werkzeuge und den Entwickler-Ordner. Ausgeschaltet bleibt Meldori schlicht – alles Eingestellte wirkt trotzdem weiter.",
+  "inspector.animated": "animiert",
+  "inspector.animatedHint": "Diese Eigenschaft ändert sich über die Zeit (Keyframes). Bearbeiten im Profi-Modus.",
+  "settings.proIntro": "Neu: Profi-Modus für Keyframes, Zahlenfelder und Export-Details – in den Einstellungen (⚙).",
+  "timeline.fadeInHint": "Ziehen: Einblenden",
+  "timeline.fadeOutHint": "Ziehen: Ausblenden",
+  "timeline.snap": "Einrasten"
 }

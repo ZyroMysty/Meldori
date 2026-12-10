@@ -2,6 +2,8 @@
   // Ein Regler, erzeugt aus der Parameterbeschreibung eines Plugins.
   import type { ParamSpec } from './api';
   import { label } from './plugins.svelte';
+  import { settings } from './settings.svelte';
+  import { t } from './i18n/index.svelte';
 
   let {
     spec,
@@ -25,7 +27,7 @@
   const hex = (v: number[]) => '#' + v.slice(0, 3).map((c) => Math.round(Math.min(1, Math.max(0, c)) * 255).toString(16).padStart(2, '0')).join('');
   const fromHex = (h: string) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16) / 255);
   const round = (v: number) => Math.round(v * 100) / 100;
-  const canKey = $derived(keyframes && spec.animatable !== false && spec.type !== 'bool' && spec.type !== 'enum');
+  const canKey = $derived(settings.proMode && keyframes && spec.animatable !== false && spec.type !== 'bool' && spec.type !== 'enum');
 </script>
 
 <div class="field">
@@ -34,7 +36,8 @@
       <button class="kf" class:on={keyframeHere} class:animated onclick={onkeyframe} title="Keyframe" aria-label="Keyframe" aria-pressed={keyframeHere}>◆</button>
     {:else}<span class="kf-space"></span>{/if}
     <span class="name">{label(spec.label)}</span>
-    {#if spec.type === 'float' || spec.type === 'int' || spec.type === 'angle'}
+    {#if !settings.proMode && animated}<span class="anim" title={t('inspector.animatedHint')}>{t('inspector.animated')}</span>{/if}
+    {#if (spec.type === 'float' || spec.type === 'int' || spec.type === 'angle') && settings.proMode}
       <input type="number" value={round(values[0] ?? 0)} step={spec.type === 'int' ? 1 : spec.type === 'angle' ? 1 : (spec.step ?? 0.01)}
         onchange={(e) => onchange(0, Number((e.target as HTMLInputElement).value), false, group)} />
     {:else if spec.type === 'bool'}
@@ -76,4 +79,5 @@
   .kf.animated { color: #9a8fc4; }
   .kf.on { color: var(--cream); }
   .kf-space { width: 19px; }
+  .anim { font-size: 10px; color: var(--cream); border: 1px solid var(--cream); border-radius: 4px; padding: 0 4px; margin-left: auto; }
 </style>

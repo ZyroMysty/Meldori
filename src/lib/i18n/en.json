@@ -252,5 +252,13 @@
   "menu.savePng": "Save frame as PNG …",
   "media.importMenu": "Import files …",
   "timeline.copied": "{n} clip(s) copied",
-  "timeline.clipboardEmpty": "Nothing to paste – copy clips first (Ctrl+C)."
+  "timeline.clipboardEmpty": "Nothing to paste – copy clips first (Ctrl+C).",
+  "settings.proMode": "Pro mode",
+  "settings.proModeHint": "Shows keyframes, number fields, export details, track tools and the developer folder. When off, Meldori stays simple – everything you set still applies.",
+  "inspector.animated": "animated",
+  "inspector.animatedHint": "This property changes over time (keyframes). Edit it in pro mode.",
+  "settings.proIntro": "New: pro mode for keyframes, number fields and export details – in Settings (⚙).",
+  "timeline.fadeInHint": "Drag: fade in",
+  "timeline.fadeOutHint": "Drag: fade out",
+  "timeline.snap": "Snap"
 }

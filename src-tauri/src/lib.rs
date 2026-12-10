@@ -3,6 +3,7 @@
 mod catalog;
 mod editor;
 mod export;
+mod overview;
 mod playback;
 mod plugins;
 mod settings;
@@ -123,6 +124,8 @@ pub fn run() {
             export::export_frame_png,
             editor::project_set_format,
             editor::media_remove,
+            overview::media_filmstrip,
+            overview::media_waveform,
             playback::player_play,
             playback::player_pause,
             playback::player_seek,

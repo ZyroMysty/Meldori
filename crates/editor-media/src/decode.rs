@@ -113,6 +113,14 @@ impl VideoDecoder {
         })
     }
 
+    /// Nur Schlüsselbilder dekodieren (für Übersichten wie den Filmstreifen: viel schneller).
+    pub fn keyframes_only(&mut self) {
+        // SAFETY: Zeiger auf den eigenen, geöffneten Codec-Kontext; skip_frame ist ein einfaches Feld.
+        unsafe {
+            (*self.decoder.as_mut_ptr()).skip_frame = ffmpeg::ffi::AVDiscard::AVDISCARD_NONKEY;
+        }
+    }
+
     /// Größe der ausgegebenen Bilder.
     pub fn output_size(&self) -> (u32, u32) {
         fit(self.decoder.width(), self.decoder.height(), self.max_w, self.max_h)

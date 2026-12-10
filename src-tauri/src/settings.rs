@@ -36,11 +36,15 @@ pub struct AppSettings {
     pub autosave_seconds: u64,
     /// Beim Start nach App-Updates suchen
     pub check_updates: bool,
+    /// Profi-Modus: Keyframes, Zahlenfelder, Export-Details, Entwickler-Ordner …
+    pub pro_mode: bool,
+    /// Der einmalige Hinweis auf den Profi-Modus wurde gezeigt
+    pub pro_hint_shown: bool,
 }
 
 impl Default for AppSettings {
     fn default() -> Self {
-        Self { preview_quality: PreviewQuality::Half, autosave_seconds: 30, check_updates: true }
+        Self { preview_quality: PreviewQuality::Half, autosave_seconds: 30, check_updates: true, pro_mode: false, pro_hint_shown: false }
     }
 }
 

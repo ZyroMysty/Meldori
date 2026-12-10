@@ -28,6 +28,10 @@
   </div>
 
   {#if settings.tab === 'general'}
+    <label class="check pro">
+      <input type="checkbox" checked={settings.proMode} onchange={(e) => saveSettings({ proMode: (e.target as HTMLInputElement).checked })} />
+      <span><strong>{t('settings.proMode')}</strong><br /><span class="hint">{t('settings.proModeHint')}</span></span>
+    </label>
     <label class="field">
       {t('settings.language')}
       <select value={i18n.locale} onchange={(e) => setLocale((e.target as HTMLSelectElement).value as 'de' | 'en')}>
@@ -91,4 +95,6 @@
   .err { color: var(--bad); font-size: 12px; word-break: break-word; }
   .about p { margin: 0 0 6px; }
   h3 { font-size: 13px; margin: 10px 0 4px; }
+  .pro { align-items: flex-start; background: #120f1f; border-radius: 10px; padding: 10px 12px; }
+  .pro input { margin-top: 3px; }
 </style>

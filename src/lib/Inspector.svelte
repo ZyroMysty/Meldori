@@ -10,6 +10,7 @@
   import type { EffectInstance, Easing, ParamSpec } from './api';
   import { t } from './i18n/index.svelte';
   import { openMenu, sep } from './menu.svelte';
+  import { settings } from './settings.svelte';
 
   function fxMenu(e: MouseEvent, clip: Clip, fx: EffectInstance, i: number) {
     const plugin = pluginById(fx.pluginId);
@@ -166,6 +167,7 @@
       {@const animated = !!clip.props[row.name].keyframes?.length}
       <div class="row">
         <div class="label">
+          {#if settings.proMode}
           <button
             class="kf"
             class:on={keyframeHere(clip, row.name)}
@@ -175,19 +177,25 @@
             aria-pressed={keyframeHere(clip, row.name)}
             onclick={() => toggleKeyframe(clip, row.name)}
           >◆</button>
+          {:else}<span class="kf-space"></span>{/if}
           <span>{row.label}</span>
-          <input
-            type="number" step={row.step} value={round(v)}
-            onchange={(e) => set(clip, row, Number((e.target as HTMLInputElement).value), false)}
-          />
-          <span class="unit">{row.unit}</span>
+          {#if settings.proMode}
+            <input
+              type="number" step={row.step} value={round(v)}
+              onchange={(e) => set(clip, row, Number((e.target as HTMLInputElement).value), false)}
+            />
+            <span class="unit">{row.unit}</span>
+          {:else}
+            {#if animated}<span class="anim" title={t('inspector.animatedHint')}>{t('inspector.animated')}</span>{/if}
+            <span class="value">{Math.round(v)} {row.unit}</span>
+          {/if}
         </div>
         <input
           type="range" min={row.min} max={row.max} step={row.step} value={v}
           onpointerdown={() => group++}
           oninput={(e) => set(clip, row, Number((e.target as HTMLInputElement).value), true)}
         />
-        {#if keyframeHere(clip, row.name)}
+        {#if settings.proMode && keyframeHere(clip, row.name)}
           {@const kf = keyframeAt(clip, row.name)}
           <div class="easing">
             <span>{t('inspector.easing')}</span>
@@ -204,9 +212,11 @@
       <div class="label">
         <span class="kf-space"></span>
         <span>{t('inspector.speed')}</span>
-        <input type="number" step="0.1" min="0.1" max="10" value={clip.speed}
-          onchange={(e) => setSpeed(clip, Number((e.target as HTMLInputElement).value))} />
-        <span class="unit">×</span>
+        {#if settings.proMode}
+          <input type="number" step="0.1" min="0.1" max="10" value={clip.speed}
+            onchange={(e) => setSpeed(clip, Number((e.target as HTMLInputElement).value))} />
+          <span class="unit">×</span>
+        {:else}<span class="value">{clip.speed}×</span>{/if}
       </div>
       <div class="presets">
         {#each [0.5, 1, 1.5, 2, 4] as s}
@@ -302,4 +312,6 @@
   h3.first { border-top: none; padding-top: 0; margin-top: 0; }
   .easing { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); margin-top: 2px; }
   .easing select { background: #120f1f; color: var(--text); border: 1px solid var(--border); border-radius: 6px; font: inherit; font-size: 12px; padding: 2px 6px; }
+  .value { margin-left: auto; color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+  .anim { font-size: 10px; color: var(--cream); border: 1px solid var(--cream); border-radius: 4px; padding: 0 4px; margin-left: 6px; }
 </style>

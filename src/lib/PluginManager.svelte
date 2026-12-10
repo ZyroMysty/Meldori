@@ -4,6 +4,7 @@
   import { chooseDevFolder, label, manager, pickPack, pluginById, plugins, setDevFolder, uninstall } from './plugins.svelte';
   import { catalog, catalogImage, installFromCatalog, refreshCatalog, setAutoUpdate, setCatalogLocation } from './catalog.svelte';
   import { t } from './i18n/index.svelte';
+  import { settings } from './settings.svelte';
   import type { CatalogEntry, PluginInfo } from './api';
 
   let tab = $state<'discover' | 'installed'>(catalog.location ? 'discover' : 'installed');
@@ -133,6 +134,7 @@
         {#if catalog.generated}<p class="muted">{t('catalog.generated').replace('{d}', catalog.generated)}</p>{/if}
       </section>
     {:else}
+      {#if settings.proMode || plugins.devFolder}
       <section class="box">
         <div class="row">
           <strong>{t('plugins.devFolder')}</strong>
@@ -147,6 +149,7 @@
           <p class="muted">{t('plugins.devHint')}</p>
         {/if}
       </section>
+      {/if}
 
       <div class="list">
         {#each groups as g (g.origin)}
