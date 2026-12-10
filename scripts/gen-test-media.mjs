@@ -23,6 +23,12 @@ const files = {
   ],
   // Einzelbild
   'still_640x360.png': ['-f', 'lavfi', '-i', 'testsrc2=size=640x360:rate=1:duration=1', '-frames:v', '1'],
+  // Wird gleichmäßig heller und lauter (zum Prüfen von „Rückwärts“)
+  'ramp_5s.mp4': [
+    '-f', 'lavfi', '-i', "color=c=black:s=320x180:r=30:d=5,geq=lum=T*50:cb=128:cr=128",
+    '-f', 'lavfi', '-i', "aevalsrc='0.9*t/5*sin(2*PI*440*t)':s=48000:d=5",
+    '-c:v', 'libopenh264', '-b:v', '1M', '-g', '30', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-ac', '2', '-shortest',
+  ],
   // Nur Ton (WAV, 48 kHz Mono)
   'tone_48k_mono.wav': ['-f', 'lavfi', '-i', 'sine=frequency=880:sample_rate=48000:duration=3'],
 };

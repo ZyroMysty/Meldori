@@ -4,6 +4,8 @@
 //! nur in Zielauflösung. Encoder werden der Reihe nach versucht (Hardware zuerst); einer, der sich
 //! nicht öffnen lässt, wird übersprungen. Es werden nur LGPL-/BSD-Encoder verwendet (PLAN.md Abschnitt 2).
 
+pub mod reverse;
+
 use editor_core::project::Project;
 use editor_core::time::{TICKS_PER_SECOND, Time};
 use editor_media::decode::AudioChunk;
@@ -341,17 +343,25 @@ pub fn export(project: Arc<Project>, plugins: SharedPlugins, s: &ExportSettings,
         return Err(ExportError::Incompatible("AV1".into(), "MOV".into()));
     }
     let _ = editor_media::ffmpeg_info(); // FFmpeg initialisieren
-    let result = run(project, plugins, s, from, to, cancel, &mut progress, started);
+    let rate = project.settings.frame_rate;
+    let shared = Arc::new(RwLock::new(project.clone()));
+    let audio_src: Box<dyn AudioSource> = Box::new(TimelineAudio::new(shared.clone(), plugins.clone(), SAMPLE_RATE));
+    let video_src: Option<Box<dyn VideoSource>> =
+        s.container.has_video().then(|| Box::new(TimelineVideo::with_size(shared, plugins, s.width, s.height)) as Box<dyn VideoSource>);
+    let result = encode(video_src, audio_src, rate, s, from, to, cancel, &mut progress, started);
     if result.is_err() {
         let _ = std::fs::remove_file(&s.path);
     }
     result
 }
 
+/// Kodiert Bild- und Tonquelle von `from` bis `to` (Quellzeit) in die Zieldatei.
+/// Die Quellen liefern Bilder in `s.width`×`s.height` bzw. Stereo mit [`SAMPLE_RATE`].
 #[allow(clippy::too_many_arguments)]
-fn run(
-    project: Arc<Project>,
-    plugins: SharedPlugins,
+pub(crate) fn encode(
+    video_src: Option<Box<dyn VideoSource>>,
+    mut audio_src: Box<dyn AudioSource>,
+    rate: editor_core::time::FrameRate,
     s: &ExportSettings,
     from: Time,
     to: Time,
@@ -359,16 +369,13 @@ fn run(
     progress: &mut impl FnMut(&Progress),
     started: Instant,
 ) -> Result<ExportReport, ExportError> {
-    let rate = project.settings.frame_rate;
     let fps = (rate.num as i32, rate.den as i32);
     let mut out = Output { octx: ffmpeg::format::output(&s.path)? };
 
-    let video = if s.container.has_video() { Some(open_video(&mut out.octx, s, fps)?) } else { None };
+    let video = if s.container.has_video() && video_src.is_some() { Some(open_video(&mut out.octx, s, fps)?) } else { None };
     let (mut astream, audio_name, sample_fmt, frame_size) = open_audio(&mut out.octx, s.container)?;
     out.octx.write_header()?;
 
-    let shared = Arc::new(RwLock::new(project.clone()));
-    let mut audio_src = TimelineAudio::new(shared.clone(), plugins.clone(), SAMPLE_RATE);
     audio_src.seek(from).map_err(|e| ExportError::Render(e.to_string()))?;
     let total_samples = ((to - from).0 as i128 * SAMPLE_RATE as i128 / TICKS_PER_SECOND as i128) as i64;
     let mut audio_buf: VecDeque<f32> = VecDeque::new();
@@ -401,9 +408,8 @@ fn run(
 
     let mut report = ExportReport { path: s.path.clone(), video_encoder: None, audio_encoder: Some(audio_name.clone()), seconds: (to - from).as_seconds_f64(), elapsed_secs: 0.0 };
 
-    if let Some((mut vstream, vname, pix)) = video {
+    if let (Some((mut vstream, vname, pix)), Some(mut src)) = (video, video_src) {
         report.video_encoder = Some(vname.clone());
-        let mut src = TimelineVideo::with_size(shared, plugins, s.width, s.height);
         let first = rate.time_to_frame(from);
         let last = rate.time_to_frame(to - Time(1)); // letztes Bild, das noch vor `to` beginnt
         let total = (last - first + 1).max(1) as u64;
