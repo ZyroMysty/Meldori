@@ -17,3 +17,4 @@ editor-render.workspace = true
 editor-export.workspace = true
 editor-catalog.workspace = true
 editor-speech.workspace = true
+base64 = "0.22"

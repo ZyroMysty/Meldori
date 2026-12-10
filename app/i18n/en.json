@@ -347,5 +347,7 @@
   "lang.uk": "Ukrainian",
   "lang.ar": "Arabic",
   "plugins.kind.model": "Subtitle model",
-  "plugins.download": "download"
+  "plugins.download": "download",
+  "settings.mcp": "Allow control by AI assistants (MCP)",
+  "settings.mcpHint": "An AI assistant can then operate Meldori via “meldori-mcp.exe” in the Meldori folder. Only on this computer; every change can be undone."
 }

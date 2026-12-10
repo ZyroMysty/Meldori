@@ -220,3 +220,34 @@ impl Host {
         }
     }
 }
+
+impl Host {
+    /// Untertitel erkennen und als Spur anlegen (blockiert; für MCP und fensterlosen Betrieb).
+    /// Ohne `model_id` wird das erste heruntergeladene Modell genommen. Rückgabe: Anzahl, Sprache.
+    pub fn subtitles_blocking(&self, model_id: Option<&str>, language: Option<String>, clip_ids: Vec<String>, style: editor_core::project::TextSpec) -> Result<(usize, String), String> {
+        let model = {
+            let r = self.plugins.registry.read().unwrap();
+            let p = r
+                .list()
+                .filter(|p| p.manifest.kind == PluginKind::Model && p.model_ready())
+                .find(|p| model_id.is_none_or(|id| p.id() == id))
+                .ok_or("Kein heruntergeladenes Untertitel-Modell (im Katalog installieren)")?;
+            p.model_path().unwrap()
+        };
+        let project = self.editor.project();
+        let (audio, from) = audio_for(&project, self.plugins.registry.clone(), &clip_ids)?;
+        let t = editor_speech::transcribe(&model, &audio, language.as_deref().filter(|l| *l != "auto"), Arc::new(AtomicBool::new(false)), |_| {}).map_err(|e| e.to_string())?;
+        let lines: Vec<SubtitleLine> = t
+            .segments
+            .iter()
+            .map(|s| SubtitleLine { start: from + Time::from_seconds_f64(s.start), end: from + Time::from_seconds_f64(s.end.max(s.start + 0.3)), text: editor_speech::wrap_lines(&s.text, 42) })
+            .collect();
+        if lines.is_empty() {
+            return Err("Keine Sprache gefunden".into());
+        }
+        let n = lines.len();
+        let y = (project.settings.height as f64 * 0.37).round();
+        self.edit(&editor_core::project::Edit::AddSubtitles { lines, style, y }, None)?;
+        Ok((n, t.language))
+    }
+}

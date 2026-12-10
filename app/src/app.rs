@@ -133,6 +133,7 @@ pub struct MeldoriApp {
     pub subs: crate::subtitles::Subs,
     pub plugin_ui: crate::plugins_ui::PluginUi,
     handoff_check: Instant,
+    mcp_running: bool,
     /// Einrasten (im Profi-Modus abschaltbar)
     pub snap_on: bool,
     toast: Option<(String, Instant)>,
@@ -195,6 +196,7 @@ impl MeldoriApp {
             subs: Default::default(),
             plugin_ui: Default::default(),
             handoff_check: Instant::now(),
+            mcp_running: false,
             snap_on: true,
             toast: None,
             thumbs: HashMap::new(),
@@ -462,6 +464,7 @@ impl MeldoriApp {
             self.toast(t("settings.proIntro"));
             self.save_settings(AppSettings { pro_hint_shown: true, ..self.settings.clone() });
         }
+        self.apply_mcp();
         if self.settings.check_updates && !cfg!(debug_assertions) {
             self.check_update(true);
         }
@@ -485,9 +488,28 @@ impl MeldoriApp {
     }
 
     pub fn save_settings(&mut self, s: AppSettings) {
+        let mcp_before = self.settings.mcp_enabled;
         match self.host.settings_set(s) {
             Ok(()) => self.settings = self.host.settings.get(),
             Err(e) => self.toast(e),
+        }
+        if self.settings.mcp_enabled != mcp_before {
+            self.apply_mcp();
+        }
+    }
+
+    /// Live-Steuerung (MCP) nach der Einstellung an- oder ausschalten
+    fn apply_mcp(&mut self) {
+        if self.settings.mcp_enabled {
+            if !self.mcp_running {
+                match editor_host::remote::serve_live(&self.host) {
+                    Ok(()) => self.mcp_running = true,
+                    Err(e) => self.toast(e),
+                }
+            }
+        } else {
+            editor_host::remote::stop_live(&self.host);
+            self.mcp_running = false;
         }
     }
 
@@ -670,6 +692,10 @@ impl MeldoriApp {
                     }
                 }
                 "catalog-install-done" => self.catalog_event(&name, &payload),
+                "mcp-changed" => {
+                    self.view = self.host.project_view();
+                    self.after_change();
+                }
                 "update-progress" => self.updater.downloading = payload.as_f64().map(|f| f as f32),
                 "export-progress" | "export-done" | "export-error" => self.exporting.event(&name, &payload),
                 "subtitles-progress" | "subtitles-done" | "model-progress" | "model-done" => self.subtitles_event(&name, &payload),
@@ -1431,6 +1457,7 @@ impl eframe::App for MeldoriApp {
     }
 
     fn on_exit(&mut self) {
+        editor_host::remote::stop_live(&self.host);
         self.host.shutdown();
     }
 }

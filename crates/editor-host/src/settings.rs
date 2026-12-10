@@ -38,6 +38,8 @@ pub struct AppSettings {
     pub pro_mode: bool,
     /// Der einmalige Hinweis auf den Profi-Modus wurde gezeigt
     pub pro_hint_shown: bool,
+    /// Steuerung durch KI-Assistenten (MCP) über eine lokale Verbindung erlauben
+    pub mcp_enabled: bool,
     /// Sprache der Oberfläche („de“/„en“; leer = wie das System)
     #[serde(skip_serializing_if = "Option::is_none")]
     pub language: Option<String>,
@@ -51,6 +53,7 @@ impl Default for AppSettings {
             check_updates: true,
             pro_mode: false,
             pro_hint_shown: false,
+            mcp_enabled: false,
             language: None,
         }
     }

@@ -402,6 +402,14 @@ pub fn settings_dialog(ctx: &egui::Context, app: &mut MeldoriApp) {
             });
             ui.checkbox(&mut s.check_updates, RichText::new(t("settings.checkUpdates")).font(theme::font(13.0)));
             ui.horizontal(|ui| {
+                ui.checkbox(&mut s.mcp_enabled, "");
+                ui.vertical(|ui| {
+                    ui.spacing_mut().item_spacing.y = 2.0;
+                    ui.label(RichText::new(t("settings.mcp")).font(theme::font(13.0)));
+                    muted(ui, t("settings.mcpHint"), 12.0);
+                });
+            });
+            ui.horizontal(|ui| {
                 let checking = app.updater.checking;
                 if Btn::new(if checking { t("update.checking") } else { t("update.checkNow") }).enabled(!checking).show(ui).clicked() {
                     app.check_update(false);

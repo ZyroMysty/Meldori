@@ -347,5 +347,7 @@
   "lang.uk": "Ukrainisch",
   "lang.ar": "Arabisch",
   "plugins.kind.model": "Untertitel-Modell",
-  "plugins.download": "Download"
+  "plugins.download": "Download",
+  "settings.mcp": "Steuerung durch KI-Assistenten (MCP) erlauben",
+  "settings.mcpHint": "Ein KI-Assistent kann Meldori dann über „meldori-mcp.exe“ im Meldori-Ordner bedienen. Nur auf diesem Rechner; jede Änderung lässt sich rückgängig machen."
 }

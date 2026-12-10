@@ -1421,6 +1421,7 @@ dependencies = [
 name = "editor-host"
 version = "1.0.1"
 dependencies = [
+ "base64 0.22.1",
  "editor-audio",
  "editor-catalog",
  "editor-core",
@@ -2657,6 +2658,14 @@ version = "1.0.1"
 dependencies = [
  "editor-catalog",
  "editor-plugins",
+]
+
+[[package]]
+name = "meldori-mcp"
+version = "1.0.1"
+dependencies = [
+ "editor-host",
+ "serde_json",
 ]
 
 [[package]]
