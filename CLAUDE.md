@@ -35,4 +35,10 @@ Diese Datei liest Claude bei jeder Sitzung in diesem Projekt. Alles hier gilt im
 - Texte immer in beiden Sprachdateien: `app/i18n/de.json` und `app/i18n/en.json`.
 - App getrennt von der echten Installation starten: Umgebungsvariable `MELDORI_IDENTIFIER` setzen, zum Beispiel `com.meldori.mcptest`.
 - In der Claude-App ist `%APPDATA%` umgeleitet. Pfadtests können daher anders aussehen als auf dem echten System.
+- Klicktests in der App:
+  - Die App über eine `.cmd`-Datei mit `explorer.exe` starten. Aus der Sandbox gestartet nimmt sie keine Klicks an.
+  - Klicks über die Computer-Use-Werkzeuge (`request_access` mit „Meldori.exe“).
+  - Deren Bildschirmfoto ist grau, also mit `PrintWindow` fotografieren.
+  - Umrechnung: Klick-Koordinate = (Fensterposition in physischen Pixeln) ÷ 1,32. Das Fenster muss auf dem Hauptbildschirm liegen.
+  - So gestartet nutzt die App den echten AppData-Ordner und nicht den umgeleiteten, und MCP aus der Sandbox erreicht sie dann nicht.
 - Speicher messen: `cargo run --release -p editor-host --example memprobe -- <video>`.
