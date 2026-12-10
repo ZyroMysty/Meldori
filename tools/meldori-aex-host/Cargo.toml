@@ -7,3 +7,4 @@ description = "Hilfsprozess: lädt After-Effects-Effekt-Plugins (.aex) und rechn
 
 [dependencies]
 serde_json.workspace = true
+image = { version = "0.25.10", default-features = false, features = ["png"] }

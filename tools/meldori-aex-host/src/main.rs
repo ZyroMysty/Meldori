@@ -12,17 +12,21 @@ mod stubs {
 
 fn main() {
     let args: Vec<String> = std::env::args().collect();
-    match (args.get(1).map(String::as_str), args.get(2)) {
-        (Some("describe"), Some(path)) => match host::describe(path) {
-            Ok(v) => println!("{}", serde_json::to_string_pretty(&v).unwrap()),
-            Err(e) => {
-                eprintln!("Fehler: {e}");
-                std::process::exit(1);
-            }
-        },
-        _ => {
-            eprintln!("Aufruf: meldori-aex-host describe <plugin.aex>");
-            std::process::exit(2);
-        }
+    let res = match (args.get(1).map(String::as_str), args.get(2)) {
+        (Some("describe"), Some(path)) => host::Plugin::load(path).map(|p| println!("{}", serde_json::to_string_pretty(&p.describe()).unwrap())),
+        (Some("render"), Some(path)) => (|| {
+            let out = args.get(3).ok_or("Ausgabedatei fehlt")?;
+            let (w, h) = (960, 540);
+            // Eingang: dunkelgrauer Hintergrund
+            let input: Vec<u8> = (0..w * h).flat_map(|_| [40u8, 40, 48, 255]).collect();
+            let mut p = host::Plugin::load(path)?;
+            let img = p.render(&input, w, h, 0)?;
+            image::save_buffer(out, &img, w as u32, h as u32, image::ColorType::Rgba8).map_err(|e| e.to_string())
+        })(),
+        _ => Err("Aufruf: meldori-aex-host describe|render <plugin.aex> [ausgabe.png]".into()),
+    };
+    if let Err(e) = res {
+        eprintln!("Fehler: {e}");
+        std::process::exit(1);
     }
 }
