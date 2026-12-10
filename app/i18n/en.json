@@ -349,5 +349,13 @@
   "plugins.kind.model": "Subtitle model",
   "plugins.download": "download",
   "settings.mcp": "Allow control by AI assistants (MCP)",
-  "settings.mcpHint": "An AI assistant can then operate Meldori via “meldori-mcp.exe” in the Meldori folder. Only on this computer; every change can be undone."
+  "settings.mcpHint": "An AI assistant can then operate Meldori via “meldori-mcp.exe” in the Meldori folder. Only on this computer; every change can be undone.",
+  "link.button": "Link",
+  "link.tooltip": "Load a video from a link (e.g. YouTube)",
+  "link.title": "Load video from a link",
+  "link.hint": "Paste a link (e.g. YouTube). Meldori downloads the video to “Videos\\Meldori” and adds it to the media.",
+  "link.legal": "Only load your own or explicitly licensed videos – respect copyright and the site's terms of use.",
+  "link.loading": "Loading …",
+  "link.start": "Load",
+  "link.done": "Video loaded"
 }

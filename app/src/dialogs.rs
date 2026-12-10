@@ -496,3 +496,50 @@ pub fn update_dialog(ctx: &egui::Context, app: &mut MeldoriApp) {
         app.updater.dialog = false;
     }
 }
+
+// ------------------------------------------------------------ Video-Link
+
+pub fn link_dialog(ctx: &egui::Context, app: &mut MeldoriApp) {
+    let Some(l) = &mut app.link else { return };
+    let running = l.progress.is_some();
+    let mut start = false;
+    let mut cancel = false;
+    let close = frame(ctx, "link", &t("link.title"), 480.0, !running, |ui| {
+        muted(ui, t("link.hint"), 12.0);
+        let r = ui.add_enabled(!running, egui::TextEdit::singleline(&mut l.url).hint_text("https://www.youtube.com/watch?v=…").desired_width(f32::INFINITY).font(theme::font(14.0)));
+        if r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) {
+            start = true;
+        }
+        muted(ui, t("link.legal"), 11.0);
+        if let Some(p) = l.progress {
+            bar(ui, p, 8.0);
+            muted(ui, format!("{} {} %", t("link.loading"), (p * 100.0).round()), 12.0);
+        }
+        if let Some(e) = &l.error {
+            ui.add(egui::Label::new(RichText::new(e).font(theme::font(13.0)).color(theme::BAD)).wrap());
+        }
+        ui.horizontal(|ui| {
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                if running {
+                    if Btn::new(t("common.cancel")).show(ui).clicked() {
+                        cancel = true;
+                    }
+                } else if primary(ui, t("link.start"), l.url.trim().starts_with("http")).clicked() {
+                    start = true;
+                }
+            });
+        });
+    });
+    if start && !running && l.url.trim().starts_with("http") {
+        l.progress = Some(0.0);
+        l.error = None;
+        let url = l.url.clone();
+        app.host.link_start(url);
+    }
+    if cancel {
+        app.host.link_cancel();
+    }
+    if close {
+        app.link = None;
+    }
+}

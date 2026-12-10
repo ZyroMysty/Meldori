@@ -1,6 +1,6 @@
 # Meldori 2.0 – nativ, per MCP steuerbar, Video-Links
 
-Stand: 10.12.2026 · **Entwurf, wartet auf Abnahme**
+Stand: 10.12.2026 · **abgenommen; N1–N8 gebaut, noch nicht in der App getestet** (Userin: erst alles fertig, dann bauen und testen)
 
 ## 1. Entscheidungen der Userin (10.12.)
 

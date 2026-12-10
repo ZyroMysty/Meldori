@@ -88,6 +88,7 @@ pub struct Host {
     pub settings: settings::Settings,
     pub exports: export::Exports,
     pub subtitles: subtitles::Subtitles,
+    pub links: links::Links,
     /// Beim Start übergebene Dateien (Doppelklick auf `.meld`/`.meldpack`)
     pub pending_files: Mutex<Vec<PathBuf>>,
 }
@@ -113,6 +114,7 @@ impl Host {
             settings,
             exports: export::Exports::default(),
             subtitles: subtitles::Subtitles::default(),
+            links: links::Links::default(),
             pending_files: Mutex::new(vec![]),
         });
         host.playback.reload(host.editor.project());

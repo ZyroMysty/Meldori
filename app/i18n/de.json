@@ -349,5 +349,13 @@
   "plugins.kind.model": "Untertitel-Modell",
   "plugins.download": "Download",
   "settings.mcp": "Steuerung durch KI-Assistenten (MCP) erlauben",
-  "settings.mcpHint": "Ein KI-Assistent kann Meldori dann über „meldori-mcp.exe“ im Meldori-Ordner bedienen. Nur auf diesem Rechner; jede Änderung lässt sich rückgängig machen."
+  "settings.mcpHint": "Ein KI-Assistent kann Meldori dann über „meldori-mcp.exe“ im Meldori-Ordner bedienen. Nur auf diesem Rechner; jede Änderung lässt sich rückgängig machen.",
+  "link.button": "Link",
+  "link.tooltip": "Video von einem Link laden (z. B. YouTube)",
+  "link.title": "Video von einem Link laden",
+  "link.hint": "Link einfügen (z. B. YouTube). Meldori lädt das Video in „Videos\\Meldori“ und legt es in die Medien.",
+  "link.legal": "Nur eigene oder ausdrücklich freigegebene Videos laden – Urheberrecht und Nutzungsbedingungen der Seite beachten.",
+  "link.loading": "Lädt …",
+  "link.start": "Laden",
+  "link.done": "Video geladen"
 }

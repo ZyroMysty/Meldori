@@ -9,8 +9,9 @@
     "test:rust": "node scripts/gen-test-media.mjs && node scripts/test-rust.mjs",
     "setup:ffmpeg": "node scripts/fetch-ffmpeg.mjs",
     "setup:test-media": "node scripts/gen-test-media.mjs",
-    "postinstall": "node scripts/fetch-ffmpeg.mjs",
-    "release:build": "node scripts/build.mjs"
+    "postinstall": "node scripts/fetch-ffmpeg.mjs && node scripts/fetch-ytdlp.mjs",
+    "release:build": "node scripts/build.mjs",
+    "setup:ytdlp": "node scripts/fetch-ytdlp.mjs"
   },
   "devDependencies": {
     "@tauri-apps/cli": "^2.13.0"

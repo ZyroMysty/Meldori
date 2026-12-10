@@ -4,6 +4,7 @@ pub mod decode;
 pub mod overview;
 pub mod player;
 pub mod probe;
+pub mod remux;
 pub mod source;
 pub mod thumbnail;
 pub mod timeline;

@@ -47,6 +47,12 @@ const ffbin = join(root, 'third_party', 'ffmpeg', 'bin');
 for (const f of readdirSync(ffbin).filter((f) => /^(avcodec|avformat|avutil|swresample|swscale)-\d+\.dll$/i.test(f))) copyFileSync(join(ffbin, f), join(stage, f));
 copyFileSync(join(root, 'third_party', 'ffmpeg', 'LICENSE.txt'), join(stage, 'licenses', 'FFmpeg-LICENSE.txt'));
 cpSync(join(root, 'plugins-builtin'), join(stage, 'plugins-builtin'), { recursive: true });
+// Video-Links: yt-dlp (Unlicense) und Deno (MIT) unter tools/
+const yt = join(root, 'third_party', 'yt-dlp');
+if (!existsSync(join(yt, 'yt-dlp.exe'))) throw new Error('yt-dlp fehlt – zuerst: node scripts/fetch-ytdlp.mjs');
+mkdirSync(join(stage, 'tools'), { recursive: true });
+for (const f of ['yt-dlp.exe', 'deno.exe']) if (existsSync(join(yt, f))) copyFileSync(join(yt, f), join(stage, 'tools', f));
+for (const f of readdirSync(yt).filter((f) => f.endsWith('-LICENSE.txt'))) copyFileSync(join(yt, f), join(stage, 'licenses', f));
 
 const out = join(root, 'dist-release', version);
 mkdirSync(out, { recursive: true });

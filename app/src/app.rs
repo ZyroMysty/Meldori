@@ -93,6 +93,13 @@ pub fn file_dialog(parent: Option<Parent>) -> rfd::FileDialog {
     }
 }
 
+#[derive(Default)]
+pub struct LinkUi {
+    pub url: String,
+    pub progress: Option<f32>,
+    pub error: Option<String>,
+}
+
 pub struct MeldoriApp {
     parent: Option<Parent>,
     ctx: egui::Context,
@@ -134,6 +141,8 @@ pub struct MeldoriApp {
     pub plugin_ui: crate::plugins_ui::PluginUi,
     handoff_check: Instant,
     mcp_running: bool,
+    /// Link-Import: Dialog offen, Adresse, Fortschritt (Some = läuft), Fehler
+    pub link: Option<LinkUi>,
     /// Einrasten (im Profi-Modus abschaltbar)
     pub snap_on: bool,
     toast: Option<(String, Instant)>,
@@ -197,6 +206,7 @@ impl MeldoriApp {
             plugin_ui: Default::default(),
             handoff_check: Instant::now(),
             mcp_running: false,
+            link: None,
             snap_on: true,
             toast: None,
             thumbs: HashMap::new(),
@@ -692,6 +702,28 @@ impl MeldoriApp {
                     }
                 }
                 "catalog-install-done" => self.catalog_event(&name, &payload),
+                "link-progress" => {
+                    if let Some(l) = &mut self.link {
+                        l.progress = payload.as_f64().map(|f| f as f32);
+                    }
+                }
+                "link-done" => {
+                    self.view = self.host.project_view();
+                    let err = payload.get("error").and_then(|e| e.as_str()).map(str::to_string);
+                    let n = payload.get("imported").and_then(|v| v.as_array()).map_or(0, |a| a.len());
+                    match (&mut self.link, err) {
+                        (Some(l), Some(e)) if !e.contains("abgebrochen") => {
+                            l.progress = None;
+                            l.error = Some(e);
+                        }
+                        _ => {
+                            self.link = None;
+                            if n > 0 {
+                                self.toast(t("link.done"));
+                            }
+                        }
+                    }
+                }
                 "mcp-changed" => {
                     self.view = self.host.project_view();
                     self.after_change();
@@ -777,6 +809,17 @@ impl MeldoriApp {
         }
         if new {
             self.new_project();
+        }
+        // Eingefügter Text, der ein Link ist → Link importieren
+        let pasted = ctx.input(|i| i.events.iter().find_map(|e| match e {
+            egui::Event::Paste(s) if s.trim().starts_with("http") => Some(s.trim().to_string()),
+            _ => None,
+        }));
+        if let Some(url) = pasted
+            && self.link.is_none()
+        {
+            self.link = Some(LinkUi { url, ..Default::default() });
+            return;
         }
         let ctrl = Modifiers::CTRL;
         let k = ctx.input_mut(|i| {
@@ -1189,6 +1232,9 @@ impl MeldoriApp {
                 if Btn::new(t("media.import")).show(ui).clicked() {
                     self.pick_files();
                 }
+                if Btn::new(format!("🔗 {}", t("link.button"))).tooltip(t("link.tooltip")).show(ui).clicked() {
+                    self.link = Some(LinkUi::default());
+                }
             });
             let assets: Vec<MediaAsset> = self.view.project.media.iter().filter(|m| !m.generated).cloned().collect();
             if assets.is_empty() {
@@ -1421,6 +1467,9 @@ impl eframe::App for MeldoriApp {
         crate::automatik::dialogs(&ctx, self);
         crate::subtitles::dialogs(&ctx, self);
         crate::plugins_ui::dialogs(&ctx, self);
+        if self.link.is_some() {
+            crate::dialogs::link_dialog(&ctx, self);
+        }
         if self.updater.dialog {
             crate::dialogs::update_dialog(&ctx, self);
         }
