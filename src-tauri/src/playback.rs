@@ -4,7 +4,7 @@ use editor_audio::AudioOutput;
 use editor_core::project::Project;
 use editor_core::time::Time;
 use editor_media::player::Player;
-use editor_media::timeline::{SharedPlugins, SharedProject, timeline_player};
+use editor_media::timeline::{FrameGeometry, SharedGeometry, SharedPlugins, SharedProject, timeline_player};
 use std::sync::{Arc, Mutex, RwLock};
 use tauri::State;
 use tauri::ipc::Response;
@@ -19,6 +19,8 @@ pub struct Playback {
     project: Mutex<Option<SharedProject>>,
     /// Vorschau-Auflösung (Einstellung „Vorschauqualität“). Größere Quellen werden verkleinert.
     size: Mutex<(u32, u32)>,
+    /// Lage der Ebenen im zuletzt berechneten Bild (Griffe in der Vorschau)
+    geometry: SharedGeometry,
 }
 
 impl Playback {
@@ -30,7 +32,7 @@ impl Playback {
                 None
             }
         };
-        Self { plugins, audio, player: Mutex::new(None), project: Mutex::new(None), size: Mutex::new(crate::settings::PreviewQuality::Half.size()) }
+        Self { plugins, audio, player: Mutex::new(None), project: Mutex::new(None), size: Mutex::new(crate::settings::PreviewQuality::Half.size()), geometry: SharedGeometry::default() }
     }
 
     pub fn set_quality(&self, q: crate::settings::PreviewQuality) {
@@ -65,7 +67,7 @@ impl Playback {
         let shared: SharedProject = Arc::new(RwLock::new(Arc::new(project)));
         *self.project.lock().unwrap() = Some(shared.clone());
         let (w, h) = *self.size.lock().unwrap();
-        match timeline_player(shared, self.plugins.clone(), self.audio.clone(), w, h, pos) {
+        match timeline_player(shared, self.plugins.clone(), self.audio.clone(), w, h, pos, self.geometry.clone()) {
             Ok(p) => {
                 if playing {
                     p.play();
@@ -97,6 +99,12 @@ pub fn player_seek(seconds: f64, pb: State<'_, Playback>) -> Result<(), String> 
 }
 
 /// Binärantwort: [f64 Position s][u32 Flags: 1=spielt, 2=Bild][u32 Breite][u32 Höhe][u32 0][RGBA…]
+/// Lage der sichtbaren Ebenen (Leinwandpixel) für die Griffe in der Vorschau.
+#[tauri::command]
+pub fn preview_layers(pb: State<'_, Playback>) -> FrameGeometry {
+    pb.geometry.lock().unwrap().clone()
+}
+
 #[tauri::command]
 pub fn player_frame(pb: State<'_, Playback>) -> Response {
     let guard = pb.player.lock().unwrap();

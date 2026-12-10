@@ -48,8 +48,36 @@ pub struct Layer<'a> {
     pub height: u32,
     pub corners: [[f32; 2]; 4],
     pub opacity: f32,
+    /// Zuschnitt links, oben, rechts, unten als Anteil (0 = nichts). Der Rest bleibt an seinem Platz.
+    pub crop: [f32; 4],
     /// Effektkette (oben zuerst).
     pub effects: Vec<EffectProgram<'a>>,
+}
+
+/// Kein Zuschnitt.
+pub const NO_CROP: [f32; 4] = [0.0; 4];
+
+/// Punkt im (verzerrten) Viereck `c` bei den relativen Koordinaten `u`, `v` (0–1).
+pub fn quad_point(c: &[[f32; 2]; 4], u: f32, v: f32) -> [f32; 2] {
+    let top = [c[0][0] + (c[1][0] - c[0][0]) * u, c[0][1] + (c[1][1] - c[0][1]) * u];
+    let bottom = [c[3][0] + (c[2][0] - c[3][0]) * u, c[3][1] + (c[2][1] - c[3][1]) * u];
+    [top[0] + (bottom[0] - top[0]) * v, top[1] + (bottom[1] - top[1]) * v]
+}
+
+/// Ecken und Texturkoordinaten nach dem Zuschnitt.
+pub fn cropped(corners: &[[f32; 2]; 4], crop: [f32; 4]) -> ([[f32; 2]; 4], [[f32; 2]; 4]) {
+    let [mut l, mut t, mut r, mut b] = crop.map(|v| v.clamp(0.0, 0.95));
+    // Mindestens 2 % des Bildes bleiben sichtbar
+    if l + r > 0.98 {
+        let k = 0.98 / (l + r);
+        (l, r) = (l * k, r * k);
+    }
+    if t + b > 0.98 {
+        let k = 0.98 / (t + b);
+        (t, b) = (t * k, b * k);
+    }
+    let uv = [[l, t], [1.0 - r, t], [1.0 - r, 1.0 - b], [l, 1.0 - b]];
+    (uv.map(|[u, v]| quad_point(corners, u, v)), uv)
 }
 
 /// Ecken eines Bildes `src_w`×`src_h`, das zuerst ins Projektformat eingepasst („contain“),
@@ -78,7 +106,7 @@ pub fn place_exact(canvas_w: f32, canvas_h: f32, w: f32, h: f32, x: f32, y: f32,
 #[repr(C)]
 #[derive(Clone, Copy, Pod, Zeroable)]
 struct LayerUniform {
-    /// Ecken in Clip-Koordinaten (xy) – vier vec4 wegen Ausrichtung, zw ungenutzt
+    /// Ecken in Clip-Koordinaten (xy) und Texturkoordinaten (zw)
     corners: [[f32; 4]; 4],
     opacity: f32,
     _pad: [f32; 3],
@@ -96,11 +124,10 @@ struct Out { @builtin(position) pos: vec4<f32>, @location(0) uv: vec2<f32> };
 fn vs(@builtin(vertex_index) i: u32) -> Out {
     // zwei Dreiecke: 0-1-2, 0-2-3
     var idx = array<u32, 6>(0u, 1u, 2u, 0u, 2u, 3u);
-    var uvs = array<vec2<f32>, 4>(vec2(0.0, 0.0), vec2(1.0, 0.0), vec2(1.0, 1.0), vec2(0.0, 1.0));
     let c = idx[i];
     var o: Out;
     o.pos = vec4(layer.corners[c].xy, 0.0, 1.0);
-    o.uv = uvs[c];
+    o.uv = layer.corners[c].zw;
     return o;
 }
 
@@ -445,9 +472,11 @@ impl Compositor {
 
     /// Zeichnet eine fertige Ebenen-Textur mit Transform auf `target` (Inhalt bleibt erhalten,
     /// außer `clear`).
-    fn draw_layer(&self, encoder: &mut wgpu::CommandEncoder, target: &wgpu::Texture, tw: u32, th: u32, tex: &wgpu::Texture, corners: [[f32; 2]; 4], opacity: f32, clear: bool) {
-        let to_clip = |[x, y]: [f32; 2]| [x / tw as f32 * 2.0 - 1.0, 1.0 - y / th as f32 * 2.0, 0.0, 0.0];
-        let uniform = LayerUniform { corners: corners.map(to_clip), opacity: opacity.clamp(0.0, 1.0), _pad: [0.0; 3] };
+    #[allow(clippy::too_many_arguments)]
+    fn draw_layer(&self, encoder: &mut wgpu::CommandEncoder, target: &wgpu::Texture, tw: u32, th: u32, tex: &wgpu::Texture, corners: [[f32; 2]; 4], crop: [f32; 4], opacity: f32, clear: bool) {
+        let (pos, uv) = cropped(&corners, crop);
+        let to_clip = |i: usize| [pos[i][0] / tw as f32 * 2.0 - 1.0, 1.0 - pos[i][1] / th as f32 * 2.0, uv[i][0], uv[i][1]];
+        let uniform = LayerUniform { corners: [0, 1, 2, 3].map(to_clip), opacity: opacity.clamp(0.0, 1.0), _pad: [0.0; 3] };
         let buffer = self.device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: Some("layer"), contents: bytemuck::bytes_of(&uniform), usage: wgpu::BufferUsages::UNIFORM });
         let view = tex.create_view(&Default::default());
         let bg = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
@@ -506,7 +535,7 @@ impl Compositor {
                 Item::Layer(l) => {
                     let tex = self.prepare_layer(&mut encoder, slot, l, time);
                     slot += 1;
-                    self.draw_layer(&mut encoder, &target, width, height, &tex, l.corners, l.opacity, false);
+                    self.draw_layer(&mut encoder, &target, width, height, &tex, l.corners, l.crop, l.opacity, false);
                 }
                 Item::Transition { a, b, program, progress } => {
                     // Beide Seiten auf leinwandgroße, durchsichtige Zwischenbilder setzen
@@ -517,7 +546,7 @@ impl Compositor {
                         if let Some(l) = side {
                             let tex = self.prepare_layer(&mut encoder, slot, l, time);
                             slot += 1;
-                            self.draw_layer(&mut encoder, &canvas, width, height, &tex, l.corners, l.opacity, true);
+                            self.draw_layer(&mut encoder, &canvas, width, height, &tex, l.corners, l.crop, l.opacity, true);
                             cleared = true;
                         }
                         if !cleared {
@@ -540,7 +569,7 @@ impl Compositor {
                         // Übergang unbrauchbar → harter Schnitt
                         None => sides[if *progress < 0.5 { 0 } else { 1 }].clone(),
                     };
-                    self.draw_layer(&mut encoder, &target, width, height, &mixed, full, 1.0, false);
+                    self.draw_layer(&mut encoder, &target, width, height, &mixed, full, NO_CROP, 1.0, false);
                 }
             }
         }
@@ -620,9 +649,9 @@ mod tests {
         let red = solid(16, 9, [255, 0, 0, 255]);
         let blue = solid(16, 9, [0, 0, 255, 255]);
         let layers = [
-            Item::Layer(Layer { rgba: &red, width: 16, height: 9, corners: place(64.0, 36.0, 16.0, 9.0, 0.0, 0.0, 1.0, 0.0), opacity: 1.0, effects: vec![] }),
+            Item::Layer(Layer { rgba: &red, width: 16, height: 9, corners: place(64.0, 36.0, 16.0, 9.0, 0.0, 0.0, 1.0, 0.0), opacity: 1.0, crop: NO_CROP, effects: vec![] }),
             // Bild-in-Bild: Viertelgröße, unten rechts, halb durchsichtig
-            Item::Layer(Layer { rgba: &blue, width: 16, height: 9, corners: place(64.0, 36.0, 16.0, 9.0, 20.0, 10.0, 0.25, 0.0), opacity: 0.5, effects: vec![] }),
+            Item::Layer(Layer { rgba: &blue, width: 16, height: 9, corners: place(64.0, 36.0, 16.0, 9.0, 20.0, 10.0, 0.25, 0.0), opacity: 0.5, crop: NO_CROP, effects: vec![] }),
         ];
         let img = c.compose(w, h, &layers, 0.0).unwrap();
         assert_eq!(img.len(), (w * h * 4) as usize);
@@ -664,7 +693,7 @@ mod tests {
         let mut c = Compositor::new().unwrap();
         let (w, h) = (64u32, 36u32);
         let src = gradient(w, h);
-        let plain = c.compose(w, h, &[Item::Layer(Layer { rgba: &src, width: w, height: h, corners: full(64.0, 36.0), opacity: 1.0, effects: vec![] })], 0.0).unwrap();
+        let plain = c.compose(w, h, &[Item::Layer(Layer { rgba: &src, width: w, height: h, corners: full(64.0, 36.0), opacity: 1.0, crop: NO_CROP, effects: vec![] })], 0.0).unwrap();
         let dir = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../plugins-builtin");
         let mut checked = 0;
         for entry in std::fs::read_dir(dir).unwrap().flatten() {
@@ -681,7 +710,7 @@ mod tests {
             v.insert("key".into(), vec![0.5, 0.5, 0.5, 1.0]);
             let key = format!("{}@{}", m.id, m.version);
             let fx = EffectProgram { key: &key, shader: &shader, passes: m.passes, params: m.pack_params(&v) };
-            let out = c.compose(w, h, &[Item::Layer(Layer { rgba: &src, width: w, height: h, corners: full(64.0, 36.0), opacity: 1.0, effects: vec![fx] })], 1.0).unwrap();
+            let out = c.compose(w, h, &[Item::Layer(Layer { rgba: &src, width: w, height: h, corners: full(64.0, 36.0), opacity: 1.0, crop: NO_CROP, effects: vec![fx] })], 1.0).unwrap();
             assert_ne!(out, plain, "{slug} verändert das Bild nicht");
             checked += 1;
         }
@@ -698,7 +727,7 @@ mod tests {
             let (m, shader) = builtin(slug);
             let key = format!("{}@{}", m.id, m.version);
             let fx = EffectProgram { key: &key, shader: &shader, passes: 1, params: m.pack_params(&BTreeMap::new()) };
-            let out = c.compose(w, h, &[Item::Layer(Layer { rgba: &empty, width: w, height: h, corners: full(64.0, 36.0), opacity: 1.0, effects: vec![fx] })], 0.0).unwrap();
+            let out = c.compose(w, h, &[Item::Layer(Layer { rgba: &empty, width: w, height: h, corners: full(64.0, 36.0), opacity: 1.0, crop: NO_CROP, effects: vec![fx] })], 0.0).unwrap();
             assert!(px(&out, w, 32, 18) != [0, 0, 0, 255], "{slug} zeichnet in der Mitte");
             if slug == "shape" {
                 assert_eq!(px(&out, w, 1, 1), [0, 0, 0, 255], "Form lässt den Rand frei");
@@ -713,7 +742,7 @@ mod tests {
         let red = solid(w, h, [255, 0, 0, 255]);
         let blue = solid(w, h, [0, 0, 255, 255]);
         let (m, shader) = builtin("crossfade");
-        let layer = |rgba| Layer { rgba, width: w, height: h, corners: full(32.0, 18.0), opacity: 1.0, effects: vec![] };
+        let layer = |rgba| Layer { rgba, width: w, height: h, corners: full(32.0, 18.0), opacity: 1.0, crop: NO_CROP, effects: vec![] };
         let at = |c: &mut Compositor, p: f32| {
             let item = Item::Transition { a: Some(layer(&red)), b: Some(layer(&blue)), program: EffectProgram { key: "x@1", shader: &shader, passes: 1, params: m.pack_params(&BTreeMap::new()) }, progress: p };
             px(&c.compose(w, h, &[item], 0.0).unwrap(), w, 16, 9)
@@ -725,12 +754,29 @@ mod tests {
     }
 
     #[test]
+    fn crop_cuts_away_sides_in_place() {
+        let mut c = Compositor::new().unwrap();
+        // Links rot, rechts blau; rechte Hälfte wegschneiden → rechts bleibt schwarz, links unverändert rot
+        let (w, h) = (16u32, 8u32);
+        let src: Vec<u8> = (0..w * h).flat_map(|i| if i % w < w / 2 { [255, 0, 0, 255] } else { [0, 0, 255, 255] }).collect();
+        let layer = Layer { rgba: &src, width: w, height: h, corners: [[0.0, 0.0], [16.0, 0.0], [16.0, 8.0], [0.0, 8.0]], opacity: 1.0, crop: [0.0, 0.0, 0.5, 0.0], effects: vec![] };
+        let out = c.compose(w, h, &[Item::Layer(layer)], 0.0).unwrap();
+        let px = |x: u32, y: u32| &out[((y * w + x) * 4) as usize..((y * w + x) * 4 + 4) as usize];
+        assert_eq!(&px(3, 4)[..3], &[255, 0, 0]);
+        assert_eq!(&px(12, 4)[..3], &[0, 0, 0], "zugeschnittener Teil ist leer");
+        let (pos, uv) = cropped(&[[0.0, 0.0], [10.0, 0.0], [10.0, 10.0], [0.0, 10.0]], [0.1, 0.2, 0.3, 0.4]);
+        assert_eq!(pos[0], [1.0, 2.0]);
+        assert_eq!(pos[2], [7.0, 6.0]);
+        assert_eq!(uv[2], [0.7, 0.6]);
+    }
+
+    #[test]
     fn shader_rejected_by_gpu_is_skipped() {
         let mut c = Compositor::new().unwrap();
         let src = solid(8, 8, [10, 20, 30, 255]);
         // Absichtlich kaputt (kommt so nie durch die naga-Prüfung, hier direkt an die GPU)
         let fx = EffectProgram { key: "kaputt@1", shader: "das ist kein wgsl", passes: 1, params: vec![0; 16] };
-        let out = c.compose(8, 8, &[Item::Layer(Layer { rgba: &src, width: 8, height: 8, corners: full(8.0, 8.0), opacity: 1.0, effects: vec![fx] })], 0.0).unwrap();
+        let out = c.compose(8, 8, &[Item::Layer(Layer { rgba: &src, width: 8, height: 8, corners: full(8.0, 8.0), opacity: 1.0, crop: NO_CROP, effects: vec![fx] })], 0.0).unwrap();
         assert_eq!(px(&out, 8, 4, 4), [10, 20, 30, 255], "Effekt übersprungen, Bild bleibt");
         assert_eq!(c.rejected.len(), 1);
     }

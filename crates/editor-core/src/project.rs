@@ -226,6 +226,11 @@ pub struct ClipProps {
     pub opacity: Param,
     /// 0–2 (1 = Originallautstärke)
     pub volume: Param,
+    /// Zuschnitt je Seite als Anteil des Bildes (0–0,95). Der Rest bleibt an seinem Platz.
+    pub crop_left: Param,
+    pub crop_right: Param,
+    pub crop_top: Param,
+    pub crop_bottom: Param,
 }
 
 impl Default for ClipProps {
@@ -237,6 +242,10 @@ impl Default for ClipProps {
             rotation: Param::constant(0.0),
             opacity: Param::constant(1.0),
             volume: Param::constant(1.0),
+            crop_left: Param::constant(0.0),
+            crop_right: Param::constant(0.0),
+            crop_top: Param::constant(0.0),
+            crop_bottom: Param::constant(0.0),
         }
     }
 }
@@ -250,6 +259,10 @@ pub enum ParamName {
     Rotation,
     Opacity,
     Volume,
+    CropLeft,
+    CropRight,
+    CropTop,
+    CropBottom,
 }
 
 impl ParamName {
@@ -260,6 +273,7 @@ impl ParamName {
             ParamName::Rotation => (-36_000.0, 36_000.0),
             ParamName::Opacity => (0.0, 1.0),
             ParamName::Volume => (0.0, 2.0),
+            ParamName::CropLeft | ParamName::CropRight | ParamName::CropTop | ParamName::CropBottom => (0.0, 0.95),
         }
     }
 }
@@ -273,6 +287,10 @@ impl ClipProps {
             ParamName::Rotation => &self.rotation,
             ParamName::Opacity => &self.opacity,
             ParamName::Volume => &self.volume,
+            ParamName::CropLeft => &self.crop_left,
+            ParamName::CropRight => &self.crop_right,
+            ParamName::CropTop => &self.crop_top,
+            ParamName::CropBottom => &self.crop_bottom,
         }
     }
     pub fn get_mut(&mut self, name: ParamName) -> &mut Param {
@@ -283,6 +301,10 @@ impl ClipProps {
             ParamName::Rotation => &mut self.rotation,
             ParamName::Opacity => &mut self.opacity,
             ParamName::Volume => &mut self.volume,
+            ParamName::CropLeft => &mut self.crop_left,
+            ParamName::CropRight => &mut self.crop_right,
+            ParamName::CropTop => &mut self.crop_top,
+            ParamName::CropBottom => &mut self.crop_bottom,
         }
     }
 }
@@ -1436,6 +1458,17 @@ mod tests {
         // Alte Projekte ohne Felder bleiben lesbar, Nullwerte werden nicht gespeichert
         let json = serde_json::to_string(&parts[0]).unwrap();
         assert!(json.contains("fadeIn") && !json.contains("fadeOut"));
+    }
+
+    #[test]
+    fn crop_is_a_param_and_old_files_still_load() {
+        let (mut p, v, _) = setup();
+        let c = add(&mut p, &v, "m3", 0.0).unwrap();
+        p.apply(&Edit::SetParam { clip_id: c.clone(), param: ParamName::CropLeft, value: 2.0, at: Time::ZERO }).unwrap();
+        assert_eq!(p.timeline.clip(&c).unwrap().prop_at(ParamName::CropLeft, Time::ZERO), 0.95, "begrenzt");
+        // Projekt ohne Zuschnitt-Felder (älteres Format)
+        let old: ClipProps = serde_json::from_str(r#"{"x":{"value":5}}"#).unwrap();
+        assert_eq!((old.x.value, old.crop_top.value, old.scale.value), (5.0, 0.0, 1.0));
     }
 
     #[test]

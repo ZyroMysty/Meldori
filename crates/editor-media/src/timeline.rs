@@ -23,6 +23,28 @@ pub type SharedProject = Arc<RwLock<Arc<Project>>>;
 /// Geladene Plugins; der Wächter kann darin Plugins abschalten.
 pub type SharedPlugins = Arc<RwLock<Registry>>;
 
+/// Wo die Ebenen im zuletzt gezeigten Bild liegen (für die Griffe in der Vorschau).
+#[derive(Debug, Clone, Default, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FrameGeometry {
+    pub width: u32,
+    pub height: u32,
+    /// Von unten nach oben
+    pub layers: Vec<LayerGeometry>,
+}
+
+#[derive(Debug, Clone, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LayerGeometry {
+    pub clip_id: String,
+    /// Ecken ohne Zuschnitt (oben links, oben rechts, unten rechts, unten links), Leinwandpixel
+    pub corners: [[f32; 2]; 4],
+    /// links, oben, rechts, unten
+    pub crop: [f32; 4],
+}
+
+pub type SharedGeometry = Arc<std::sync::Mutex<FrameGeometry>>;
+
 /// Ein Bild, das länger als das dauert, macht die beteiligten Plugins verdächtig.
 const SLOW_FRAME: std::time::Duration = std::time::Duration::from_millis(1000);
 /// Ab so vielen Auffälligkeiten wird ein Plugin abgeschaltet.
@@ -50,12 +72,13 @@ pub fn timeline_player(
     max_w: u32,
     max_h: u32,
     start: Time,
+    geometry: SharedGeometry,
 ) -> Result<crate::player::Player, crate::player::PlayerError> {
     let duration = project.read().unwrap().timeline.duration();
     let pv = project.clone();
     let plugins_audio = plugins.clone();
     let video: crate::source::VideoFactory =
-        Box::new(move || Ok(Box::new(TimelineVideo::new(pv, plugins, max_w, max_h)) as Box<dyn VideoSource>));
+        Box::new(move || Ok(Box::new(TimelineVideo::new(pv, plugins, max_w, max_h).with_geometry(geometry)) as Box<dyn VideoSource>));
     let audio: crate::source::AudioFactory =
         Box::new(move |rate| Ok(Box::new(TimelineAudio::new(project, plugins_audio, rate)) as Box<dyn AudioSource>));
     crate::player::Player::from_sources(duration, Some(video), Some(audio), audio_out, start)
@@ -94,6 +117,7 @@ impl ClipVideo {
 
 pub struct TimelineVideo {
     plugins: SharedPlugins,
+    geometry: Option<SharedGeometry>,
     /// Auffälligkeiten pro Plugin-ID (Wächter).
     strikes: HashMap<String, u32>,
     shared: SharedProject,
@@ -177,6 +201,12 @@ fn rgba8(c: [f64; 4]) -> [u8; 4] {
 }
 
 impl TimelineVideo {
+    /// Geometrie jedes gezeigten Bildes hier ablegen.
+    pub fn with_geometry(mut self, g: SharedGeometry) -> Self {
+        self.geometry = Some(g);
+        self
+    }
+
     pub fn new(shared: SharedProject, plugins: SharedPlugins, max_w: u32, max_h: u32) -> Self {
         let project = shared.read().unwrap().clone();
         let (width, height) = canvas_size(&project, max_w, max_h);
@@ -201,6 +231,7 @@ impl TimelineVideo {
             blank: vec![0; (width * height * 4) as usize],
             wasm_gens: HashMap::new(),
             wasm_frames: HashMap::new(),
+            geometry: None,
         }
     }
 
@@ -361,14 +392,27 @@ impl TimelineVideo {
             );
             // Blenden (Ein-/Ausblenden am Clip) wirken zusätzlich zur Deckkraft
             let opacity = opacity * clip.fade_at(t) as f32;
-            Some(Layer { rgba, width: fw, height: fh, corners, opacity, effects })
+            let crop = [ParamName::CropLeft, ParamName::CropTop, ParamName::CropRight, ParamName::CropBottom].map(|n| p(n));
+            Some(Layer { rgba, width: fw, height: fh, corners, opacity, crop, effects })
         };
         let mut items: Vec<Item> = vec![];
+        let mut geom: Vec<LayerGeometry> = vec![];
+        let mut note = |c: &Clip, l: &Option<Layer>| {
+            if let Some(l) = l {
+                geom.push(LayerGeometry { clip_id: c.id.clone(), corners: l.corners, crop: l.crop });
+            }
+        };
         for slot in &slots {
             match slot {
-                Slot::Clip(c) => items.extend(layer(c, &mut used_plugins).map(Item::Layer)),
+                Slot::Clip(c) => {
+                    let l = layer(c, &mut used_plugins);
+                    note(c, &l);
+                    items.extend(l.map(Item::Layer));
+                }
                 Slot::Transition(a, b, tr, progress) => {
                     let (la, lb) = (layer(a, &mut used_plugins), layer(b, &mut used_plugins));
+                    note(a, &la);
+                    note(b, &lb);
                     match (registry.get(&tr.plugin_id), key_of(&tr.plugin_id)) {
                         (Some(plugin), Some(key)) => {
                             used_plugins.push(tr.plugin_id.clone());
@@ -387,6 +431,9 @@ impl TimelineVideo {
             }
         }
 
+        if let Some(g) = &self.geometry {
+            *g.lock().unwrap() = FrameGeometry { width: w, height: h, layers: geom };
+        }
         let started = std::time::Instant::now();
         let composed = match self.compositor.as_mut().unwrap() {
             Some(c) => Some(c.compose(w, h, &items, t.as_seconds_f64() as f32)),
@@ -900,7 +947,7 @@ mod tests {
 
     #[test]
     fn timeline_player_starts_at_given_position() {
-        let player = timeline_player(shared((*project()).clone()), plugins(), None, 480, 270, secs(3.5)).unwrap();
+        let player = timeline_player(shared((*project()).clone()), plugins(), None, 480, 270, secs(3.5), SharedGeometry::default()).unwrap();
         player.wait_frame_ready(std::time::Duration::from_secs(2));
         assert_eq!(player.duration(), secs(5.0));
         let f = player.current_frame().unwrap();

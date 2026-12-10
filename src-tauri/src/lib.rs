@@ -130,6 +130,7 @@ pub fn run() {
             playback::player_pause,
             playback::player_seek,
             playback::player_frame,
+            playback::preview_layers,
         ])
         .build(tauri::generate_context!())
         .expect("Fehler beim Starten der App")
