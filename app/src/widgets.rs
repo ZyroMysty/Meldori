@@ -161,3 +161,44 @@ pub fn format_time(s: f64) -> String {
     let sec = format!("{:05.2}", s % 60.0);
     if h > 0 { format!("{sign}{h}:{m:02}:{sec}") } else { format!("{sign}{m}:{sec}") }
 }
+
+/// Schieberegler von `min` bis `max` (wie `<input type=range>`). Gibt beim Ziehen den neuen Wert zurück.
+pub fn slider(ui: &mut Ui, value: f64, min: f64, max: f64, width: f32) -> (Response, Option<f64>) {
+    let span = (max - min).max(1e-9);
+    let (resp, v) = range(ui, value - min, span, width, true);
+    (resp, v.map(|x| x + min))
+}
+
+/// Kleines Zahlenfeld (Consolas 12, dunkel), z. B. im Profi-Modus. Gibt den neuen Wert zurück.
+pub fn number(ui: &mut Ui, value: f64, step: f64, width: f32) -> Option<f64> {
+    let mut v = value;
+    let r = ui.add_sized([width, 20.0], egui::DragValue::new(&mut v).speed(step).max_decimals(2));
+    (r.changed() && v != value).then_some(v)
+}
+
+/// Kleiner Knopf (12 px, Polster 2×9), optional „an“ (wie `.row button.on`).
+pub fn toggle(ui: &mut Ui, text: &str, on: bool) -> Response {
+    Btn::new(text).font(theme::font(12.0)).pad(8.0, 1.0).look(if on { Look::On } else { Look::Normal }).show(ui)
+}
+
+/// Auswahlfeld; gibt den neu gewählten Index zurück.
+pub fn select(ui: &mut Ui, id: impl std::hash::Hash + std::fmt::Debug, selected: usize, options: &[String], width: f32) -> Option<usize> {
+    let mut sel = selected;
+    egui::ComboBox::from_id_salt(id)
+        .width(width)
+        .selected_text(egui::RichText::new(options.get(selected).cloned().unwrap_or_default()).font(theme::font(12.0)))
+        .show_ui(ui, |ui| {
+            for (i, o) in options.iter().enumerate() {
+                ui.selectable_value(&mut sel, i, egui::RichText::new(o).font(theme::font(12.0)));
+            }
+        });
+    (sel != selected).then_some(sel)
+}
+
+/// Farbknopf (RGB 0–1). Gibt die neue Farbe zurück.
+pub fn color(ui: &mut Ui, rgb: [f64; 3]) -> Option<[f64; 3]> {
+    let mut c = [(rgb[0] * 255.0).round() as u8, (rgb[1] * 255.0).round() as u8, (rgb[2] * 255.0).round() as u8];
+    let before = c;
+    ui.color_edit_button_srgb(&mut c);
+    (c != before).then(|| c.map(|v| v as f64 / 255.0))
+}

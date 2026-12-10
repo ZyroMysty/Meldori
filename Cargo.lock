@@ -3806,6 +3806,8 @@ dependencies = [
  "editor-core",
  "editor-host",
  "editor-media",
+ "editor-plugin-api",
+ "editor-plugins",
  "eframe",
  "egui",
  "image",

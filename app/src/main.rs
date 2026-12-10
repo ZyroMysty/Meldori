@@ -4,6 +4,8 @@
 
 mod app;
 mod i18n;
+mod inspector;
+mod library;
 mod menu;
 mod overview;
 mod preview;

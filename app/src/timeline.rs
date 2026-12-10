@@ -245,11 +245,9 @@ impl Timeline {
         }
 
         // Ziehen aus der Seitenleiste: Markierung
-        if let Some(Dragged::Media { id, .. }) = &app.dragged {
-            self.drop_hint = match ctx.input(|i| i.pointer.latest_pos()) {
-                Some(p) if self.canvas.contains(p) => placement(app, self, id, p.y).map(|(ti, len)| DropHint { ti, start: self.snap_clip(app, self.ticks_at(p.x), len, None), len }),
-                _ => None,
-            };
+        if let Some(d) = &app.dragged {
+            let pos = ctx.input(|i| i.pointer.latest_pos()).filter(|p| self.canvas.contains(*p));
+            self.drop_hint = pos.and_then(|p| self.hint_for(app, tracks, d, p));
         }
 
         let pointer = resp.interact_pointer_pos();
@@ -388,6 +386,21 @@ impl Timeline {
                     app.edit(Edit::TrimClip { clip_id: clip.id, start: Time(start), source_in: Time(source_in), source_out: Time(source_out) });
                 }
             }
+        }
+    }
+
+    /// Wohin würde das Gezogene fallen?
+    fn hint_for(&self, app: &MeldoriApp, tracks: &[Track], d: &Dragged, p: Pos2) -> Option<DropHint> {
+        const GEN_LEN: i64 = 5 * TICKS_PER_SECOND;
+        let is_gen = matches!(d, Dragged::Text { .. }) || matches!(d, Dragged::Plugin { plugin } if plugin.kind == editor_plugin_api::PluginKind::Generator);
+        match d {
+            Dragged::Media { id, .. } => placement(app, self, id, p.y).map(|(ti, len)| DropHint { ti, start: self.snap_clip(app, self.ticks_at(p.x), len, None), len }),
+            _ if is_gen => {
+                let at = usize::try_from(self.track_at(p.y)).ok().filter(|&i| tracks.get(i).is_some_and(|t| t.kind == TrackKind::Video));
+                let ti = at.or_else(|| tracks.iter().position(|t| t.kind == TrackKind::Video))?;
+                Some(DropHint { ti, start: self.snap_clip(app, self.ticks_at(p.x), GEN_LEN, None), len: GEN_LEN })
+            }
+            _ => self.hit(tracks, p).map(|(c, ti, _)| DropHint { ti, start: c.start.0, len: c.duration().0 }),
         }
     }
 
@@ -820,14 +833,37 @@ pub fn append(app: &mut MeldoriApp, media_id: &str) {
     place_media(app, media_id, ti, end);
 }
 
+/// Medium am Abspielkopf einfügen (belegt → freie oder neue Spur).
+pub fn insert_at_playhead(app: &mut MeldoriApp, media_id: &str) {
+    let Some((ti, _)) = placement(app, &app.timeline, media_id, -1e6) else {
+        app.toast(t("timeline.noTrack"));
+        return;
+    };
+    let at = (app.playhead * T) as i64;
+    place_media(app, media_id, ti, at);
+}
+
 /// Aus der Seitenleiste gezogen und über der Timeline losgelassen.
 pub fn drop(app: &mut MeldoriApp, d: &Dragged, pos: Pos2) {
     if !app.timeline.contains(pos) {
         return;
     }
-    let Dragged::Media { id, .. } = d;
-    if let Some(h) = app.timeline.drop_hint {
-        place_media(app, id, h.ti, h.start);
+    let Some(h) = app.timeline.drop_hint else { return };
+    let track = app.view.project.timeline.tracks.get(h.ti).filter(|t| t.kind == TrackKind::Video).map(|t| t.id.clone());
+    match d {
+        Dragged::Media { id, .. } => place_media(app, id, h.ti, h.start),
+        Dragged::Text { preset, .. } => {
+            if let Some(p) = crate::library::presets().get(*preset) {
+                crate::library::add_text_preset(app, p, Some(h.start), Some(track));
+            }
+        }
+        Dragged::Plugin { plugin } if plugin.kind == editor_plugin_api::PluginKind::Generator => crate::library::add_plugin_generator(app, &plugin.id, Some(h.start), Some(track)),
+        Dragged::Plugin { plugin } => {
+            let tracks = app.view.project.timeline.tracks.clone();
+            if let Some((c, _, _)) = app.timeline.hit(&tracks, pos) {
+                crate::library::apply_plugin(app, plugin, Some(c.id));
+            }
+        }
     }
 }
 
