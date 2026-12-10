@@ -169,6 +169,10 @@ freigibt (1.1, 1.2 …). Veröffentlicht wird nur auf ihren ausdrücklichen Wuns
 | **14 Automatik I** | 1.4 | Format anpassen (4.1), Lautstärke angleichen (4.2), Auto-Ducking (4.3) | 16:9 → 9:16 mit unscharfem Hintergrund in einem Schritt; Export trifft −14 LUFS ±1; Musik wird bei Sprache leiser und die Keyframes sind bearbeitbar |
 | **15 Untertitel** | 1.5 | Engine, Modell-Plugins im Katalog, Untertitel-Editor, SRT (4.4) | Siehe 4.4; ohne Modell-Paket wird nichts heruntergeladen; Untertitel im Export sichtbar |
 
+**Stand 10.12.:** Phasen 11–15 gebaut und lokal getestet (nicht veröffentlicht). Phase 15: 105 s
+deutsche Sprache mit „Genau“ in rund 14 s erkannt (34 Zeilen). Modell-Plugins liegen in
+`plugins-models/`; vor einem Release müssen sie in den öffentlichen Katalog.
+
 ---
 
 ## 6. Geklärt (10.12.2026)

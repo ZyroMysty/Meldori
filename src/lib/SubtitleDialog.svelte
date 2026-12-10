@@ -63,7 +63,7 @@
       <button onclick={cancelSubtitles}>{t('common.cancel')}</button>
     {:else}
       <button onclick={() => (subs.dialog = false)}>{t('common.close')}</button>
-      <button class="primary" disabled={!chosen?.modelReady} onclick={() => startSubtitles(modelId, language)}>{t('subs.start')}</button>
+      {#if list.length}<button class="primary" disabled={!chosen?.modelReady} onclick={() => startSubtitles(modelId, language)}>{t('subs.start')}</button>{/if}
     {/if}
   {/snippet}
 </Dialog>

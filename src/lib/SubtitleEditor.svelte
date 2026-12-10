@@ -3,7 +3,7 @@
   // Zeilen zusammenlegen oder löschen, Stil übernehmen, als SRT speichern.
   import Dialog from './Dialog.svelte';
   import { TICKS_PER_SECOND, clipEnd, playerSeek, type Clip, type Edit, type TextSpec } from './api';
-  import { edit, editLive, editor, playhead, selection } from './store.svelte';
+  import { edit, editLive, editor, playhead, redo, selection, undo } from './store.svelte';
   import { fmt, saveSrt, subs } from './subtitles.svelte';
   import { t } from './i18n/index.svelte';
 
@@ -32,7 +32,7 @@
     const edits: Edit[] = [
       { type: 'deleteClips', clipIds: [b.id], ripple: false },
       { type: 'trimClip', clipId: a.id, start: a.start, sourceIn: a.sourceIn, sourceOut: a.sourceIn + (clipEnd(b) - a.start) },
-      { type: 'setText', clipId: a.id, text: { ...rest, text: `${rest.text} ${spec(b).text}`.replace(/\s*\n\s*/g, ' ') } },
+      { type: 'setText', clipId: a.id, text: { ...rest, text: wrap(`${rest.text} ${spec(b).text}`) } },
     ];
     edit({ type: 'batch', edits });
   }
@@ -45,8 +45,36 @@
       edits: lines.map((c) => ({ type: 'setText' as const, clipId: c.id, text: { ...style, text: spec(c).text } })),
     });
   }
+  /** Zeilenumbruch wie bei der Erkennung: höchstens ~42 Zeichen je Zeile, auf zwei Zeilen verteilt */
+  function wrap(text: string, max = 42) {
+    const flat = text.replace(/\s+/g, ' ').trim();
+    if (flat.length <= max) return flat;
+    const words = flat.split(' ');
+    let best = flat;
+    let bestDiff = Infinity;
+    for (let i = 1; i < words.length; i++) {
+      const [a, b] = [words.slice(0, i).join(' '), words.slice(i).join(' ')];
+      const diff = Math.abs(a.length - b.length);
+      if (diff < bestDiff) [best, bestDiff] = [`${a}\n${b}`, diff];
+    }
+    return best;
+  }
+
+  // Rückgängig/Wiederholen auch hier (außerhalb der Textfelder; dort gilt das Rückgängig des Felds)
+  function onkey(e: KeyboardEvent) {
+    if (!track || !(e.ctrlKey || e.metaKey)) return;
+    if (e.target instanceof Element && e.target.closest('input, textarea')) return;
+    const k = e.key.toLowerCase();
+    if (k === 'z') e.shiftKey ? redo() : undo();
+    else if (k === 'y') redo();
+    else return;
+    e.preventDefault();
+  }
+
   const current = $derived(lines.find((c) => selection.clips.includes(c.id)) ?? lines[0]);
 </script>
+
+<svelte:window onkeydown={onkey} />
 
 {#if track}
   <Dialog title={t('subs.editorTitle').replace('{n}', String(lines.length))} onclose={() => (subs.editorTrack = null)} width={620} height="80vh">

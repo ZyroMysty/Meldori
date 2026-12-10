@@ -5,6 +5,12 @@ Neue Punkte zuerst unter „Unveröffentlicht“ sammeln. Beim Versionssprung in
 
 ## Unveröffentlicht
 
+- Automatische Untertitel (Rechtsklick auf einen Clip oder eine Spur → „Untertitel erstellen …“):
+  die Spracherkennung läuft komplett auf dem eigenen Rechner, nichts wird hochgeladen. Das Modell
+  („Schnell“, „Genau“ oder „Sehr genau“) kommt als Plugin aus dem Katalog und wird geprüft geladen
+- Untertitel-Editor: Text korrigieren, zur Stelle springen, Zeilen zusammenlegen oder löschen,
+  Stil für alle übernehmen, als SRT-Datei speichern
+
 - Automatik beim Formatwechsel (z. B. 16:9 → 9:16): Bild füllen oder einpassen mit unscharfem
   Hintergrund – auch einzeln per Rechtsklick → Automatik
 - Lautstärke beim Export angleichen (Standard: −14 LUFS für YouTube/TikTok, im Profi-Modus wählbar)
