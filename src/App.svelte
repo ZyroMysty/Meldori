@@ -24,6 +24,7 @@
   import UpdateDialog from './lib/UpdateDialog.svelte';
   import ContextMenu from './lib/ContextMenu.svelte';
   import DragGhost from './lib/DragGhost.svelte';
+  import AutoDialogs from './lib/AutoDialogs.svelte';
   import { contextMenu } from './lib/menu.svelte';
   import { dnd } from './lib/dnd.svelte';
   import { pendingFiles } from './lib/api';
@@ -173,6 +174,7 @@
   {#if updater.dialogOpen}<UpdateDialog />{/if}
   {#if contextMenu.open}<ContextMenu />{/if}
   {#if dnd.active}<DragGhost />{/if}
+  <AutoDialogs />
   {#if editor.toast}<div class="toast" role="status">{editor.toast}</div>{/if}
 </div>
 

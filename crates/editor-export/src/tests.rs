@@ -45,6 +45,7 @@ fn settings(name: &str, container: Container, codec: VideoCodec) -> ExportSettin
         hardware: false,
         range: None,
         encoder_override: None,
+        loudness_target: None,
     }
 }
 
@@ -155,4 +156,34 @@ fn hardware_encoder_full_hd() {
         let info = probe(&s.path).unwrap();
         println!("{codec:?}: {:?} in {:.1} s für 3 s Video, {:?}", r.video_encoder, r.elapsed_secs, info.video.map(|v| v.codec));
     }
+}
+
+#[test]
+fn loudness_is_normalized_to_target() {
+    // Video-Ton (Sinus) leise gestellt → Export auf −14 LUFS
+    let mut p = (*project()).clone();
+    let c = p.timeline.tracks.iter().flat_map(|t| &t.clips).find(|c| c.generator.is_none()).unwrap().id.clone();
+    p.apply(&Edit::SetParam { clip_id: c, param: editor_core::project::ParamName::Volume, value: 0.1, at: Time::ZERO }).unwrap();
+    let p = Arc::new(p);
+    let measure_file = |path: &Path| {
+        let mut dec = editor_media::decode::AudioDecoder::open(path, SAMPLE_RATE).unwrap();
+        loudness::measure(&mut dec, Time::ZERO, secs(3.0)).unwrap()
+    };
+    let mut plain = settings("leise.wav", Container::Wav, VideoCodec::H264);
+    export(p.clone(), plugins(), &plain, &AtomicBool::new(false), |_| {}).unwrap();
+    let before = measure_file(&plain.path);
+    plain.path = out("laut.wav");
+    plain.loudness_target = Some(-14.0);
+    export(p, plugins(), &plain, &AtomicBool::new(false), |_| {}).unwrap();
+    let after = measure_file(&plain.path);
+    eprintln!("Lautheit vorher {before:.1} LUFS, nachher {after:.1} LUFS");
+    assert!(before < -25.0, "{before}");
+    assert!((after + 14.0).abs() < 1.0, "{after}");
+    // Begrenzer: nichts über −1 dBFS
+    let mut dec = editor_media::decode::AudioDecoder::open(&plain.path, SAMPLE_RATE).unwrap();
+    let mut peak = 0f32;
+    while let Some(c) = dec.next_chunk().unwrap() {
+        peak = c.samples.iter().fold(peak, |m, s| m.max(s.abs()));
+    }
+    assert!(peak <= 0.9, "{peak}");
 }

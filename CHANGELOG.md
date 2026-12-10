@@ -5,6 +5,13 @@ Neue Punkte zuerst unter „Unveröffentlicht“ sammeln. Beim Versionssprung in
 
 ## Unveröffentlicht
 
+- Automatik beim Formatwechsel (z. B. 16:9 → 9:16): Bild füllen oder einpassen mit unscharfem
+  Hintergrund – auch einzeln per Rechtsklick → Automatik
+- Lautstärke beim Export angleichen (Standard: −14 LUFS für YouTube/TikTok, im Profi-Modus wählbar)
+- Clips gleich laut machen (Rechtsklick → Automatik → Lautstärke angleichen)
+- Musik automatisch leiser, wenn in anderen Clips gesprochen wird – als bearbeitbare Keyframes
+- Behoben: Nach „Neu“ konnten Vorschaubilder und Tonwellen des vorigen Projekts erscheinen
+
 - Standbild: Rechtsklick auf einen Videoclip → „Standbild einfügen“ (2 s, Länge änderbar, ohne Ton)
 - Rückwärts: Rechtsklick oder Inspektor → „Rückwärts“; eine umgedrehte Kopie (Bild und Ton)
   entsteht im Hintergrund mit Fortschritt am Clip, Zurückschalten stellt das Original wieder her

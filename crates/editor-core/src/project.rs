@@ -5,7 +5,7 @@
 //! - Videospuren nehmen Medien mit Bild, Audiospuren Medien mit Ton.
 //! - Jede Änderung läuft über [`Edit`] und [`Project::apply`]; schlägt sie fehl, bleibt alles unverändert.
 
-use crate::anim::{Easing, Param};
+use crate::anim::{Easing, Keyframe, Param};
 use crate::media::MediaInfo;
 use crate::time::{FrameRate, TICKS_PER_SECOND, Time};
 use serde::{Deserialize, Serialize};
@@ -481,6 +481,9 @@ pub enum Edit {
     /// Medium ablegen (Ziehen aus dem Medienpool): auf `track_id`, sonst auf eine andere Spur
     /// derselben Art mit Platz, sonst auf eine neue Spur. Immer genau bei `start`.
     PlaceMedia { media_id: String, track_id: String, start: Time },
+    /// Alle Keyframes einer Eigenschaft ersetzen (Zeiten in Quellzeit), z. B. von der Automatik.
+    /// Leere Liste = Keyframes entfernen, Wert bleibt `value`.
+    SetKeyframes { clip_id: String, param: ParamName, value: f64, keyframes: Vec<Keyframe> },
     /// Standbild bei `at` einfügen: Clip wird dort geteilt, dazwischen steht das Bild für
     /// `duration`; alles Spätere auf der Spur rückt nach hinten.
     InsertFreezeFrame { clip_id: String, at: Time, duration: Time },
@@ -539,6 +542,7 @@ impl Edit {
             Edit::PasteClips { .. } => "Einfügen",
             Edit::SetFades { .. } => "Blende ändern",
             Edit::InsertFreezeFrame { .. } => "Standbild einfügen",
+            Edit::SetKeyframes { .. } => "Automatik",
             Edit::ReplaceSource { reversed_from: Some(_), .. } => "Rückwärts",
             Edit::ReplaceSource { .. } => "Vorwärts",
             Edit::PlaceMedia { .. } => "Clip hinzufügen",
@@ -913,6 +917,18 @@ impl Project {
                     TrackKind::Video => self.timeline.tracks.insert(0, track),
                     TrackKind::Audio => self.timeline.tracks.push(track),
                 }
+            }
+            Edit::SetKeyframes { clip_id, param, value, keyframes } => {
+                let (lo, hi) = param.range();
+                if !value.is_finite() || keyframes.iter().any(|k| !k.value.is_finite()) {
+                    return Err(EditError::InvalidValue);
+                }
+                let c = self.clip_mut(clip_id)?;
+                let p = c.props.get_mut(*param);
+                p.value = value.clamp(lo, hi);
+                p.keyframes = keyframes.iter().map(|k| Keyframe { value: k.value.clamp(lo, hi), ..*k }).collect();
+                p.keyframes.sort_by_key(|k| k.time);
+                p.keyframes.dedup_by_key(|k| k.time);
             }
             Edit::InsertFreezeFrame { clip_id, at, duration } => {
                 let (ti, ci) = self.timeline.find_clip(clip_id).ok_or_else(|| EditError::UnknownClip(clip_id.clone()))?;
@@ -1604,6 +1620,18 @@ mod tests {
         assert_eq!(parts.len(), 2);
         assert!(parts.iter().all(|c| c.source_in == secs(4.0)));
         assert_eq!(parts[0].duration() + parts[1].duration(), secs(30.0));
+    }
+
+    #[test]
+    fn set_keyframes_replaces_and_clamps() {
+        let (mut p, v, _) = setup();
+        let c = add(&mut p, &v, "m3", 0.0).unwrap();
+        let kf = |t: f64, v: f64| Keyframe { time: secs(t), value: v, easing: Easing::Linear };
+        p.apply(&Edit::SetKeyframes { clip_id: c.clone(), param: ParamName::Volume, value: 1.0, keyframes: vec![kf(4.0, 0.25), kf(1.0, 1.0), kf(2.0, 9.0)] }).unwrap();
+        let vol = &p.timeline.clip(&c).unwrap().props.volume;
+        assert_eq!(vol.keyframes.iter().map(|k| (k.time, k.value)).collect::<Vec<_>>(), vec![(secs(1.0), 1.0), (secs(2.0), 2.0), (secs(4.0), 0.25)]);
+        p.apply(&Edit::SetKeyframes { clip_id: c.clone(), param: ParamName::Volume, value: 0.5, keyframes: vec![] }).unwrap();
+        assert_eq!(p.timeline.clip(&c).unwrap().prop_at(ParamName::Volume, secs(3.0)), 0.5);
     }
 
     #[test]

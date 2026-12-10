@@ -4,6 +4,7 @@
 //! nur in Zielauflösung. Encoder werden der Reihe nach versucht (Hardware zuerst); einer, der sich
 //! nicht öffnen lässt, wird übersprungen. Es werden nur LGPL-/BSD-Encoder verwendet (PLAN.md Abschnitt 2).
 
+pub mod loudness;
 pub mod reverse;
 
 use editor_core::project::Project;
@@ -107,6 +108,9 @@ pub struct ExportSettings {
     /// Zum Testen: genau diese Encoder in dieser Reihenfolge versuchen
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub encoder_override: Option<Vec<String>>,
+    /// Lautheit angleichen auf diesen Wert (LUFS), z. B. −14; `None` = unverändert
+    #[serde(default)]
+    pub loudness_target: Option<f64>,
 }
 
 #[derive(Debug, Clone, Default, Serialize)]
@@ -345,7 +349,14 @@ pub fn export(project: Arc<Project>, plugins: SharedPlugins, s: &ExportSettings,
     let _ = editor_media::ffmpeg_info(); // FFmpeg initialisieren
     let rate = project.settings.frame_rate;
     let shared = Arc::new(RwLock::new(project.clone()));
-    let audio_src: Box<dyn AudioSource> = Box::new(TimelineAudio::new(shared.clone(), plugins.clone(), SAMPLE_RATE));
+    let mut audio_src: Box<dyn AudioSource> = Box::new(TimelineAudio::new(shared.clone(), plugins.clone(), SAMPLE_RATE));
+    if let Some(target) = s.loudness_target {
+        // Erster Durchgang: nur den Ton messen (schnell), dann mit passender Verstärkung kodieren
+        progress(&Progress { done: 0, total: 1, elapsed_secs: 0.0, eta_secs: 0.0, encoder: "Lautstärke messen".into() });
+        let mut probe = TimelineAudio::new(shared.clone(), plugins.clone(), SAMPLE_RATE);
+        let measured = loudness::measure(&mut probe, from, to).map_err(|e| ExportError::Render(e.to_string()))?;
+        audio_src = Box::new(loudness::Normalized::new(audio_src, loudness::gain_db(measured, target)));
+    }
     let video_src: Option<Box<dyn VideoSource>> =
         s.container.has_video().then(|| Box::new(TimelineVideo::with_size(shared, plugins, s.width, s.height)) as Box<dyn VideoSource>);
     let result = encode(video_src, audio_src, rate, s, from, to, cancel, &mut progress, started);

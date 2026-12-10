@@ -2,6 +2,7 @@
   import { projectSetFormat } from './api';
   import { editor } from './store.svelte';
   import { t } from './i18n/index.svelte';
+  import { autoUi } from './automatik.svelte';
 
   const formats: [string, number, number][] = [
     ['16:9', 1920, 1080],
@@ -24,7 +25,11 @@
   const rate = $derived(s ? (rates.find(([, n, d]) => n === s.frameRate.num && d === s.frameRate.den)?.[0] ?? '') : '');
 
   async function set(w: number, h: number, n: number, d: number) {
+    const before = s ? s.width / s.height : 0;
     editor.view = await projectSetFormat(w, h, n, d);
+    const p = editor.view.project;
+    const hasVideo = p.timeline.tracks.some((tr) => tr.kind === 'video' && tr.clips.some((c) => !c.generator && p.media.find((m) => m.id === c.mediaId)?.info.video));
+    if (hasVideo && Math.abs(before - w / h) > 0.01) autoUi.adapt = true;
   }
 </script>
 

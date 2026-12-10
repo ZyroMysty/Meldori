@@ -27,26 +27,29 @@ async function pump() {
   running = false;
 }
 
+/** Zwischenspeicher-Schlüssel: IDs beginnen in jedem Projekt neu, deshalb mit Pfad. */
+const keyOf = (m: MediaAsset) => `${m.id}|${m.path}`;
+
 const asBuffer = (raw: ArrayBuffer | number[]) => (raw instanceof ArrayBuffer ? raw : new Uint8Array(raw).buffer);
 
 function load(m: MediaAsset) {
   if (m.missing) return;
-  if (m.info.video && !strips.has(m.id)) {
-    strips.set(m.id, null);
+  if (m.info.video && !strips.has(keyOf(m))) {
+    strips.set(keyOf(m), null);
     queue.push(async () => {
       const buf = asBuffer(await invoke<ArrayBuffer | number[]>('media_filmstrip', { id: m.id }));
       const dv = new DataView(buf);
       const [n, w, h] = [dv.getUint32(0, true), dv.getUint32(4, true), dv.getUint32(8, true)];
       const times = new Float32Array(buf.slice(12, 12 + n * 4));
       const img = await createImageBitmap(new Blob([buf.slice(12 + n * 4)], { type: 'image/jpeg' }));
-      strips.set(m.id, { img, times, w, h });
+      strips.set(keyOf(m), { img, times, w, h });
       overview.version++;
     });
   }
-  if (m.info.audio && !waves.has(m.id)) {
-    waves.set(m.id, null);
+  if (m.info.audio && !waves.has(keyOf(m))) {
+    waves.set(keyOf(m), null);
     queue.push(async () => {
-      waves.set(m.id, new Uint8Array(asBuffer(await invoke<ArrayBuffer | number[]>('media_waveform', { id: m.id }))));
+      waves.set(keyOf(m), new Uint8Array(asBuffer(await invoke<ArrayBuffer | number[]>('media_waveform', { id: m.id }))));
       overview.version++;
     });
   }
@@ -56,12 +59,27 @@ function load(m: MediaAsset) {
 /** Filmstreifen eines Mediums (lädt ihn beim ersten Aufruf im Hintergrund). */
 export function stripFor(m: MediaAsset): Strip | null {
   load(m);
-  return strips.get(m.id) ?? null;
+  return strips.get(keyOf(m)) ?? null;
 }
 
 export function waveFor(m: MediaAsset): Uint8Array | null {
   load(m);
-  return waves.get(m.id) ?? null;
+  return waves.get(keyOf(m)) ?? null;
+}
+
+/** Wellenform sicher laden (wartet, bis sie da ist). */
+export async function loadWave(m: MediaAsset): Promise<Uint8Array | null> {
+  if (m.missing || !m.info.audio) return null;
+  const have = waves.get(keyOf(m));
+  if (have) return have;
+  try {
+    const w = new Uint8Array(asBuffer(await invoke<ArrayBuffer | number[]>('media_waveform', { id: m.id })));
+    waves.set(keyOf(m), w);
+    overview.version++;
+    return w;
+  } catch {
+    return null;
+  }
 }
 
 /** Index des letzten Bildes mit Zeit ≤ `t` (Sekunden). */

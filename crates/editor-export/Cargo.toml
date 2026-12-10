@@ -12,3 +12,4 @@ ffmpeg-next.workspace = true
 serde.workspace = true
 thiserror.workspace = true
 image = { version = "0.25.10", default-features = false, features = ["png"] }
+ebur128 = "0.1.11"

@@ -14,6 +14,7 @@
   import { settings } from './settings.svelte';
   import { preview } from './previewtools.svelte';
   import { clipJobs, toggleReverse } from './clipjobs.svelte';
+  import { autoUi, blurBackground, clipHasAudio, clipHasVideo, duckMusic, fillFrame, matchLoudness } from './automatik.svelte';
   import { PEAKS_PER_SECOND, frameIndex, overview, stripFor, waveFor } from './overview.svelte';
 
   const HEADER_W = 56;
@@ -728,6 +729,7 @@
 
   function clipMenu(c: Clip, ti: number): (MenuItem | false)[] {
     const ids = selection.clips.includes(c.id) ? selection.clips : [c.id];
+    const sel = tracks.flatMap((tr) => tr.clips).filter((x) => ids.includes(x.id));
     const many = ids.length > 1;
     const m = media(c.mediaId);
     const at = playhead.position * TICKS_PER_SECOND;
@@ -742,6 +744,17 @@
       { label: t('menu.copy'), shortcut: 'Strg+C', action: copy },
       { label: t('menu.paste'), shortcut: 'Strg+V', disabled: !clipboard.items.length, action: () => paste() },
       sep,
+      {
+        label: t('auto.menu'),
+        icon: '✨',
+        submenu: ([
+          sel.some((x) => clipHasAudio(x)) && { label: t('auto.duck'), action: () => (settings.proMode ? (autoUi.duckIds = sel.filter(clipHasAudio).map((x) => x.id)) : duckMusic(sel.filter(clipHasAudio).map((x) => x.id))) },
+          sel.some((x) => clipHasAudio(x)) && { label: t('auto.loudness'), action: () => matchLoudness(sel.filter(clipHasAudio).map((x) => x.id)) },
+          sel.some((x) => clipHasVideo(x)) && { label: t('auto.fill'), action: () => fillFrame(sel.map((x) => x.id)) },
+          sel.some((x) => clipHasVideo(x)) && { label: t('auto.blur'), action: () => blurBackground(sel.map((x) => x.id)) },
+        ] as (MenuItem | false)[]).filter((x): x is MenuItem => !!x),
+        disabled: !sel.some((x) => clipHasAudio(x) || clipHasVideo(x)),
+      },
       { label: t('inspector.speed'), icon: '⏱', submenu: speeds.map((sp) => ({ label: `${sp}×`, checked: !many && c.speed === sp, action: () => setSpeedFor(ids, sp) })) },
       !many && (!!c.generator || !!m?.info.video) && { label: t('menu.crop'), icon: '✂', action: () => (preview.cropClip = c.id) },
       !many && !c.hold && !c.generator && !!m?.info.video && !m.info.video.still && at > c.start && at < clipEnd(c) &&

@@ -40,15 +40,18 @@
 
   // Vorschaubilder für neue Medien nachladen
   $effect(() => {
-    for (const a of assets) if (!(a.id in thumbs)) loadThumb(a);
+    for (const a of assets) if (!(thumbKey(a) in thumbs)) loadThumb(a);
   });
 
+  /** IDs beginnen in jedem Projekt neu – Vorschaubilder deshalb nach ID und Pfad merken */
+  const thumbKey = (a: MediaAsset) => `${a.id}|${a.path}`;
+
   async function loadThumb(a: MediaAsset) {
-    thumbs[a.id] = null;
+    thumbs[thumbKey(a)] = null;
     if (!a.info.video || a.missing) return;
     try {
       const buf = await mediaThumbnail(a.id);
-      thumbs[a.id] = URL.createObjectURL(new Blob([buf], { type: 'image/jpeg' }));
+      thumbs[thumbKey(a)] = URL.createObjectURL(new Blob([buf], { type: 'image/jpeg' }));
     } catch {
       /* kein Vorschaubild */
     }
@@ -128,7 +131,7 @@
           oncontextmenu={(e) => itemMenu(e, a)}
         >
           <div class="thumb">
-            {#if thumbs[a.id]}<img src={thumbs[a.id]} alt="" draggable="false" />{:else}<span>{a.info.video ? '' : '♪'}</span>{/if}
+            {#if thumbs[thumbKey(a)]}<img src={thumbs[thumbKey(a)]} alt="" draggable="false" />{:else}<span>{a.info.video ? '' : '♪'}</span>{/if}
           </div>
           <div class="meta">
             <span class="name">{a.name}</span>

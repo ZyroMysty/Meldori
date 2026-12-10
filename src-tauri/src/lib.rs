@@ -1,5 +1,6 @@
 //! App-Crate: nur Tauri-Befehle und Verdrahtung. Logik gehört in die `editor-*`-Crates.
 
+mod audiotools;
 mod catalog;
 mod editor;
 mod export;
@@ -128,6 +129,7 @@ pub fn run() {
             overview::media_filmstrip,
             overview::media_waveform,
             reverse::clip_reverse,
+            audiotools::clips_loudness,
             playback::player_play,
             playback::player_pause,
             playback::player_seek,

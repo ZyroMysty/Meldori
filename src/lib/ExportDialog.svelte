@@ -26,6 +26,8 @@
   const duration = $derived(project ? api.timelineDuration(project) / api.TICKS_PER_SECOND : 0);
 
   let presetId = $state('youtube');
+  let normalize = $state(true);
+  let target = $state(-14);
   let container = $state<api.Container>('mp4');
   let codec = $state<api.VideoCodec>('h264');
   let short = $state(1080);
@@ -81,6 +83,7 @@
       quality,
       hardware,
       range: wholeRange ? null : [Math.round(from * T), Math.round(to * T)],
+      loudnessTarget: normalize ? target : null,
     };
     Object.assign(exporting, { running: true, progress: null, report: null, error: null });
     try {
@@ -165,6 +168,13 @@
         {/if}
       </div>
       {/if}
+
+      <label class="check">
+        <input type="checkbox" bind:checked={normalize} /> {t('export.normalize')}
+        {#if settings.proMode && normalize}
+          <select bind:value={target}>{#each [-14, -16, -23] as v}<option value={v}>{v} LUFS{v === -14 ? ' (YouTube/TikTok)' : v === -23 ? ' (TV)' : ''}</option>{/each}</select>
+        {/if}
+      </label>
 
       <footer>
         {#if hasVideo}<button onclick={savePng}>{t('export.png')}</button>{/if}

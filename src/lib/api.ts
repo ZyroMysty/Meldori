@@ -174,6 +174,7 @@ export type Edit =
   | { type: 'setTrackMuted'; trackId: string; muted: boolean }
   | { type: 'setFades'; clipId: string; fadeIn: number; fadeOut: number }
   | { type: 'insertFreezeFrame'; clipId: string; at: number; duration: number }
+  | { type: 'setKeyframes'; clipId: string; param: ParamName; value: number; keyframes: Keyframe[] }
   | { type: 'placeMedia'; mediaId: string; trackId: string; start: number }
   | { type: 'pasteClips'; items: { trackId: string; clip: Clip }[]; start: number; targetTrack?: string | null }
   | { type: 'setKeyframeEasing'; clipId: string; param: ParamName; at: number; easing: Easing }
@@ -241,6 +242,8 @@ export interface ExportSettings {
   quality: Quality;
   hardware: boolean;
   range: [number, number] | null;
+  /** Lautheit angleichen (LUFS), null = aus */
+  loudnessTarget?: number | null;
 }
 export interface ExportProgress { done: number; total: number; elapsedSecs: number; etaSecs: number; encoder: string }
 export interface ExportReport { path: string; videoEncoder: string | null; audioEncoder: string | null; seconds: number; elapsedSecs: number }
