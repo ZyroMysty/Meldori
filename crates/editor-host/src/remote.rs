@@ -68,6 +68,7 @@ pub fn tools() -> Value {
         tool("add_text", "Textclip hinzufügen (eigene Videospur, falls die Stelle belegt ist).", json!({ "text": s("Text, \\n für Zeilen"), "start": n("Start (s)"), "duration": n("Dauer (s), Standard 5"), "x": n("x (px)"), "y": n("y (px)"), "size": n("Schriftgröße (px), Standard 120"), "color": s("#rrggbb"), "box": b("halbtransparenter Kasten dahinter"), "bold": b("fett") }), &["text"]),
         tool("list_plugins", "Installierte Plugins (Effekte, Übergänge, Generatoren, Audio-Effekte, Modelle) mit IDs und Parametern.", json!({ "kind": s("video-effect, transition, generator, audio-effect oder model; optional") }), &[]),
         tool("remove_silence", "Pausen (Stille) aus Clips herausschneiden; der Rest rückt zusammen. Ohne clip_ids alle Clips mit Ton. Gibt die entfernten Sekunden zurück.", json!({ "clip_ids": ids("Clips, optional"), "threshold_db": n("Schwelle in dBFS, Standard −40"), "min_silence": n("Mindestlänge einer Pause (s), Standard 0.6"), "padding": n("Ton, der an jeder Pause bleibt (s), Standard 0.12") }), &[]),
+        tool("import_lut", "Farb-LUT (.cube) importieren; sie wird ein Effekt (Kennung „lut.<name>“, Regler „strength“ 0–100), der sich mit add_effect anhängen lässt.", json!({ "path": s("Pfad zur .cube-Datei") }), &["path"]),
         tool("reload_plugins", "Plugins neu einlesen, z. B. nachdem After-Effects-Plugins (.aex) in den Ordner „ae-plugins“ im Datenordner gelegt wurden. Gibt die Anzahl und die Kennungen der After-Effects-Plugins zurück.", json!({}), &[]),
         tool("add_effect", "Effekt (Video oder Audio) an einen Clip hängen.", json!({ "clip_id": s("Clip"), "plugin_id": s("Plugin-ID aus list_plugins") }), &["clip_id", "plugin_id"]),
         tool("set_effect_param", "Parameter eines Effekts setzen.", json!({ "clip_id": s("Clip"), "effect_id": s("Effekt-ID aus get_project"), "name": s("Parameter"), "value": n("Wert"), "component": n("Komponente (Farbe/Punkt), Standard 0") }), &["clip_id", "effect_id", "name", "value"]),
@@ -311,6 +312,11 @@ pub fn call(host: &Arc<Host>, name: &str, a: &Value) -> Result<Reply, String> {
             let o = crate::audiotools::SilenceOptions { threshold_db: arg_f64(a, "threshold_db").unwrap_or(d.threshold_db), min_silence: arg_f64(a, "min_silence").unwrap_or(d.min_silence), padding: arg_f64(a, "padding").unwrap_or(d.padding) };
             let removed = crate::audiotools::remove_silence(host, &ids, o)?;
             Ok(text(json!({ "removed_seconds": (removed * 100.0).round() / 100.0 }), true))
+        }
+        "import_lut" => {
+            let id = host.plugins.import_lut(std::path::Path::new(arg_str(a, "path")?))?;
+            host.emit("plugins-changed", ());
+            Ok(text(json!({ "plugin_id": id }), true))
         }
         "reload_plugins" => {
             host.plugins.reload();

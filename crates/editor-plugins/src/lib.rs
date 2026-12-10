@@ -5,6 +5,7 @@
 //! Grafikkarte es je sieht.
 
 pub mod aex;
+pub mod lut;
 pub mod pack;
 
 use editor_plugin_api::{Manifest, PluginKind, parse_version, prelude_lines, shader_source};
@@ -40,6 +41,8 @@ pub struct Plugin {
     content_hash: u64,
     /// After-Effects-Plugin (.aex): läuft im Hilfsprozess statt als Shader
     pub aex: Option<PathBuf>,
+    /// Farb-LUT (.cube): wird auf der CPU angewendet
+    pub lut: Option<std::sync::Arc<lut::Lut>>,
 }
 
 /// Ordner (versteckt, zählt nicht zur Paket-Signatur) für die heruntergeladene Modelldatei.
@@ -141,6 +144,16 @@ impl Registry {
         }
     }
 
+    /// LUT-Dateien (.cube) aus dem Ordner als Effekte dazunehmen.
+    pub fn add_luts(&mut self, dir: &Path) {
+        for r in lut::scan(dir) {
+            match r {
+                Ok(p) => self.insert(p),
+                Err((dir, message)) => self.errors.push(LoadError { dir, id: None, message }),
+            }
+        }
+    }
+
     pub fn errors(&self) -> &[LoadError] {
         &self.errors
     }
@@ -191,7 +204,7 @@ fn load_plugin(dir: &Path, origin: Origin) -> LoadResult {
         Origin::Dev => Trust::Dev,
         Origin::User => pack::verify_dir(dir).map_err(|e| (id, e.to_string()))?,
     };
-    Ok(Plugin { manifest, dir: dir.to_path_buf(), origin, shader, wasm, trust, content_hash, aex: None })
+    Ok(Plugin { manifest, dir: dir.to_path_buf(), origin, shader, wasm, trust, content_hash, aex: None, lut: None })
 }
 
 /// Lädt und prüft einen einzelnen Plugin-Ordner (für das SDK und den Entwickler-Ordner).

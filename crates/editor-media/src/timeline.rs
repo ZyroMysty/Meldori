@@ -436,7 +436,7 @@ impl TimelineVideo {
                 .iter()
                 .filter(|fx| fx.enabled)
                 .filter_map(|fx| {
-                    let plugin = registry.get(&fx.plugin_id).filter(|p| p.manifest.kind == PluginKind::VideoEffect && p.aex.is_none())?;
+                    let plugin = registry.get(&fx.plugin_id).filter(|p| p.manifest.kind == PluginKind::VideoEffect && p.aex.is_none() && p.lut.is_none())?;
                     used.push(fx.plugin_id.clone());
                     Some(EffectProgram {
                         key: key_of(&fx.plugin_id)?,
@@ -575,7 +575,7 @@ impl TimelineVideo {
         }
     }
 
-    /// After-Effects-Effekte auf der CPU rechnen (Hilfsprozess), bevor das Bild in den Compositor geht.
+    /// CPU-Effekte (After-Effects-Plugins im Hilfsprozess, Farb-LUTs), bevor das Bild in den Compositor geht.
     fn render_aex(&mut self, slots: &[Slot], t: Time) {
         let plugins = self.plugins.clone();
         let registry = plugins.read().unwrap();
@@ -590,7 +590,7 @@ impl TimelineVideo {
                 if c.generator.is_some() {
                     continue;
                 }
-                let fxs: Vec<_> = c.effects.iter().filter(|f| f.enabled).filter_map(|f| registry.get(&f.plugin_id).filter(|p| p.aex.is_some()).map(|p| (f, p))).collect();
+                let fxs: Vec<_> = c.effects.iter().filter(|f| f.enabled).filter_map(|f| registry.get(&f.plugin_id).filter(|p| p.aex.is_some() || p.lut.is_some()).map(|p| (f, p))).collect();
                 if fxs.is_empty() {
                     continue;
                 }
@@ -602,6 +602,11 @@ impl TimelineVideo {
                 for (fx, plugin) in fxs {
                     let mut values: BTreeMap<String, Vec<f64>> = plugin.manifest.params.iter().map(|p| (p.id.clone(), p.default_values())).collect();
                     values.extend(plugin_values(&fx.params, st));
+                    if let Some(lut) = &plugin.lut {
+                        let strength = values.get("strength").and_then(|v| v.first()).copied().unwrap_or(100.0) / 100.0;
+                        lut.apply(&mut rgba, strength as f32);
+                        continue;
+                    }
                     if !self.aex_procs.contains_key(&fx.plugin_id) {
                         match editor_plugins::aex::AexProcess::start(plugin.aex.as_ref().unwrap()) {
                             Ok(p) => {

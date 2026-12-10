@@ -82,6 +82,19 @@ impl Plugins {
         roots
     }
 
+    /// LUT-Datei (.cube) in den LUT-Ordner kopieren und als Effekt laden. Ergebnis: Effekt-Kennung.
+    pub fn import_lut(&self, file: &Path) -> Result<String, String> {
+        editor_plugins::lut::load(file)?; // erst prüfen
+        let dir = self.user.as_ref().and_then(|u| u.parent()).ok_or("Kein Datenordner")?.join("luts");
+        std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+        let dest = dir.join(file.file_name().ok_or("Kein Dateiname")?);
+        if dest != file {
+            std::fs::copy(file, &dest).map_err(|e| e.to_string())?;
+        }
+        self.reload();
+        Ok(editor_plugins::lut::plugin_id(&dest))
+    }
+
     /// Alle Plugins neu einlesen (nach Installieren/Entfernen/Änderungen im Entwickler-Ordner).
     pub fn reload(&self) {
         let mut registry = Registry::load(&self.roots());
@@ -91,6 +104,7 @@ impl Plugins {
         {
             let dirs = [data.join("ae-plugins"), PathBuf::from(r"C:\Program Files\Adobe\Common\Plug-ins\7.0\MediaCore")];
             registry.add_aex(&dirs, &data.join("ae-cache"));
+            registry.add_luts(&data.join("luts"));
         }
         for (id, versions, reason) in self.blocked.lock().unwrap().iter() {
             let hit = registry.get(id).is_some_and(|p| {

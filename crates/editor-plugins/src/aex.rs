@@ -90,7 +90,7 @@ fn load(file: &Path, helper: &Path, cache: &Path) -> Result<Plugin, String> {
     use std::hash::{Hash, Hasher};
     let mut h = std::collections::hash_map::DefaultHasher::new();
     stamp.hash(&mut h);
-    Ok(Plugin { manifest, dir: file.parent().unwrap_or(file).to_path_buf(), origin: Origin::User, shader: String::new(), wasm: None, trust: Trust::Unsigned, content_hash: h.finish(), aex: Some(file.to_path_buf()) })
+    Ok(Plugin { manifest, dir: file.parent().unwrap_or(file).to_path_buf(), origin: Origin::User, shader: String::new(), wasm: None, trust: Trust::Unsigned, content_hash: h.finish(), aex: Some(file.to_path_buf()), lut: None })
 }
 
 /// Laufender Hilfsprozess für ein Plugin.

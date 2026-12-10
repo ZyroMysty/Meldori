@@ -90,6 +90,7 @@ pub enum DialogDone {
     Pack(PathBuf),
     CatalogFolder(PathBuf),
     DevFolder(PathBuf),
+    ImportLut(PathBuf),
     /// Update-Prüfung: (still?, Ergebnis)
     UpdateChecked(bool, Result<Option<crate::updater::Available>, String>),
     /// Update geladen und geprüft → installieren
@@ -767,6 +768,13 @@ impl MeldoriApp {
                     let loc = p.display().to_string();
                     self.plugin_ui_set_location(loc);
                 }
+                Some(DialogDone::ImportLut(p)) => match self.host.plugins.import_lut(&p) {
+                    Ok(_) => {
+                        self.plugins = editor_host::plugins::plugins_list(&self.host.plugins).plugins;
+                        self.toast_ok(t("lut.imported"));
+                    }
+                    Err(e) => self.toast(e),
+                },
                 Some(DialogDone::DevFolder(p)) => {
                     if let Err(e) = self.host.dev_folder_set(Some(p)) {
                         self.toast(e);
@@ -1552,7 +1560,13 @@ impl MeldoriApp {
                     .show(ui, |ui| {
                         Frame::new()
                             .inner_margin(Margin::symmetric(16, 12))
-                            .show(ui, |ui| self.plugin_browser(ui, kind, true));
+                            .show(ui, |ui| {
+                                // Profi-Modus: eigene Farb-LUTs (.cube) als Effekte
+                                if kind == editor_plugin_api::PluginKind::VideoEffect && self.settings.pro_mode && Btn::new(format!("🎨 {}", t("lut.import"))).tooltip(t("lut.hint")).show(ui).clicked() {
+                                    self.spawn_dialog(|p| file_dialog(p).add_filter("LUT", &["cube"]).pick_file().map(DialogDone::ImportLut));
+                                }
+                                self.plugin_browser(ui, kind, true)
+                            });
                     });
             }
         }
