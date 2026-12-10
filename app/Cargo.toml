@@ -18,6 +18,7 @@ editor-media.workspace = true
 editor-plugin-api.workspace = true
 editor-plugins.workspace = true
 editor-export.workspace = true
+editor-catalog.workspace = true
 serde_json.workspace = true
 rfd = "0.15"
 image = { version = "0.25.10", default-features = false, features = ["jpeg", "png"] }

@@ -73,6 +73,10 @@ pub enum DialogDone {
     Toast(String),
     /// Untertitel-Spur als SRT speichern
     Srt(String, PathBuf),
+    /// Plugin-Paket wählen → Installationsdialog
+    Pack(PathBuf),
+    CatalogFolder(PathBuf),
+    DevFolder(PathBuf),
 }
 
 /// Der Fenster-Griff wird nur an den Dialog weitergereicht (Windows erlaubt das aus jedem Thread).
@@ -123,6 +127,7 @@ pub struct MeldoriApp {
     started: bool,
     pub auto_ui: crate::automatik::AutoUi,
     pub subs: crate::subtitles::Subs,
+    pub plugin_ui: crate::plugins_ui::PluginUi,
     /// Einrasten (im Profi-Modus abschaltbar)
     pub snap_on: bool,
     toast: Option<(String, Instant)>,
@@ -183,6 +188,7 @@ impl MeldoriApp {
             started: false,
             auto_ui: Default::default(),
             subs: Default::default(),
+            plugin_ui: Default::default(),
             snap_on: true,
             toast: None,
             thumbs: HashMap::new(),
@@ -416,8 +422,20 @@ impl MeldoriApp {
         for f in self.host.take_pending_files() {
             if f.extension().is_some_and(|e| e.eq_ignore_ascii_case("meld")) {
                 self.do_open(f);
+            } else if f.extension().is_some_and(|e| e.eq_ignore_ascii_case("meldpack")) {
+                self.request_install(f);
             }
         }
+    }
+
+    fn plugin_ui_set_location(&mut self, loc: String) {
+        self.plugin_ui = crate::plugins_ui::PluginUi::default();
+        self.plugin_manager_open = true;
+        let host = self.host.clone();
+        std::thread::spawn(move || {
+            let _ = host.catalog_set_location(Some(loc));
+            host.emit("catalog-changed", ());
+        });
     }
 
     pub fn save_settings(&mut self, s: AppSettings) {
@@ -497,6 +515,16 @@ impl MeldoriApp {
                         self.toast(m);
                     }
                 }
+                Some(DialogDone::Pack(p)) => self.request_install(p),
+                Some(DialogDone::CatalogFolder(p)) => {
+                    let loc = p.display().to_string();
+                    self.plugin_ui_set_location(loc);
+                }
+                Some(DialogDone::DevFolder(p)) => {
+                    if let Err(e) = self.host.dev_folder_set(Some(p)) {
+                        self.toast(e);
+                    }
+                }
                 Some(DialogDone::Srt(track, path)) => match self.host.subtitles_srt(&track, path) {
                     Ok(()) => self.toast(t("subs.srtSaved")),
                     Err(e) => self.toast(e),
@@ -554,7 +582,13 @@ impl MeldoriApp {
                 "plugins-changed" | "catalog-changed" => {
                     self.view = self.host.project_view();
                     self.plugins = editor_host::plugins::plugins_list(&self.host.plugins).plugins;
+                    if name == "catalog-changed" {
+                        self.catalog_event(&name, &payload);
+                    } else {
+                        self.plugin_ui.catalog = None;
+                    }
                 }
+                "catalog-install-done" => self.catalog_event(&name, &payload),
                 "export-progress" | "export-done" | "export-error" => self.exporting.event(&name, &payload),
                 "subtitles-progress" | "subtitles-done" | "model-progress" | "model-done" => self.subtitles_event(&name, &payload),
                 "png-done" => match payload.as_str() {
@@ -575,7 +609,11 @@ impl MeldoriApp {
             self.toast = None;
         }
         // Dateien aus dem Explorer: importieren; über der Timeline dort ablegen
-        let dropped: Vec<PathBuf> = ctx.input(|i| i.raw.dropped_files.iter().map(|f| f.path().to_path_buf()).collect());
+        let mut dropped: Vec<PathBuf> = ctx.input(|i| i.raw.dropped_files.iter().map(|f| f.path().to_path_buf()).collect());
+        if let Some(pack) = dropped.iter().find(|p| p.extension().is_some_and(|e| e.eq_ignore_ascii_case("meldpack"))).cloned() {
+            self.request_install(pack);
+            dropped.retain(|p| !p.extension().is_some_and(|e| e.eq_ignore_ascii_case("meldpack")));
+        }
         if !dropped.is_empty() {
             let pos = ctx.input(|i| i.pointer.latest_pos());
             let ids = self.import(dropped);
@@ -1263,6 +1301,7 @@ impl eframe::App for MeldoriApp {
         }
         crate::automatik::dialogs(&ctx, self);
         crate::subtitles::dialogs(&ctx, self);
+        crate::plugins_ui::dialogs(&ctx, self);
 
         if let Some(m) = &mut self.menu {
             match m.show(&ctx) {

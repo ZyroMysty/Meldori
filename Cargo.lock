@@ -3803,6 +3803,7 @@ dependencies = [
 name = "meldori"
 version = "1.0.1"
 dependencies = [
+ "editor-catalog",
  "editor-core",
  "editor-export",
  "editor-host",
