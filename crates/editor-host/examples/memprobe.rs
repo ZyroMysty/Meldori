@@ -33,6 +33,7 @@ fn main() {
     let r = host.import_media(vec![file]);
     let track = r.view.project.timeline.tracks.iter().find(|t| t.kind == TrackKind::Video).unwrap().id.clone();
     host.edit(&Edit::PlaceMedia { media_id: r.imported[0].clone(), track_id: track, start: editor_core::time::Time::ZERO }, None).unwrap();
+    if std::env::var("FULL").is_ok() { host.playback.reload(host.project_view().project.clone()); }
     sleep(Duration::from_secs(3));
     report("Importiert + platziert");
     if std::env::var("EXTRAS").is_ok() {
