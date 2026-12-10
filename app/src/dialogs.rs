@@ -449,3 +449,42 @@ pub fn settings_dialog(ctx: &egui::Context, app: &mut MeldoriApp) {
         app.settings_open = false;
     }
 }
+
+// ------------------------------------------------------------ Update
+
+pub fn update_dialog(ctx: &egui::Context, app: &mut MeldoriApp) {
+    let Some(a) = app.updater.available.clone() else {
+        app.updater.dialog = false;
+        return;
+    };
+    let busy = app.updater.downloading.is_some();
+    let mut later = false;
+    let close = frame(ctx, "update", &t("update.title").replace("{v}", &a.version), 460.0, !busy, |ui| {
+        muted(ui, t("update.hint"), 13.0);
+        if !a.notes.is_empty() {
+            egui::ScrollArea::vertical().max_height(220.0).show(ui, |ui| {
+                ui.add(egui::Label::new(RichText::new(&a.notes).font(theme::font(12.0)).color(TEXT)).wrap());
+            });
+        }
+        if let Some(f) = app.updater.downloading {
+            bar(ui, f, 8.0);
+            muted(ui, format!("{} {} %", t("update.downloading"), (f * 100.0).round()), 12.0);
+        }
+        if let Some(e) = &app.updater.error {
+            ui.label(RichText::new(e).font(theme::font(12.0)).color(theme::BAD));
+        }
+        ui.horizontal(|ui| {
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                if primary(ui, t("update.install"), !busy).clicked() {
+                    app.install_update();
+                }
+                if Btn::new(t("update.later")).enabled(!busy).show(ui).clicked() {
+                    later = true;
+                }
+            });
+        });
+    });
+    if close || later {
+        app.updater.dialog = false;
+    }
+}

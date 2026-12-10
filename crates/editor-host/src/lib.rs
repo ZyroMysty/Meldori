@@ -23,7 +23,11 @@ use std::sync::{Arc, Mutex};
 pub use editor::{Editor, ImportResult, ProjectView};
 pub use editor_media::FfmpegInfo;
 
-pub const APP_VERSION: &str = env!("CARGO_PKG_VERSION");
+/// Version der App (Testbuilds können sie beim Bauen mit `MELDORI_BUILD_VERSION` setzen).
+pub const APP_VERSION: &str = match option_env!("MELDORI_BUILD_VERSION") {
+    Some(v) => v,
+    None => env!("CARGO_PKG_VERSION"),
+};
 
 /// Ordner der App.
 #[derive(Debug, Clone)]

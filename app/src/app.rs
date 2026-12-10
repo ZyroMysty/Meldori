@@ -77,6 +77,10 @@ pub enum DialogDone {
     Pack(PathBuf),
     CatalogFolder(PathBuf),
     DevFolder(PathBuf),
+    /// Update-Prüfung: (still?, Ergebnis)
+    UpdateChecked(bool, Result<Option<crate::updater::Available>, String>),
+    /// Update geladen und geprüft → installieren
+    UpdateReady(Result<PathBuf, String>),
 }
 
 /// Der Fenster-Griff wird nur an den Dialog weitergereicht (Windows erlaubt das aus jedem Thread).
@@ -128,6 +132,7 @@ pub struct MeldoriApp {
     pub auto_ui: crate::automatik::AutoUi,
     pub subs: crate::subtitles::Subs,
     pub plugin_ui: crate::plugins_ui::PluginUi,
+    handoff_check: Instant,
     /// Einrasten (im Profi-Modus abschaltbar)
     pub snap_on: bool,
     toast: Option<(String, Instant)>,
@@ -143,7 +148,7 @@ impl MeldoriApp {
     pub fn new(cc: &eframe::CreationContext, host: Arc<Host>, events: Receiver<(String, serde_json::Value)>) -> Self {
         let view = host.project_view();
         let (thumb_tx, thumb_rx) = channel();
-        let logo = image::load_from_memory(include_bytes!("../../src-tauri/icons/128x128.png")).ok().map(|i| {
+        let logo = image::load_from_memory(include_bytes!("../icons/128x128.png")).ok().map(|i| {
             let i = i.resize_exact(52, 52, image::imageops::FilterType::Lanczos3).to_rgba8();
             cc.egui_ctx.load_texture("logo", egui::ColorImage::from_rgba_unmultiplied([52, 52], &i), egui::TextureOptions::LINEAR)
         });
@@ -189,6 +194,7 @@ impl MeldoriApp {
             auto_ui: Default::default(),
             subs: Default::default(),
             plugin_ui: Default::default(),
+            handoff_check: Instant::now(),
             snap_on: true,
             toast: None,
             thumbs: HashMap::new(),
@@ -366,6 +372,15 @@ impl MeldoriApp {
         });
     }
 
+    /// Projekt aus einer Datei öffnen (Doppelklick); fragt bei ungespeicherten Änderungen.
+    fn open_path(&mut self, path: PathBuf) {
+        if self.view.history.dirty {
+            self.spawn_dialog(move |parent| confirm_discard(parent).then_some(DialogDone::Open(path)));
+        } else {
+            self.do_open(path);
+        }
+    }
+
     fn do_open(&mut self, path: PathBuf) {
         match self.host.project_open(path) {
             Ok(v) => {
@@ -399,8 +414,36 @@ impl MeldoriApp {
         });
     }
 
-    /// Nach Updates suchen (folgt mit dem neuen Updater in Phase N6)
-    pub fn check_update(&mut self, _quiet: bool) {}
+    /// Nach Updates suchen (still: ohne Meldung, wenn keins da ist)
+    pub fn check_update(&mut self, quiet: bool) {
+        if self.updater.checking {
+            return;
+        }
+        self.updater.checking = true;
+        self.updater.error = None;
+        let (tx, ctx) = (self.dialog_tx.clone(), self.ctx.clone());
+        std::thread::spawn(move || {
+            let r = crate::updater::check(editor_host::APP_VERSION);
+            let _ = tx.send(Some(DialogDone::UpdateChecked(quiet, r)));
+            ctx.request_repaint();
+        });
+    }
+
+    /// Verfügbares Update laden, prüfen und installieren
+    pub fn install_update(&mut self) {
+        let Some(a) = self.updater.available.clone() else { return };
+        self.updater.downloading = Some(0.0);
+        let (tx, ctx, host) = (self.dialog_tx.clone(), self.ctx.clone(), self.host.clone());
+        std::thread::spawn(move || {
+            let c2 = ctx.clone();
+            let r = crate::updater::download(&a, |f| {
+                host.emit("update-progress", f);
+                c2.request_repaint();
+            });
+            let _ = tx.send(Some(DialogDone::UpdateReady(r)));
+            ctx.request_repaint();
+        });
+    }
 
     /// Beim Start: Wiederherstellung anbieten, Profi-Hinweis, beim Start übergebene Dateien
     fn on_start(&mut self) {
@@ -418,6 +461,9 @@ impl MeldoriApp {
         if !self.settings.pro_hint_shown && !self.settings.pro_mode {
             self.toast(t("settings.proIntro"));
             self.save_settings(AppSettings { pro_hint_shown: true, ..self.settings.clone() });
+        }
+        if self.settings.check_updates && !cfg!(debug_assertions) {
+            self.check_update(true);
         }
         for f in self.host.take_pending_files() {
             if f.extension().is_some_and(|e| e.eq_ignore_ascii_case("meld")) {
@@ -516,6 +562,31 @@ impl MeldoriApp {
                     }
                 }
                 Some(DialogDone::Pack(p)) => self.request_install(p),
+                Some(DialogDone::UpdateChecked(quiet, r)) => {
+                    self.updater.checking = false;
+                    match r {
+                        Ok(Some(a)) => {
+                            self.updater.available = Some(a);
+                            if !quiet {
+                                self.updater.dialog = true;
+                            }
+                        }
+                        Ok(None) if !quiet => self.toast(t("update.none")),
+                        Err(e) if !quiet => self.updater.error = Some(e),
+                        _ => {}
+                    }
+                }
+                Some(DialogDone::UpdateReady(r)) => {
+                    self.updater.downloading = None;
+                    match r.and_then(|p| crate::updater::run_installer(&p)) {
+                        Ok(()) => {
+                            // Sauber beenden: der Installer ersetzt die Dateien und startet neu
+                            self.host.shutdown();
+                            std::process::exit(0);
+                        }
+                        Err(e) => self.updater.error = Some(e),
+                    }
+                }
                 Some(DialogDone::CatalogFolder(p)) => {
                     let loc = p.display().to_string();
                     self.plugin_ui_set_location(loc);
@@ -561,6 +632,16 @@ impl MeldoriApp {
             self.thumbs.insert(key, t);
         }
         self.overview.borrow_mut().poll(ctx);
+        if self.handoff_check.elapsed() > Duration::from_millis(500) {
+            self.handoff_check = Instant::now();
+            for f in crate::instance::take_handoff(&self.host.paths.data) {
+                match f.extension().and_then(|e| e.to_str()).map(|e| e.to_ascii_lowercase()).as_deref() {
+                    Some("meld") => self.open_path(f),
+                    Some("meldpack") => self.request_install(f),
+                    _ => {}
+                }
+            }
+        }
         while let Ok((name, payload)) = self.events.try_recv() {
             let clip = payload.get("clipId").and_then(|v| v.as_str()).map(str::to_string);
             match name.as_str() {
@@ -589,6 +670,7 @@ impl MeldoriApp {
                     }
                 }
                 "catalog-install-done" => self.catalog_event(&name, &payload),
+                "update-progress" => self.updater.downloading = payload.as_f64().map(|f| f as f32),
                 "export-progress" | "export-done" | "export-error" => self.exporting.event(&name, &payload),
                 "subtitles-progress" | "subtitles-done" | "model-progress" | "model-done" => self.subtitles_event(&name, &payload),
                 "png-done" => match payload.as_str() {
@@ -893,7 +975,18 @@ impl MeldoriApp {
                 if Btn::new(export_label).look(Look::Primary).show(ui).clicked() {
                     self.exporting.open = true;
                 }
-                if Btn::new(t("plugins.button")).show(ui).clicked() {
+                if let Some(a) = &self.updater.available
+                    && !self.updater.dialog
+                    && Btn::new(t("update.badge").replace("{v}", &a.version)).look(Look::Primary).show(ui).clicked()
+                {
+                    self.updater.dialog = true;
+                }
+                let dot = self.plugin_ui.catalog.as_ref().is_some_and(|c| !c.updates.is_empty());
+                let r = Btn::new(t("plugins.button")).tooltip(if dot { t("catalog.updatesAvailable") } else { String::new() }).show(ui);
+                if dot {
+                    ui.painter().circle_filled(pos2(r.rect.right() - 9.0, r.rect.center().y), 3.5, theme::BAD);
+                }
+                if r.clicked() {
                     self.plugin_manager_open = true;
                 }
                 self.format_selects(ui);
@@ -1302,6 +1395,9 @@ impl eframe::App for MeldoriApp {
         crate::automatik::dialogs(&ctx, self);
         crate::subtitles::dialogs(&ctx, self);
         crate::plugins_ui::dialogs(&ctx, self);
+        if self.updater.dialog {
+            crate::dialogs::update_dialog(&ctx, self);
+        }
 
         if let Some(m) = &mut self.menu {
             match m.show(&ctx) {

@@ -4,33 +4,15 @@
   "version": "1.0.1",
   "type": "module",
   "scripts": {
-    "dev": "node scripts/tools.mjs tauri dev",
-    "build": "node scripts/tools.mjs tauri build",
-    "dev:web": "vite",
-    "build:web": "vite build",
-    "check": "svelte-check --tsconfig ./tsconfig.json",
-    "test": "npm run test:rust && npm run check",
+    "dev": "node scripts/dev.mjs",
+    "test": "npm run test:rust",
     "test:rust": "node scripts/gen-test-media.mjs && node scripts/test-rust.mjs",
     "setup:ffmpeg": "node scripts/fetch-ffmpeg.mjs",
     "setup:test-media": "node scripts/gen-test-media.mjs",
     "postinstall": "node scripts/fetch-ffmpeg.mjs",
-    "tauri": "tauri",
     "release:build": "node scripts/build.mjs"
   },
   "devDependencies": {
-    "@sveltejs/vite-plugin-svelte": "^5.1.1",
-    "@tauri-apps/cli": "^2.13.0",
-    "@tsconfig/svelte": "^5.0.9",
-    "svelte": "^5.60.2",
-    "svelte-check": "^4.7.9",
-    "typescript": "^6.0.3",
-    "vite": "^6.4.6"
-  },
-  "dependencies": {
-    "@tauri-apps/api": "^2.13.0",
-    "@tauri-apps/plugin-dialog": "^2.9.0",
-    "@tauri-apps/plugin-opener": "^2.7.3",
-    "@tauri-apps/plugin-process": "^2.4.0",
-    "@tauri-apps/plugin-updater": "^2.14.1"
+    "@tauri-apps/cli": "^2.13.0"
   }
 }

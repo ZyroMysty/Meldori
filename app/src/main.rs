@@ -6,6 +6,7 @@ mod app;
 mod automatik;
 mod dialogs;
 mod i18n;
+mod instance;
 mod inspector;
 mod library;
 mod menu;
@@ -36,18 +37,22 @@ impl Events for ChannelEvents {
 }
 
 fn icon() -> Option<egui::IconData> {
-    let img = image::load_from_memory(include_bytes!("../../src-tauri/icons/128x128.png")).ok()?.to_rgba8();
+    let img = image::load_from_memory(include_bytes!("../icons/128x128.png")).ok()?.to_rgba8();
     Some(egui::IconData { width: img.width(), height: img.height(), rgba: img.into_raw() })
 }
 
 fn main() -> eframe::Result {
     // Gleicher Ordner wie die bisherige App (Einstellungen, Plugins, Wiederherstellung bleiben).
     // Zum Testen lässt sich ein anderer Bezeichner setzen.
-    let identifier = std::env::var("MELDORI_IDENTIFIER").unwrap_or_else(|_| "com.meldori.app".into());
+    let identifier = std::env::var("MELDORI_IDENTIFIER").ok().or(option_env!("MELDORI_BUILD_IDENTIFIER").map(String::from)).unwrap_or_else(|| "com.meldori.app".into());
     let paths = Paths::for_identifier(&identifier).expect("Kein Benutzerordner (APPDATA)");
     let _ = std::fs::create_dir_all(&paths.data);
     editor_host::install_crash_log(&paths.data.join("crash.log"));
     let args: Vec<String> = std::env::args().collect();
+    let files = editor_host::plugins::files_in_args(&args);
+    if instance::already_running(&identifier, &paths.data, &files) {
+        return Ok(());
+    }
 
     let mut viewport = egui::ViewportBuilder::default().with_title("Meldori").with_inner_size([1400.0, 860.0]).with_min_inner_size([1000.0, 640.0]).with_drag_and_drop(true);
     if let Some(i) = icon() {
@@ -62,7 +67,7 @@ fn main() -> eframe::Result {
             let (tx, rx) = std::sync::mpsc::channel();
             let events = ChannelEvents { tx: Mutex::new(tx), ctx: cc.egui_ctx.clone() };
             let host = Host::new(paths, Box::new(events), true);
-            *host.pending_files.lock().unwrap() = editor_host::plugins::files_in_args(&args);
+            *host.pending_files.lock().unwrap() = files;
             host.start_background();
             Ok(Box::new(app::MeldoriApp::new(cc, host, rx)))
         }),

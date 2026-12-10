@@ -17,8 +17,6 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       # LLVM (für bindgen) ist auf windows-latest vorinstalliert.
-      # npm ci startet über postinstall auch scripts/fetch-ffmpeg.mjs.
+      # npm ci startet über postinstall auch scripts/fetch-ffmpeg.mjs (nur Bauwerkzeuge, keine Oberfläche).
       - run: npm ci
-      - run: npm run check
-      - run: npm run build:web
       - run: npm run test:rust

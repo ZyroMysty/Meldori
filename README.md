@@ -6,23 +6,24 @@ ohne App-Update nachinstalliert werden. Ziel, Architektur und Phasen stehen in [
 ## Voraussetzungen (Windows)
 - Rust (stable), Node.js ≥ 20
 - LLVM/Clang (für die FFmpeg-Anbindung): `winget install LLVM.LLVM`
-- WebView2 (bei Windows 11 vorhanden)
+- Visual Studio mit C++ und CMake (für whisper.cpp; CMake wird automatisch gefunden)
+- Für den Installer: NSIS (`makensis.exe`)
 
 ## Einrichten
 ```
 npm install          # lädt auch FFmpeg (LGPL-Build) nach third_party/ffmpeg
-npm run dev          # App im Entwicklungsmodus
-npm test             # Rust-Tests + Typprüfung
-npm run build        # Installer (NSIS)
+npm run dev          # App im Entwicklungsmodus (cargo run -p meldori)
+npm test             # Rust-Tests
+npm run release:build  # Installer (NSIS), siehe RELEASE.md
 ```
 
-Zum Testen neben einer installierten Version:
-`npx tauri dev --config '{"identifier":"com.meldori.test"}'`
+Zum Testen neben einer installierten Version eigene Ordner benutzen:
+`$env:MELDORI_IDENTIFIER="com.meldori.test"; npm run dev`
 
 ## Aufbau
-- `crates/editor-*` – Kern-Bibliotheken, unabhängig von Tauri
-- `src-tauri/` – App-Hülle (Tauri-Befehle)
-- `src/` – Oberfläche (Svelte 5)
+- `crates/editor-*` – Kern-Bibliotheken, unabhängig von der Oberfläche
+  (`editor-host`: App-Zustand und alle Befehle, auch ohne Fenster nutzbar)
+- `app/` – native Oberfläche (egui, keine WebView), Installer-Skript in `app/installer/`
 - `plugins-builtin/` – mitgelieferte Plugins (gleiches Format wie externe)
 - `sdk/` – Plugin-SDK (ab Phase 7)
 

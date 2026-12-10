@@ -14,11 +14,11 @@ fn load(raw: &str) -> HashMap<String, String> {
 }
 
 fn de() -> &'static HashMap<String, String> {
-    DE.get_or_init(|| load(include_str!("../../src/lib/i18n/de.json")))
+    DE.get_or_init(|| load(include_str!("../i18n/de.json")))
 }
 
 fn en() -> &'static HashMap<String, String> {
-    EN.get_or_init(|| load(include_str!("../../src/lib/i18n/en.json")))
+    EN.get_or_init(|| load(include_str!("../i18n/en.json")))
 }
 
 use std::sync::atomic::Ordering;
