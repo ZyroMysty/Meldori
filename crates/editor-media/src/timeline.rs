@@ -15,7 +15,7 @@ use editor_plugin_api::PluginKind;
 use editor_plugins::Registry;
 use editor_render::{Compositor, EffectProgram, Item, Layer, RenderError, place, place_exact};
 use editor_core::time::{TICKS_PER_SECOND, Time};
-use std::collections::{HashMap, VecDeque};
+use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::sync::{Arc, RwLock};
 
 /// Projekt, das während der Wiedergabe ausgetauscht werden kann (Bearbeitungen live sehen).
@@ -172,6 +172,9 @@ pub struct TimelineVideo {
     blank: Vec<u8>,
     /// Laufende WASM-Generatoren pro Clip (Schlüssel des Plugins, Instanz) und ihr letztes Bild.
     wasm_gens: HashMap<String, (String, editor_wasm::WasmGenerator)>,
+    /// After-Effects-Plugins: laufender Hilfsprozess je Plugin und gerechnete Bilder je Clip
+    aex_procs: HashMap<String, editor_plugins::aex::AexProcess>,
+    aex_frames: HashMap<String, (Vec<u8>, u32, u32)>,
     wasm_frames: HashMap<String, Vec<u8>>,
 }
 
@@ -274,6 +277,8 @@ impl TimelineVideo {
             text_cache: HashMap::new(),
             blank: vec![0; (width * height * 4) as usize],
             wasm_gens: HashMap::new(),
+            aex_procs: HashMap::new(),
+            aex_frames: HashMap::new(),
             wasm_frames: HashMap::new(),
             geometry: None,
         }
@@ -370,6 +375,7 @@ impl TimelineVideo {
             }
         }
         self.render_wasm_generators(&slots, t, w, h);
+        self.render_aex(&slots, t);
 
         if self.compositor.is_none() {
             self.compositor = Some(Compositor::new().map_err(|e| eprintln!("GPU nicht verfügbar, einfache Vorschau: {e}")).ok());
@@ -384,6 +390,7 @@ impl TimelineVideo {
         let text_cache = &self.text_cache;
         let blank = &self.blank;
         let wasm_frames = &self.wasm_frames;
+        let aex_frames = &self.aex_frames;
         let layer = |clip: &Clip, used: &mut Vec<String>| -> Option<Layer> {
             let p = |n| clip.prop_at(n, t) as f32;
             let src_t = clip.source_time(t);
@@ -413,6 +420,11 @@ impl TimelineVideo {
                     let c = place_exact(w as f32, h as f32, w as f32, h as f32, p(ParamName::X) * k, p(ParamName::Y) * k, p(ParamName::Scale), p(ParamName::Rotation));
                     (blank.as_slice(), w, h, c, p(ParamName::Opacity))
                 }
+                None if aex_frames.contains_key(&clip.id) => {
+                    let (px, fw, fh) = aex_frames.get(&clip.id)?;
+                    let c = place(w as f32, h as f32, *fw as f32, *fh as f32, p(ParamName::X) * k, p(ParamName::Y) * k, p(ParamName::Scale), p(ParamName::Rotation));
+                    (px.as_slice(), *fw, *fh, c, p(ParamName::Opacity))
+                }
                 None => {
                     let f = clips.get(&clip.id)?.display.as_ref()?;
                     let c = place(w as f32, h as f32, f.width as f32, f.height as f32, p(ParamName::X) * k, p(ParamName::Y) * k, p(ParamName::Scale), p(ParamName::Rotation));
@@ -424,7 +436,7 @@ impl TimelineVideo {
                 .iter()
                 .filter(|fx| fx.enabled)
                 .filter_map(|fx| {
-                    let plugin = registry.get(&fx.plugin_id).filter(|p| p.manifest.kind == PluginKind::VideoEffect)?;
+                    let plugin = registry.get(&fx.plugin_id).filter(|p| p.manifest.kind == PluginKind::VideoEffect && p.aex.is_none())?;
                     used.push(fx.plugin_id.clone());
                     Some(EffectProgram {
                         key: key_of(&fx.plugin_id)?,
@@ -560,6 +572,64 @@ impl TimelineVideo {
         for (id, reason) in failed {
             eprintln!("WASM-Generator {id} abgeschaltet: {reason}");
             self.plugins.write().unwrap().disable(&id, &reason);
+        }
+    }
+
+    /// After-Effects-Effekte auf der CPU rechnen (Hilfsprozess), bevor das Bild in den Compositor geht.
+    fn render_aex(&mut self, slots: &[Slot], t: Time) {
+        let plugins = self.plugins.clone();
+        let registry = plugins.read().unwrap();
+        let mut frames = HashMap::new();
+        let mut failed: Vec<(String, String)> = vec![];
+        for slot in slots {
+            let clips: Vec<&Clip> = match slot {
+                Slot::Clip(c) => vec![c],
+                Slot::Transition(a, b, ..) => vec![a, b],
+            };
+            for c in clips {
+                if c.generator.is_some() {
+                    continue;
+                }
+                let fxs: Vec<_> = c.effects.iter().filter(|f| f.enabled).filter_map(|f| registry.get(&f.plugin_id).filter(|p| p.aex.is_some()).map(|p| (f, p))).collect();
+                if fxs.is_empty() {
+                    continue;
+                }
+                let Some(src) = self.clips.get(&c.id).and_then(|v| v.display.as_ref()) else { continue };
+                let (w, h) = (src.width, src.height);
+                let mut rgba = src.rgba.clone();
+                let st = c.source_time(t);
+                let frame = (st.as_seconds_f64() * 30.0).round() as i32;
+                for (fx, plugin) in fxs {
+                    let mut values: BTreeMap<String, Vec<f64>> = plugin.manifest.params.iter().map(|p| (p.id.clone(), p.default_values())).collect();
+                    values.extend(plugin_values(&fx.params, st));
+                    if !self.aex_procs.contains_key(&fx.plugin_id) {
+                        match editor_plugins::aex::AexProcess::start(plugin.aex.as_ref().unwrap()) {
+                            Ok(p) => {
+                                self.aex_procs.insert(fx.plugin_id.clone(), p);
+                            }
+                            Err(e) => {
+                                failed.push((fx.plugin_id.clone(), e));
+                                break;
+                            }
+                        }
+                    }
+                    match self.aex_procs.get_mut(&fx.plugin_id).unwrap().render(&rgba, w, h, frame, &values) {
+                        Ok(out) => rgba = out,
+                        Err(e) => {
+                            self.aex_procs.remove(&fx.plugin_id);
+                            failed.push((fx.plugin_id.clone(), e));
+                            break;
+                        }
+                    }
+                }
+                frames.insert(c.id.clone(), (rgba, w, h));
+            }
+        }
+        drop(registry);
+        self.aex_frames = frames;
+        for (id, reason) in failed {
+            eprintln!("After-Effects-Plugin {id}: {reason}");
+            self.strike(&[id], 1, &reason);
         }
     }
 

@@ -1,5 +1,5 @@
 //! Nachgebauter After-Effects-Host (Plug-in-Schnittstelle „PF“ und Suite-Verwaltung „PICA“).
-#![allow(clippy::missing_safety_doc)]
+#![allow(clippy::missing_safety_doc, function_casts_as_integer, dead_code)]
 
 use serde_json::{Value, json};
 use std::collections::HashMap;
@@ -276,6 +276,41 @@ fn param_json(raw: &[u8]) -> Value {
         _ => "?",
     };
     json!({ "name": name, "type": kind, "type_id": ty })
+}
+
+/// Regler im Meldori-Format (ParamSpec), `None` für Gruppen, Ebenen und andere nicht abbildbare Typen.
+fn spec_json(index: usize, raw: &[u8]) -> Option<Value> {
+    let ty = i32::from_le_bytes(raw[12..16].try_into().unwrap());
+    let end = raw[16..48].iter().position(|b| *b == 0).unwrap_or(32);
+    let name = String::from_utf8_lossy(&raw[16..16 + end]).to_string();
+    let u = &raw[PARAM_UNION..];
+    let i32at = |o: usize| i32::from_le_bytes(u[o..o + 4].try_into().unwrap());
+    let f32at = |o: usize| f32::from_le_bytes(u[o..o + 4].try_into().unwrap()) as f64;
+    let fixed = |o: usize| i32at(o) as f64 / 65536.0;
+    let kind = match ty {
+        10 => {
+            let (min, max) = (f32at(56), f32at(60));
+            let v = f64::from_le_bytes(u[0..8].try_into().unwrap());
+            let (min, max) = if min < max { (min, max) } else { (v.min(0.0), v.max(100.0)) };
+            json!({ "type": "float", "min": min, "max": max, "default": v })
+        }
+        1 => json!({ "type": "int", "min": i32at(76), "max": i32at(80), "default": i32at(0) }),
+        2 => json!({ "type": "float", "min": fixed(76), "max": fixed(80), "default": fixed(0) }),
+        3 => json!({ "type": "angle", "default": fixed(0) }),
+        4 => json!({ "type": "bool", "default": i32at(0) != 0 }),
+        5 => json!({ "type": "color", "default": format!("#{:02x}{:02x}{:02x}{:02x}", u[1], u[2], u[3], u[0]) }),
+        6 => json!({ "type": "point", "default": [fixed(12) / 100.0, fixed(16) / 100.0] }),
+        7 => {
+            let ptr = usize::from_le_bytes(u[8..16].try_into().unwrap());
+            let names = if ptr == 0 { String::new() } else { unsafe { CStr::from_ptr(ptr as *const c_char) }.to_string_lossy().to_string() };
+            let options: Vec<Value> = names.split('|').map(|n| json!({ "label": { "en": n } })).collect();
+            json!({ "type": "enum", "options": options, "default": (i32at(0) - 1).max(0) })
+        }
+        _ => return None,
+    };
+    let mut spec = json!({ "id": format!("p{index}"), "label": { "en": name } });
+    spec.as_object_mut().unwrap().extend(kind.as_object().unwrap().clone());
+    Some(spec)
 }
 
 // ------------------------------------------------------------------ Hilfsfunktionen (PF_UtilCallbacks)
@@ -561,7 +596,35 @@ impl Plugin {
 
     pub fn describe(&self) -> Value {
         let params: Vec<Value> = self.defs.iter().map(|r| param_json(r)).collect();
-        json!({ "params": params })
+        let specs: Vec<Value> = self.defs.iter().enumerate().filter_map(|(i, r)| spec_json(i + 1, r)).collect();
+        json!({ "params": params, "specs": specs })
+    }
+
+    /// Reglerwerte von Meldori setzen: `values[i]` gehört zum AE-Regler i (1-basiert), Komponenten wie in Meldori.
+    pub fn set_values(&mut self, values: &[(usize, Vec<f64>)], width: i32, height: i32) {
+        for (index, v) in values {
+            let Some(d) = self.defs.get_mut(index - 1) else { continue };
+            let ty = i32::from_le_bytes(d[PARAM_TYPE..PARAM_TYPE + 4].try_into().unwrap());
+            let u = PARAM_UNION;
+            let fixed = |x: f64| ((x * 65536.0).round() as i32).to_le_bytes();
+            let x = v.first().copied().unwrap_or(0.0);
+            match ty {
+                10 => d[u..u + 8].copy_from_slice(&x.to_le_bytes()),
+                1 | 4 => d[u..u + 4].copy_from_slice(&(x.round() as i32).to_le_bytes()),
+                2 | 3 => d[u..u + 4].copy_from_slice(&fixed(x)),
+                7 => d[u..u + 4].copy_from_slice(&(x.round() as i32 + 1).to_le_bytes()),
+                5 if v.len() >= 4 => {
+                    let b = |c: f64| (c.clamp(0.0, 1.0) * 255.0).round() as u8;
+                    d[u..u + 4].copy_from_slice(&[b(v[3]), b(v[0]), b(v[1]), b(v[2])]);
+                }
+                6 if v.len() >= 2 => {
+                    d[u..u + 4].copy_from_slice(&fixed(v[0] * width as f64));
+                    d[u + 4..u + 8].copy_from_slice(&fixed(v[1] * height as f64));
+                }
+                _ => {}
+            }
+        }
+        self.values_set = true;
     }
 
     /// Ein Bild rechnen: `input` ist RGBA (width×height), Ergebnis RGBA.

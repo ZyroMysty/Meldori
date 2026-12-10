@@ -516,6 +516,26 @@ fn installed_tab(ui: &mut egui::Ui, app: &mut MeldoriApp, cat: &CatalogView) {
                 }
             });
     }
+    // After-Effects-Plugins (experimentell): Ordner zum Hineinlegen, neu einlesen
+    Frame::new().fill(theme::INPUT).corner_radius(10).inner_margin(Margin::symmetric(12, 10)).show(ui, |ui| {
+        ui.set_width(ui.available_width());
+        ui.horizontal(|ui| {
+            ui.label(RichText::new(t("plugins.aeTitle")).font(theme::semibold(13.0)));
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                if Btn::new(t("plugins.aeReload")).show(ui).clicked() {
+                    app.host.plugins.reload();
+                    app.plugins = editor_host::plugins::plugins_list(&app.host.plugins).plugins;
+                    app.toast_ok(t("plugins.aeReloaded"));
+                }
+                if Btn::new(format!("📁 {}", t("plugins.aeFolder"))).show(ui).clicked() {
+                    let dir = app.host.paths.data.join("ae-plugins");
+                    let _ = std::fs::create_dir_all(&dir);
+                    let _ = std::process::Command::new("explorer").arg(&dir).spawn();
+                }
+            });
+        });
+        muted(ui, t("plugins.aeHint"), 12.0);
+    });
     egui::ScrollArea::vertical()
         .max_height(ui.ctx().content_rect().height() * 0.5)
         .auto_shrink([false, true])

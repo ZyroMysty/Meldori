@@ -41,4 +41,10 @@ Diese Datei liest Claude bei jeder Sitzung in diesem Projekt. Alles hier gilt im
   - Deren Bildschirmfoto ist grau, also mit `PrintWindow` fotografieren.
   - Umrechnung: Klick-Koordinate = (Fensterposition in physischen Pixeln) ÷ 1,32. Das Fenster muss auf dem Hauptbildschirm liegen.
   - So gestartet nutzt die App den echten AppData-Ordner und nicht den umgeleiteten, und MCP aus der Sandbox erreicht sie dann nicht.
+- Testläufe, die Meldori oder `meldori-mcp` hart beenden, hinterlassen `starting.lock` im Datenordner. Der nächste Start läuft dann im abgesicherten Modus, ohne fremde Plugins: die Datei vor dem nächsten Test löschen.
+- After-Effects-Brücke (`tools/meldori-aex-host`, `crates/editor-plugins/src/aex.rs`):
+  - Die Strukturen sind aus der öffentlichen Doku nachgebaut. Adobe-SDK-Dateien nie ins Repo.
+  - Offsets, die Saber bestätigt hat: `pica_basicP` in_data+384, `out_flags2` out_data+400, `PF_ParamDef` Kopf 56 + Union.
+  - Unbekannte Host-Funktionen melden sich als `[aex] unbekannt …` auf stderr.
+  - Testplugin der Userin: `D:\pl\VideoCopilot\Saber.aex`.
 - Speicher messen: `cargo run --release -p editor-host --example memprobe -- <video>`.

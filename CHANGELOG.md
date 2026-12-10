@@ -5,6 +5,11 @@ Neue Punkte zuerst unter „Unveröffentlicht“ sammeln. Beim Versionssprung in
 
 ## Unveröffentlicht
 
+- After-Effects-Plugins (experimentell): .aex-Effekte in den Ordner „ae-plugins“ legen (Plugins →
+  Ordner öffnen), dann erscheinen sie bei den Effekten – mit allen Reglern, Keyframes und MCP.
+  Sie laufen in einem eigenen Hilfsprozess; nicht jedes Plugin funktioniert außerhalb von After Effects.
+  Getestet mit Saber (Video Copilot).
+
 ## 2.0.0 – 2026-12-10
 
 - Meldori 2.0: ganz nativ, ohne WebView – gleiche Oberfläche, aber deutlich flüssiger (Verschieben

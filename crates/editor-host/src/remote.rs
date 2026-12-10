@@ -67,6 +67,7 @@ pub fn tools() -> Value {
         tool("set_fades", "Ein-/Ausblenden (Bild und Ton) in Sekunden.", json!({ "clip_id": s("Clip"), "fade_in": n("Einblenden"), "fade_out": n("Ausblenden") }), &["clip_id"]),
         tool("add_text", "Textclip hinzufügen (eigene Videospur, falls die Stelle belegt ist).", json!({ "text": s("Text, \\n für Zeilen"), "start": n("Start (s)"), "duration": n("Dauer (s), Standard 5"), "x": n("x (px)"), "y": n("y (px)"), "size": n("Schriftgröße (px), Standard 120"), "color": s("#rrggbb"), "box": b("halbtransparenter Kasten dahinter"), "bold": b("fett") }), &["text"]),
         tool("list_plugins", "Installierte Plugins (Effekte, Übergänge, Generatoren, Audio-Effekte, Modelle) mit IDs und Parametern.", json!({ "kind": s("video-effect, transition, generator, audio-effect oder model; optional") }), &[]),
+        tool("reload_plugins", "Plugins neu einlesen, z. B. nachdem After-Effects-Plugins (.aex) in den Ordner „ae-plugins“ im Datenordner gelegt wurden. Gibt die Anzahl und die Kennungen der After-Effects-Plugins zurück.", json!({}), &[]),
         tool("add_effect", "Effekt (Video oder Audio) an einen Clip hängen.", json!({ "clip_id": s("Clip"), "plugin_id": s("Plugin-ID aus list_plugins") }), &["clip_id", "plugin_id"]),
         tool("set_effect_param", "Parameter eines Effekts setzen.", json!({ "clip_id": s("Clip"), "effect_id": s("Effekt-ID aus get_project"), "name": s("Parameter"), "value": n("Wert"), "component": n("Komponente (Farbe/Punkt), Standard 0") }), &["clip_id", "effect_id", "name", "value"]),
         tool("set_transition", "Übergang vom vorherigen Clip (muss direkt anschließen).", json!({ "clip_id": s("Clip, an dessen Anfang"), "plugin_id": s("Übergangs-Plugin"), "duration": n("Dauer (s), Standard 1") }), &["clip_id", "plugin_id"]),
@@ -299,6 +300,13 @@ pub fn call(host: &Arc<Host>, name: &str, a: &Value) -> Result<Reply, String> {
                 .map(|p| json!({ "id": p.id, "kind": p.kind, "name": p.name, "params": p.params.iter().map(|s| json!({ "name": s.id, "label": s.label })).collect::<Vec<_>>(), "ready": p.kind != PluginKind::Model || p.model_ready }))
                 .collect();
             Ok(text(json!(out), false))
+        }
+        "reload_plugins" => {
+            host.plugins.reload();
+            host.emit("plugins-changed", ());
+            let list = crate::plugins::plugins_list(&host.plugins);
+            let ae: Vec<&str> = list.plugins.iter().filter(|p| p.id.starts_with("ae.")).map(|p| p.id.as_str()).collect();
+            Ok(text(json!({ "plugins": list.plugins.len(), "after_effects": ae, "folder": host.paths.data.join("ae-plugins") }), true))
         }
         "add_effect" => {
             let pid = arg_str(a, "plugin_id")?;

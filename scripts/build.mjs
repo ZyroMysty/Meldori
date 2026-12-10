@@ -42,7 +42,7 @@ if (!makensis) throw new Error('NSIS (makensis.exe) nicht gefunden – installie
 console.log(`Baue ${product} ${version} …`);
 const env = { ...toolEnv(), MELDORI_BUILD_VERSION: version };
 if (test) Object.assign(env, { MELDORI_UPDATE_ENDPOINT: `${TEST_SERVER}/latest.json`, MELDORI_BUILD_IDENTIFIER: 'com.meldori.test' });
-execFileSync('cargo', ['build', '--release', '-p', 'meldori', '-p', 'meldori-mcp'], { cwd: root, stdio: 'inherit', env });
+execFileSync('cargo', ['build', '--release', '-p', 'meldori', '-p', 'meldori-mcp', '-p', 'meldori-aex-host'], { cwd: root, stdio: 'inherit', env });
 
 // Dateien zusammenstellen
 const stage = join(root, 'target', 'stage', product);
@@ -50,6 +50,7 @@ rmSync(stage, { recursive: true, force: true });
 mkdirSync(join(stage, 'licenses'), { recursive: true });
 copyFileSync(join(root, 'target', 'release', 'meldori.exe'), join(stage, 'Meldori.exe'));
 copyFileSync(join(root, 'target', 'release', 'meldori-mcp.exe'), join(stage, 'meldori-mcp.exe'));
+copyFileSync(join(root, 'target', 'release', 'meldori-aex-host.exe'), join(stage, 'meldori-aex-host.exe'));
 const ffbin = join(root, 'third_party', 'ffmpeg', 'bin');
 for (const f of readdirSync(ffbin).filter((f) => /^(avcodec|avformat|avutil|swresample|swscale)-\d+\.dll$/i.test(f))) copyFileSync(join(ffbin, f), join(stage, f));
 copyFileSync(join(root, 'third_party', 'ffmpeg', 'LICENSE.txt'), join(stage, 'licenses', 'FFmpeg-LICENSE.txt'));

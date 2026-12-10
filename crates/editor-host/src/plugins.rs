@@ -85,6 +85,13 @@ impl Plugins {
     /// Alle Plugins neu einlesen (nach Installieren/Entfernen/Änderungen im Entwickler-Ordner).
     pub fn reload(&self) {
         let mut registry = Registry::load(&self.roots());
+        // After-Effects-Plugins (experimentell): eigener Ordner und Adobes gemeinsamer Plugin-Ordner
+        if !self.safe_mode
+            && let Some(data) = self.user.as_ref().and_then(|u| u.parent())
+        {
+            let dirs = [data.join("ae-plugins"), PathBuf::from(r"C:\Program Files\Adobe\Common\Plug-ins\7.0\MediaCore")];
+            registry.add_aex(&dirs, &data.join("ae-cache"));
+        }
         for (id, versions, reason) in self.blocked.lock().unwrap().iter() {
             let hit = registry.get(id).is_some_and(|p| {
                 p.origin != Origin::Builtin
