@@ -65,6 +65,9 @@ pub enum DialogDone {
     Open(PathBuf),
     Save(PathBuf),
     Png(PathBuf),
+    Export(Box<editor_export::ExportSettings>),
+    /// Wiederherstellen nach einem Absturz?
+    Recover(bool),
 }
 
 /// Der Fenster-Griff wird nur an den Dialog weitergereicht (Windows erlaubt das aus jedem Thread).
@@ -106,6 +109,13 @@ pub struct MeldoriApp {
     fonts: Arc<std::sync::Mutex<Option<Vec<String>>>>,
     inspector: crate::inspector::Inspector,
     plugin_search: String,
+    pub exporting: crate::dialogs::Exporting,
+    export_dialog: crate::dialogs::ExportDialog,
+    pub settings_open: bool,
+    pub settings_about: bool,
+    pub updater: crate::updater::Updater,
+    pub plugin_manager_open: bool,
+    started: bool,
     /// Einrasten (im Profi-Modus abschaltbar)
     pub snap_on: bool,
     toast: Option<(String, Instant)>,
@@ -127,6 +137,7 @@ impl MeldoriApp {
         });
         host.plugins.clear_lock();
         let settings = host.settings.get();
+        crate::i18n::init(settings.language.as_deref());
         let plugins = editor_host::plugins::plugins_list(&host.plugins).plugins;
         let overview = RefCell::new(crate::overview::Overview::new(host.clone(), cc.egui_ctx.clone()));
         let (dialog_tx, dialog_rx) = channel();
@@ -156,6 +167,13 @@ impl MeldoriApp {
             fonts: Arc::default(),
             inspector: crate::inspector::Inspector::default(),
             plugin_search: String::new(),
+            exporting: Default::default(),
+            export_dialog: Default::default(),
+            settings_open: false,
+            settings_about: false,
+            updater: Default::default(),
+            plugin_manager_open: false,
+            started: false,
             snap_on: true,
             toast: None,
             thumbs: HashMap::new(),
@@ -343,6 +361,42 @@ impl MeldoriApp {
         self.spawn_dialog(move |parent| file_dialog(parent).add_filter("PNG", &["png"]).set_file_name(format!("{name}.png")).save_file().map(DialogDone::Png));
     }
 
+    /// Export starten: erst Dateiname wählen
+    pub fn start_export(&mut self, tpl: editor_export::ExportSettings, ext: &'static str) {
+        let name = self.view.file.as_ref().and_then(|f| f.file_stem()).map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| "Meldori-Export".into());
+        self.spawn_dialog(move |parent| {
+            let path = file_dialog(parent).add_filter(ext.to_uppercase(), &[ext]).set_file_name(format!("{name}.{ext}")).save_file()?;
+            Some(DialogDone::Export(Box::new(editor_export::ExportSettings { path, ..tpl })))
+        });
+    }
+
+    /// Nach Updates suchen (folgt mit dem neuen Updater in Phase N6)
+    pub fn check_update(&mut self, _quiet: bool) {}
+
+    /// Beim Start: Wiederherstellung anbieten, Profi-Hinweis, beim Start übergebene Dateien
+    fn on_start(&mut self) {
+        if self.host.recovery_available() {
+            let text = t("file.recover");
+            self.spawn_dialog(move |parent| {
+                let d = rfd::MessageDialog::new().set_title("Meldori").set_description(text).set_buttons(rfd::MessageButtons::YesNo);
+                let d = match &parent {
+                    Some(p) => d.set_parent(p),
+                    None => d,
+                };
+                Some(DialogDone::Recover(d.show() == rfd::MessageDialogResult::Yes))
+            });
+        }
+        if !self.settings.pro_hint_shown && !self.settings.pro_mode {
+            self.toast(t("settings.proIntro"));
+            self.save_settings(AppSettings { pro_hint_shown: true, ..self.settings.clone() });
+        }
+        for f in self.host.take_pending_files() {
+            if f.extension().is_some_and(|e| e.eq_ignore_ascii_case("meld")) {
+                self.do_open(f);
+            }
+        }
+    }
+
     pub fn save_settings(&mut self, s: AppSettings) {
         match self.host.settings_set(s) {
             Ok(()) => self.settings = self.host.settings.get(),
@@ -403,6 +457,23 @@ impl MeldoriApp {
                 Some(DialogDone::New) => self.do_new(),
                 Some(DialogDone::Open(p)) => self.do_open(p),
                 Some(DialogDone::Save(p)) => self.do_save(Some(p)),
+                Some(DialogDone::Export(s)) => {
+                    self.exporting = crate::dialogs::Exporting { open: true, running: true, ..Default::default() };
+                    if let Err(e) = self.host.export_start(*s) {
+                        self.exporting.running = false;
+                        self.exporting.error = Some(e);
+                    }
+                }
+                Some(DialogDone::Recover(yes)) => {
+                    if yes {
+                        match self.host.recovery_restore() {
+                            Ok(v) => self.view = v,
+                            Err(e) => self.toast(e),
+                        }
+                    } else {
+                        self.host.recovery_discard();
+                    }
+                }
                 Some(DialogDone::Png(p)) => {
                     let (host, at) = (self.host.clone(), self.playhead);
                     std::thread::spawn(move || {
@@ -443,6 +514,7 @@ impl MeldoriApp {
                     self.view = self.host.project_view();
                     self.plugins = editor_host::plugins::plugins_list(&self.host.plugins).plugins;
                 }
+                "export-progress" | "export-done" | "export-error" => self.exporting.event(&name, &payload),
                 "png-done" => match payload.as_str() {
                     Some(e) => self.toast(e.to_string()),
                     None => self.toast(t("export.pngSaved")),
@@ -734,9 +806,16 @@ impl MeldoriApp {
             // rechte Seite
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 ui.spacing_mut().item_spacing.x = 10.0;
-                Btn::new("⚙").tooltip(t("settings.title")).show(ui);
-                Btn::new(t("export.button")).look(Look::Primary).show(ui);
-                Btn::new(t("plugins.button")).show(ui);
+                if Btn::new("⚙").tooltip(t("settings.title")).show(ui).clicked() {
+                    self.settings_open = true;
+                }
+                let export_label = if self.exporting.running && self.exporting.progress.is_some() { format!("{} {} %", t("export.title"), self.exporting.percent()) } else { t("export.button") };
+                if Btn::new(export_label).look(Look::Primary).show(ui).clicked() {
+                    self.exporting.open = true;
+                }
+                if Btn::new(t("plugins.button")).show(ui).clicked() {
+                    self.plugin_manager_open = true;
+                }
                 self.format_selects(ui);
             });
         });
@@ -1041,6 +1120,10 @@ fn border(ui: &Ui, a: egui::Pos2, b: egui::Pos2) {
 impl eframe::App for MeldoriApp {
     fn ui(&mut self, ui: &mut Ui, frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
+        if !self.started && self.parent.is_some() {
+            self.started = true;
+            self.on_start();
+        }
         if self.parent.is_none() {
             use raw_window_handle::{HasDisplayHandle, HasWindowHandle};
             if let (Ok(w), Ok(d)) = (frame.window_handle(), frame.display_handle()) {
@@ -1089,6 +1172,16 @@ impl eframe::App for MeldoriApp {
                 }
                 self.timeline.drop_hint = None;
             }
+        }
+
+        // Dialoge
+        if self.exporting.open {
+            let mut d = std::mem::take(&mut self.export_dialog);
+            d.show(&ctx, self);
+            self.export_dialog = d;
+        }
+        if self.settings_open {
+            crate::dialogs::settings_dialog(&ctx, self);
         }
 
         if let Some(m) = &mut self.menu {

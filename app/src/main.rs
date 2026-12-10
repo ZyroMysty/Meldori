@@ -3,6 +3,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod app;
+mod dialogs;
 mod i18n;
 mod inspector;
 mod library;
@@ -11,6 +12,7 @@ mod overview;
 mod preview;
 mod theme;
 mod timeline;
+mod updater;
 mod widgets;
 
 use editor_host::{Events, Host, Paths};
