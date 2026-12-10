@@ -31,7 +31,7 @@ export type TrackKind = 'video' | 'audio';
 export type Easing = 'linear' | 'easeIn' | 'easeOut' | 'easeInOut' | 'hold';
 export interface Keyframe { time: number; value: number; easing: Easing }
 export interface Param { value: number; keyframes?: Keyframe[] }
-export type ParamName = 'x' | 'y' | 'scale' | 'rotation' | 'opacity' | 'volume';
+export type ParamName = 'x' | 'y' | 'scale' | 'rotation' | 'opacity' | 'volume' | 'cropLeft' | 'cropRight' | 'cropTop' | 'cropBottom';
 
 export interface Clip {
   id: string;

@@ -235,7 +235,7 @@
   "menu.muteTrack": "Spur stummschalten",
   "menu.removeTrack": "Spur {name} löschen",
   "menu.playheadHere": "Abspielkopf hierher",
-  "menu.fit": "Ganze Timeline zeigen",
+  "menu.fit": "Einpassen",
   "menu.zoomIn": "Vergrößern",
   "menu.zoomOut": "Verkleinern",
   "menu.appendEnd": "Ans Ende der Timeline",
@@ -260,5 +260,17 @@
   "settings.proIntro": "Neu: Profi-Modus für Keyframes, Zahlenfelder und Export-Details – in den Einstellungen (⚙).",
   "timeline.fadeInHint": "Ziehen: Einblenden",
   "timeline.fadeOutHint": "Ziehen: Ausblenden",
-  "timeline.snap": "Einrasten"
+  "timeline.snap": "Einrasten",
+  "menu.crop": "Zuschneiden",
+  "menu.cropReset": "Zuschnitt zurücksetzen",
+  "menu.fill": "Bild füllen",
+  "menu.resetTransform": "Position, Größe, Drehung zurücksetzen",
+  "inspector.cropL": "Zuschnitt links",
+  "inspector.cropR": "Zuschnitt rechts",
+  "inspector.cropT": "Zuschnitt oben",
+  "inspector.cropB": "Zuschnitt unten",
+  "preview.cropHandle": "Ziehen: zuschneiden",
+  "preview.rotateHandle": "Ziehen: drehen (Umschalt: 15°-Schritte)",
+  "preview.scaleHandle": "Ziehen: Größe ändern",
+  "preview.cropDone": "Fertig (Enter)"
 }

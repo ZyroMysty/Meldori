@@ -12,6 +12,7 @@
   import { clipboard } from './clipboard.svelte';
   import { revealItemInDir } from '@tauri-apps/plugin-opener';
   import { settings } from './settings.svelte';
+  import { preview } from './previewtools.svelte';
   import { PEAKS_PER_SECOND, frameIndex, overview, stripFor, waveFor } from './overview.svelte';
 
   const HEADER_W = 56;
@@ -731,6 +732,7 @@
       { label: t('menu.paste'), shortcut: 'Strg+V', disabled: !clipboard.items.length, action: () => paste() },
       sep,
       { label: t('inspector.speed'), icon: '⏱', submenu: speeds.map((sp) => ({ label: `${sp}×`, checked: !many && c.speed === sp, action: () => setSpeedFor(ids, sp) })) },
+      !many && (!!c.generator || !!m?.info.video) && { label: t('menu.crop'), icon: '✂', action: () => (preview.cropClip = c.id) },
       !many && fx > 0 && { label: t('menu.removeEffects').replace('{n}', String(fx)), icon: '✦',
         action: () => edit({ type: 'batch', edits: (c.effects ?? []).map((e) => ({ type: 'removeEffect' as const, clipId: c.id, effectId: e.id })) }) },
       !many && !!c.transitionIn && { label: t('menu.removeTransition'), icon: '⇄', action: () => edit({ type: 'removeTransition', clipId: c.id }) },

@@ -5,6 +5,11 @@ Neue Punkte zuerst unter „Unveröffentlicht“ sammeln. Beim Versionssprung in
 
 ## Unveröffentlicht
 
+- Clips direkt im Vorschaubild anklicken, verschieben, an den Ecken skalieren und oben drehen;
+  magnetische Hilfslinien an Bildmitte und Rändern (Alt: frei), im Profi-Modus mit exakten Werten
+- Zuschneiden: im Bild an den Kanten ziehen oder über den Inspektor; Rechtsklick ins Bild:
+  Bild füllen, Einpassen, Zurücksetzen
+
 - Profi-Modus (Einstellungen): Keyframes, Zahlenfelder, Zeitcode mit Einzelbildern, Export-Details,
   Spur-Werkzeuge und Einrasten-Schalter; ohne ihn bleibt Meldori schlicht
 - Timeline zeigt Vorschaubilder in Videoclips und die Tonwelle (berechnet im Hintergrund, zwischengespeichert)

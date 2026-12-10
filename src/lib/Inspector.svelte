@@ -11,6 +11,8 @@
   import { t } from './i18n/index.svelte';
   import { openMenu, sep } from './menu.svelte';
   import { settings } from './settings.svelte';
+  import { preview } from './previewtools.svelte';
+  const CROPS = ['cropLeft', 'cropRight', 'cropTop', 'cropBottom'] as const;
 
   function fxMenu(e: MouseEvent, clip: Clip, fx: EffectInstance, i: number) {
     const plugin = pluginById(fx.pluginId);
@@ -55,6 +57,9 @@
         { name: 'opacity', label: t('inspector.opacity'), min: 0, max: 100, step: 1, unit: '%', factor: 100 },
       );
     }
+    if (settings.proMode && (media?.info.video || clip?.generator))
+      for (const [name, key] of [['cropLeft', 'cropL'], ['cropRight', 'cropR'], ['cropTop', 'cropT'], ['cropBottom', 'cropB']] as const)
+        r.push({ name, label: t(`inspector.${key}`), min: 0, max: 95, step: 1, unit: '%', factor: 100 });
     if (media?.info.audio && !clip?.generator) r.push({ name: 'volume', label: t('inspector.volume'), min: 0, max: 200, step: 1, unit: '%', factor: 100 });
     return r;
   });
@@ -207,6 +212,14 @@
         {/if}
       </div>
     {/each}
+    {#if media?.info.video || clip.generator}
+      <div class="cropbar">
+        <button class:active={preview.cropClip === clip.id} onclick={() => (preview.cropClip = preview.cropClip === clip.id ? null : clip.id)}>✂ {t('menu.crop')}</button>
+        {#if CROPS.some((n) => value(clip, n) > 0 || clip.props[n]?.keyframes?.length)}
+          <button onclick={() => edit({ type: 'batch', edits: CROPS.map((param) => ({ type: 'setParam' as const, clipId: clip.id, param, value: 0, at })) })}>{t('menu.cropReset')}</button>
+        {/if}
+      </div>
+    {/if}
 
     <div class="row">
       <div class="label">
@@ -314,4 +327,7 @@
   .easing select { background: #120f1f; color: var(--text); border: 1px solid var(--border); border-radius: 6px; font: inherit; font-size: 12px; padding: 2px 6px; }
   .value { margin-left: auto; color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
   .anim { font-size: 10px; color: var(--cream); border: 1px solid var(--cream); border-radius: 4px; padding: 0 4px; margin-left: 6px; }
+  .cropbar { display: flex; gap: 6px; margin: 4px 0 10px; }
+  .cropbar button { font-size: 12px; padding: 3px 10px; }
+  .cropbar .active { border-color: var(--accent); color: var(--accent); }
 </style>

@@ -235,7 +235,7 @@
   "menu.muteTrack": "Mute track",
   "menu.removeTrack": "Delete track {name}",
   "menu.playheadHere": "Move playhead here",
-  "menu.fit": "Fit timeline",
+  "menu.fit": "Fit",
   "menu.zoomIn": "Zoom in",
   "menu.zoomOut": "Zoom out",
   "menu.appendEnd": "Add to end of timeline",
@@ -260,5 +260,17 @@
   "settings.proIntro": "New: pro mode for keyframes, number fields and export details – in Settings (⚙).",
   "timeline.fadeInHint": "Drag: fade in",
   "timeline.fadeOutHint": "Drag: fade out",
-  "timeline.snap": "Snap"
+  "timeline.snap": "Snap",
+  "menu.crop": "Crop",
+  "menu.cropReset": "Reset crop",
+  "menu.fill": "Fill frame",
+  "menu.resetTransform": "Reset position, size, rotation",
+  "inspector.cropL": "Crop left",
+  "inspector.cropR": "Crop right",
+  "inspector.cropT": "Crop top",
+  "inspector.cropB": "Crop bottom",
+  "preview.cropHandle": "Drag: crop",
+  "preview.rotateHandle": "Drag: rotate (Shift: 15° steps)",
+  "preview.scaleHandle": "Drag: resize",
+  "preview.cropDone": "Done (Enter)"
 }
