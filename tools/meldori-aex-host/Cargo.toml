@@ -1,0 +1,9 @@
+[package]
+name = "meldori-aex-host"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+description = "Hilfsprozess: lädt After-Effects-Effekt-Plugins (.aex) und rechnet sie für Meldori (experimentell)"
+
+[dependencies]
+serde_json.workspace = true

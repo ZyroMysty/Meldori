@@ -2654,6 +2654,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "meldori-aex-host"
+version = "2.0.0"
+dependencies = [
+ "serde_json",
+]
+
+[[package]]
 name = "meldori-catalog"
 version = "2.0.0"
 dependencies = [
