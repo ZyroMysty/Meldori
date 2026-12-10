@@ -163,6 +163,8 @@ pub struct MeldoriApp {
     thumb_tx: Sender<(String, Option<egui::ColorImage>)>,
     thumb_rx: Receiver<(String, Option<egui::ColorImage>)>,
     logo: Option<egui::TextureHandle>,
+    /// Zuletzt geöffnete Projekte für den Startbildschirm (None = neu laden)
+    recent: Option<Vec<PathBuf>>,
     /// Letzte Eingabe: kurz danach häufiger neu zeichnen (Vorschau holt neue Bilder)
     last_activity: Instant,
 }
@@ -241,6 +243,7 @@ impl MeldoriApp {
             thumb_tx,
             thumb_rx,
             logo,
+            recent: None,
             last_activity: Instant::now(),
         }
     }
@@ -1850,6 +1853,62 @@ impl MeldoriApp {
         );
     }
 
+    /// Startbildschirm in der leeren Vorschau: Begrüßung, Hauptaktionen, zuletzt geöffnete Projekte.
+    fn welcome(&mut self, ui: &mut Ui, stage: Rect) {
+        let recent = self.recent.get_or_insert_with(|| self.host.recent_projects()).clone();
+        let w = 340.0_f32.min(stage.width() - 32.0);
+        let h = 200.0 + if recent.is_empty() { 0.0 } else { 34.0 + 36.0 * recent.len().min(5) as f32 };
+        let card = Rect::from_center_size(stage.center(), vec2(w, h.min(stage.height() - 24.0)));
+        let mut ui = ui.new_child(egui::UiBuilder::new().max_rect(card).layout(egui::Layout::top_down(egui::Align::Center)));
+        ui.spacing_mut().item_spacing.y = 8.0;
+        if let Some(logo) = &self.logo {
+            ui.add(egui::Image::new(logo).fit_to_exact_size(vec2(44.0, 44.0)));
+        }
+        ui.label(egui::RichText::new(t("welcome.title")).font(theme::semibold(20.0)).color(TEXT));
+        ui.label(egui::RichText::new(t("welcome.subtitle")).font(theme::font(13.0)).color(MUTED));
+        ui.add_space(4.0);
+        ui.horizontal(|ui| {
+            let bw = (w - 8.0) / 2.0;
+            if Btn::new(format!("+ {}", t("media.import"))).look(Look::Primary).min_width(bw).show(ui).clicked() {
+                self.pick_files();
+            }
+            if Btn::new(format!("📂 {}", t("welcome.open"))).min_width(bw).show(ui).clicked() {
+                self.open_project();
+            }
+        });
+        if recent.is_empty() {
+            return;
+        }
+        ui.add_space(10.0);
+        ui.with_layout(egui::Layout::top_down(egui::Align::Min), |ui| {
+            ui.spacing_mut().item_spacing.y = 2.0;
+            ui.label(egui::RichText::new(t("welcome.recent")).font(theme::semibold(12.0)).color(MUTED));
+            for path in recent.iter().take(5) {
+                let exists = path.exists();
+                let (rect, resp) = ui.allocate_exact_size(vec2(w, 34.0), Sense::click());
+                let p = ui.painter();
+                if resp.hovered() {
+                    p.rect_filled(rect, CornerRadius::same(8), theme::CARD_HOVER);
+                    ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+                }
+                let name = path.file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_default();
+                let dir = path.parent().map(|d| d.display().to_string()).unwrap_or_default();
+                let alpha = if exists { 1.0 } else { 0.5 };
+                p.text(rect.left_center() + vec2(10.0, -7.0), Align2::LEFT_CENTER, ellipsize(ui, &name, &theme::font(13.0), w - 20.0), theme::font(13.0), TEXT.gamma_multiply(alpha));
+                let sub = if exists { dir } else { t("welcome.missing") };
+                p.text(rect.left_center() + vec2(10.0, 8.0), Align2::LEFT_CENTER, ellipsize(ui, &sub, &theme::font(11.0), w - 20.0), theme::font(11.0), if exists { MUTED } else { theme::BAD });
+                if resp.clicked() {
+                    if exists {
+                        self.open_path(path.clone());
+                    } else {
+                        self.host.forget_project(path);
+                    }
+                    self.recent = None;
+                }
+            }
+        });
+    }
+
     fn media_card(&mut self, ui: &mut Ui, a: &MediaAsset) {
         let w = ui.available_width();
         let (rect, resp) =
@@ -2176,9 +2235,16 @@ impl eframe::App for MeldoriApp {
         border(ui, r.left_top(), r.left_bottom());
 
         egui::CentralPanel::no_frame().show(ui, |ui| {
+            let full = ui.max_rect();
             let mut preview = std::mem::take(&mut self.preview);
             preview.show(ui, self);
             self.preview = preview;
+            let p = &self.view.project;
+            if p.media.is_empty() && p.timeline.tracks.iter().all(|t| t.clips.is_empty()) {
+                self.welcome(ui, Rect::from_min_max(full.min, pos2(full.max.x, full.max.y - 59.0)));
+            } else {
+                self.recent = None;
+            }
         });
 
         // Ziehen aus der Seitenleiste

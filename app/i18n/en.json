@@ -1,6 +1,11 @@
 {
   "status.gpl": "Warning: FFmpeg was built under GPL!",
   "lang.switch": "Deutsch",
+  "welcome.title": "Welcome to Meldori",
+  "welcome.subtitle": "Import videos or open a project",
+  "welcome.open": "Open project",
+  "welcome.recent": "Recent",
+  "welcome.missing": "File no longer exists – click to remove",
   "media.title": "Media",
   "media.import": "Import",
   "media.importing": "Loading …",

@@ -186,7 +186,8 @@ impl Host {
 
     pub fn project_open(&self, path: PathBuf) -> Result<ProjectView, String> {
         let project = file::load(&path).map_err(|e| e.to_string())?;
-        self.editor.replace(Document::new(project), Some(path));
+        self.editor.replace(Document::new(project), Some(path.clone()));
+        self.remember_project(&path);
         clear_autosave(self);
         self.rebuild_preview();
         Ok(self.editor.view())
@@ -207,9 +208,31 @@ impl Host {
             file::save(&doc.project, &path).map_err(|e| e.to_string())?;
             doc.mark_saved();
         }
+        self.remember_project(&path);
         *self.editor.file.lock().unwrap() = Some(path);
         clear_autosave(self);
         Ok(self.editor.view())
+    }
+
+    /// Zuletzt geöffnete/gespeicherte Projekte, neueste zuerst (höchstens 8).
+    pub fn recent_projects(&self) -> Vec<PathBuf> {
+        std::fs::read(self.paths.data.join("recent.json")).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default()
+    }
+
+    fn remember_project(&self, path: &std::path::Path) {
+        let mut list = self.recent_projects();
+        list.retain(|p| p != path);
+        list.insert(0, path.to_path_buf());
+        list.truncate(8);
+        let _ = std::fs::create_dir_all(&self.paths.data);
+        let _ = std::fs::write(self.paths.data.join("recent.json"), serde_json::to_vec_pretty(&list).unwrap_or_default());
+    }
+
+    /// Eintrag aus der Liste entfernen (z. B. Datei gibt es nicht mehr).
+    pub fn forget_project(&self, path: &std::path::Path) {
+        let mut list = self.recent_projects();
+        list.retain(|p| p != path);
+        let _ = std::fs::write(self.paths.data.join("recent.json"), serde_json::to_vec_pretty(&list).unwrap_or_default());
     }
 
     /// Projektformat ändern (Seitenverhältnis/Auflösung, Bildrate). Gehört nicht zur Rückgängig-Historie.
