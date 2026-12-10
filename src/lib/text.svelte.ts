@@ -20,6 +20,9 @@ const base: TextSpec = {
   animationDuration: T / 2,
 };
 
+/** Stil für automatisch erstellte Untertitel */
+export const subtitleStyle: TextSpec = { ...base, text: '', size: 54, bold: false, boxColor: [0, 0, 0, 0.55], animationIn: 'none', animationOut: 'none' };
+
 export interface TextPreset { id: string; label: () => string; spec: TextSpec; x?: number; y?: number }
 
 export const presets: TextPreset[] = [

@@ -1,0 +1,27 @@
+{
+  "id": "meldori.untertitel-genau",
+  "name": {
+    "de": "Untertitel – Genau",
+    "en": "Subtitles – Accurate"
+  },
+  "version": "1.0.0",
+  "apiVersion": 1,
+  "kind": "model",
+  "author": {
+    "name": "Meldori"
+  },
+  "license": "MIT",
+  "category": "subtitles",
+  "tags": [
+    "untertitel",
+    "subtitles",
+    "whisper"
+  ],
+  "model": {
+    "engine": "whisper",
+    "file": "ggml-small.bin",
+    "url": "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-small.bin",
+    "sha256": "1be3a9b2063867b937e64e2ec7483364a79917e157fa98c5d94b5c1fffea987b",
+    "size": 487601967
+  }
+}

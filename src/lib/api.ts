@@ -91,7 +91,10 @@ export type ParamSpec = { id: string; label: Localized; animatable?: boolean } &
 export interface PluginInfo {
   id: string;
   version: string;
-  kind: 'video-effect' | 'transition' | 'generator' | 'audio-effect';
+  kind: 'video-effect' | 'transition' | 'generator' | 'audio-effect' | 'model';
+  /** Modell-Plugins: Größe der Modelldatei, ob sie schon geladen ist */
+  modelSize?: number | null;
+  modelReady?: boolean;
   name: Localized;
   category: string | null;
   origin: PluginOrigin;
@@ -123,6 +126,8 @@ export interface CatalogEntry {
   icon: string | null;
   preview: string | null;
   downloads: number;
+  /** Zusätzlicher Download nach der Installation (Modelle), Bytes */
+  downloadSize?: number | null;
 }
 export interface CatalogView {
   location: string | null;
@@ -146,6 +151,8 @@ export interface Track {
   id: string;
   kind: TrackKind;
   muted: boolean;
+  /** Automatisch erstellte Untertitel */
+  subtitles?: boolean;
   clips: Clip[];
 }
 
@@ -175,6 +182,7 @@ export type Edit =
   | { type: 'setFades'; clipId: string; fadeIn: number; fadeOut: number }
   | { type: 'insertFreezeFrame'; clipId: string; at: number; duration: number }
   | { type: 'setKeyframes'; clipId: string; param: ParamName; value: number; keyframes: Keyframe[] }
+  | { type: 'addSubtitles'; lines: { start: number; end: number; text: string }[]; style: TextSpec; y: number }
   | { type: 'placeMedia'; mediaId: string; trackId: string; start: number }
   | { type: 'pasteClips'; items: { trackId: string; clip: Clip }[]; start: number; targetTrack?: string | null }
   | { type: 'setKeyframeEasing'; clipId: string; param: ParamName; at: number; easing: Easing }

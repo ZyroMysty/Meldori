@@ -14,6 +14,7 @@
   import { settings } from './settings.svelte';
   import { preview } from './previewtools.svelte';
   import { clipJobs, toggleReverse } from './clipjobs.svelte';
+  import { openSubtitles, saveSrt, subs } from './subtitles.svelte';
   import { autoUi, blurBackground, clipHasAudio, clipHasVideo, duckMusic, fillFrame, matchLoudness } from './automatik.svelte';
   import { PEAKS_PER_SECOND, frameIndex, overview, stripFor, waveFor } from './overview.svelte';
 
@@ -713,6 +714,10 @@
     const tr = tracks[ti];
     const sameKind = tracks.filter((x) => x.kind === tr.kind).length;
     return [
+      !!tr.subtitles && { label: t('subs.edit'), icon: '💬', action: () => (subs.editorTrack = tr.id) },
+      !!tr.subtitles && { label: t('subs.saveSrt'), icon: '💾', action: () => saveSrt(tr.id) },
+      !!tr.subtitles && sep,
+      { label: t('subs.create'), icon: '💬', action: () => openSubtitles() },
       clipboard.items.length > 0 && { label: t('menu.pasteHere'), icon: '📋', shortcut: '', action: () => paste(at, tr.id) },
       { label: t('menu.selectAll'), shortcut: 'Strg+A', action: selectAll },
       sep,
@@ -755,6 +760,7 @@
         ] as (MenuItem | false)[]).filter((x): x is MenuItem => !!x),
         disabled: !sel.some((x) => clipHasAudio(x) || clipHasVideo(x)),
       },
+      sel.some((x) => clipHasAudio(x)) && { label: t('subs.createFromClips'), icon: '💬', action: () => openSubtitles(sel.filter(clipHasAudio).map((x) => x.id)) },
       { label: t('inspector.speed'), icon: '⏱', submenu: speeds.map((sp) => ({ label: `${sp}×`, checked: !many && c.speed === sp, action: () => setSpeedFor(ids, sp) })) },
       !many && (!!c.generator || !!m?.info.video) && { label: t('menu.crop'), icon: '✂', action: () => (preview.cropClip = c.id) },
       !many && !c.hold && !c.generator && !!m?.info.video && !m.info.video.still && at > c.start && at < clipEnd(c) &&

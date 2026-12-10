@@ -25,6 +25,10 @@
   import ContextMenu from './lib/ContextMenu.svelte';
   import DragGhost from './lib/DragGhost.svelte';
   import AutoDialogs from './lib/AutoDialogs.svelte';
+  import SubtitleDialog from './lib/SubtitleDialog.svelte';
+  import SubtitleEditor from './lib/SubtitleEditor.svelte';
+  import { listenSubtitles, subs } from './lib/subtitles.svelte';
+  listenSubtitles();
   import { contextMenu } from './lib/menu.svelte';
   import { dnd } from './lib/dnd.svelte';
   import { pendingFiles } from './lib/api';
@@ -175,6 +179,8 @@
   {#if contextMenu.open}<ContextMenu />{/if}
   {#if dnd.active}<DragGhost />{/if}
   <AutoDialogs />
+  {#if subs.dialog}<SubtitleDialog />{/if}
+  <SubtitleEditor />
   {#if editor.toast}<div class="toast" role="status">{editor.toast}</div>{/if}
 </div>
 

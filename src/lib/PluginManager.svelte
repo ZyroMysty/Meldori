@@ -6,6 +6,7 @@
   import { t } from './i18n/index.svelte';
   import { settings } from './settings.svelte';
   import type { CatalogEntry, PluginInfo } from './api';
+  import { downloadModel, mb, subs } from './subtitles.svelte';
 
   let tab = $state<'discover' | 'installed'>(catalog.location ? 'discover' : 'installed');
   let search = $state('');
@@ -79,7 +80,7 @@
           <input type="search" placeholder={t('plugins.search')} bind:value={search} />
           <select bind:value={kind} aria-label={t('catalog.kind')}>
             <option value="">{t('catalog.allKinds')}</option>
-            {#each ['video-effect', 'transition', 'generator', 'audio-effect'] as k}
+            {#each ['video-effect', 'transition', 'generator', 'audio-effect', 'model'] as k}
               <option value={k}>{t(`plugins.kind.${k}`)}</option>
             {/each}
           </select>
@@ -94,7 +95,7 @@
               <li class="card">
                 <div class="thumb">
                   {#await catalogImage(e.icon) then src}
-                    {#if src}<img {src} alt="" />{:else}<span>{e.kind === 'audio-effect' ? '♪' : e.kind === 'transition' ? '⇄' : '✦'}</span>{/if}
+                    {#if src}<img {src} alt="" />{:else}<span>{e.kind === 'audio-effect' ? '♪' : e.kind === 'transition' ? '⇄' : e.kind === 'model' ? '💬' : '✦'}</span>{/if}
                   {/await}
                   {#if e.preview}
                     {#await catalogImage(e.preview) then src}{#if src}<img class="preview" {src} alt="" />{/if}{/await}
@@ -102,7 +103,7 @@
                 </div>
                 <div class="name">
                   <strong>{label(e.name)}</strong>
-                  <span class="muted">{t(`plugins.kind.${e.kind}`)} · {e.latest} · {e.author}{e.verifiedAuthor ? ' ✔' : ''}</span>
+                  <span class="muted">{t(`plugins.kind.${e.kind}`)} · {e.latest} · {e.author}{e.verifiedAuthor ? ' ✔' : ''}{e.downloadSize ? ` · ${t('plugins.download')} ${mb(e.downloadSize)}` : ''}</span>
                   {#if e.description}<span class="desc">{label(e.description)}</span>{/if}
                 </div>
                 {#if st === 'install' || st === 'update'}
@@ -161,6 +162,13 @@
                   <span>{label(p.name)}</span>
                   <span class="muted">{t(`plugins.kind.${p.kind}`)} · {p.version} · {p.author}</span>
                 </div>
+                {#if p.kind === 'model' && !p.modelReady}
+                  {#if p.id in subs.downloads}
+                    <span class="muted">{t('subs.downloading')} {Math.round(subs.downloads[p.id] * 100)} %</span>
+                  {:else}
+                    <button class="small" onclick={() => downloadModel(p.id)}>{t('subs.download')} ({mb(p.modelSize)})</button>
+                  {/if}
+                {/if}
                 <span class="trust" class:unsigned={p.trust.level === 'unsigned'}>{trust(p)}</span>
                 {#if catalog.updates.includes(p.id)}
                   <button class="small primary" disabled={catalog.busy !== null} onclick={() => installFromCatalog(p.id)}>{t('catalog.update')}</button>
