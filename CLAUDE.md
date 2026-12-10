@@ -41,6 +41,7 @@ Diese Datei liest Claude bei jeder Sitzung in diesem Projekt. Alles hier gilt im
   - Deren Bildschirmfoto ist grau, also mit `PrintWindow` fotografieren.
   - Umrechnung: Klick-Koordinate = (Fensterposition in physischen Pixeln) ÷ 1,32. Das Fenster muss auf dem Hauptbildschirm liegen.
   - So gestartet nutzt die App den echten AppData-Ordner und nicht den umgeleiteten, und MCP aus der Sandbox erreicht sie dann nicht.
+- Ein verdecktes Meldori-Fenster zeichnet nicht neu: Hinweise und Animationen erscheinen dann erst bei der nächsten Eingabe. Vor Klicktests sicherstellen, dass das Fenster sichtbar vorne liegt, sonst täuschen fehlende Hinweise einen Fehler vor.
 - Testläufe, die Meldori oder `meldori-mcp` hart beenden, hinterlassen `starting.lock` im Datenordner. Der nächste Start läuft dann im abgesicherten Modus, ohne fremde Plugins: die Datei vor dem nächsten Test löschen.
 - After-Effects-Brücke (`tools/meldori-aex-host`, `crates/editor-plugins/src/aex.rs`):
   - Die Strukturen sind aus der öffentlichen Doku nachgebaut. Adobe-SDK-Dateien nie ins Repo.

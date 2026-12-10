@@ -724,6 +724,9 @@ impl MeldoriApp {
 
     fn poll(&mut self, ctx: &egui::Context) {
         while let Ok(done) = self.dialog_rx.try_recv() {
+            // Ergebnis aus einem Hintergrund-Thread: sofort neu zeichnen (Hinweis, geänderte Timeline)
+            ctx.request_repaint();
+            self.last_activity = Instant::now();
             if !matches!(
                 done,
                 Some(DialogDone::Edit(..)) | Some(DialogDone::Toast(_))

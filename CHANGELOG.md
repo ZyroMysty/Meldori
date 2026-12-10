@@ -5,6 +5,17 @@ Neue Punkte zuerst unter „Unveröffentlicht“ sammeln. Beim Versionssprung in
 
 ## Unveröffentlicht
 
+- Stille entfernen: Rechtsklick → Automatik → „Stille entfernen“ schneidet Pausen aus Sprachaufnahmen
+  heraus, der Rest rückt zusammen (ein Rückgängig-Schritt)
+- Profi-Modus: eigene Farb-LUTs (.cube) importieren (Effekte → „LUT importieren …“), jede LUT ist ein
+  Effekt mit Stärke-Regler
+- Marker: Taste M oder Rechtsklick ins Zeitlineal; umbenennen, Einrasten an Markern und
+  „YouTube-Kapitel kopieren“ für die Videobeschreibung
+- Alles davon auch über MCP (remove_silence, import_lut, add_marker, set_marker, remove_marker, youtube_chapters)
+- Behoben: Update-Prüfung und Plugin-Katalog stürzten in 2.0 bei HTTPS-Abrufen ab (fehlender TLS-Anbieter).
+  Wer 2.0.0 installiert hat, bekommt dieses Update deshalb nicht automatisch angeboten und muss es einmal
+  von Hand installieren.
+
 ## 2.1.0 – 2026-12-10
 
 - After-Effects-Plugins (experimentell): .aex-Effekte in den Ordner „ae-plugins“ legen (Plugins →
