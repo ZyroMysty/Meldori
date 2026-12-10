@@ -162,8 +162,25 @@ pub struct Compositor {
 
 const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
 
+/// GPU-Verbindung der Oberfläche; ist sie gesetzt, nutzen alle Compositoren sie mit.
+/// Jede eigene Verbindung kostet rund 100 MB Arbeitsspeicher (Treiber).
+static SHARED_DEVICE: std::sync::OnceLock<(wgpu::Device, wgpu::Queue, String)> = std::sync::OnceLock::new();
+
+/// Einmal beim Start aufrufen, bevor die erste Vorschau rendert.
+pub fn share_device(device: wgpu::Device, queue: wgpu::Queue, adapter_name: String) {
+    let _ = SHARED_DEVICE.set((device, queue, adapter_name));
+}
+
 impl Compositor {
     pub fn new() -> Result<Self, RenderError> {
+        let (device, queue, adapter_name) = match SHARED_DEVICE.get() {
+            Some(s) => s.clone(),
+            None => Self::own_device()?,
+        };
+        Self::with_device(device, queue, adapter_name)
+    }
+
+    fn own_device() -> Result<(wgpu::Device, wgpu::Queue, String), RenderError> {
         let mut desc = wgpu::InstanceDescriptor::new_without_display_handle();
         desc.backends = wgpu::Backends::DX12 | wgpu::Backends::VULKAN | wgpu::Backends::METAL;
         let instance = wgpu::Instance::new(desc);
@@ -185,7 +202,10 @@ impl Compositor {
             ..Default::default()
         }))
         .map_err(|e| RenderError::Device(e.to_string()))?;
+        Ok((device, queue, adapter_name))
+    }
 
+    fn with_device(device: wgpu::Device, queue: wgpu::Queue, adapter_name: String) -> Result<Self, RenderError> {
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("compositor"),
             source: wgpu::ShaderSource::Wgsl(SHADER.into()),

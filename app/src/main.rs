@@ -66,6 +66,10 @@ fn main() -> eframe::Result {
             theme::install(&cc.egui_ctx);
             let (tx, rx) = std::sync::mpsc::channel();
             let events = ChannelEvents { tx: Mutex::new(tx), ctx: cc.egui_ctx.clone() };
+            if let Some(rs) = &cc.wgpu_render_state {
+                // Eine GPU-Verbindung für Oberfläche und Vorschau statt zwei (spart rund 100 MB).
+                editor_render::share_device(rs.device.clone(), rs.queue.clone(), rs.adapter.get_info().name);
+            }
             let host = Host::new(paths, Box::new(events), true);
             *host.pending_files.lock().unwrap() = files;
             host.start_background();

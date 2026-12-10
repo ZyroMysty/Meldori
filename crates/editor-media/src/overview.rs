@@ -22,7 +22,7 @@ pub struct Filmstrip {
 
 /// Filmstreifen aus Schlüsselbildern, etwa gleichmäßig über die Dauer verteilt.
 pub fn filmstrip(path: &Path, duration: Time, height: u32) -> Result<Filmstrip, DecodeError> {
-    let mut dec = VideoDecoder::open(path, height * 4, height)?;
+    let mut dec = VideoDecoder::open_with_threads(path, height * 4, height, crate::decode::PREVIEW_THREADS)?;
     dec.keyframes_only();
     let total = duration.as_seconds_f64().max(0.001);
     let interval = (total / MAX_FRAMES as f64).max(0.5);

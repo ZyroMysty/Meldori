@@ -2639,6 +2639,7 @@ dependencies = [
  "editor-media",
  "editor-plugin-api",
  "editor-plugins",
+ "editor-render",
  "eframe",
  "egui",
  "image",

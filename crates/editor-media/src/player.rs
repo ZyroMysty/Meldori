@@ -320,7 +320,7 @@ impl Player {
         let info = probe(path)?;
         let video: Option<VideoFactory> = info.video.as_ref().map(|_| {
             let path = path.to_path_buf();
-            Box::new(move || Ok(Box::new(VideoDecoder::open(&path, max_w, max_h)?) as Box<dyn VideoSource>)) as VideoFactory
+            Box::new(move || Ok(Box::new(VideoDecoder::open_with_threads(&path, max_w, max_h, crate::decode::PREVIEW_THREADS)?) as Box<dyn VideoSource>)) as VideoFactory
         });
         let audio: Option<AudioFactory> = info.audio.as_ref().map(|_| {
             let path = path.to_path_buf();

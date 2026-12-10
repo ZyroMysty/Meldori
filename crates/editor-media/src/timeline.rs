@@ -78,7 +78,7 @@ pub fn timeline_player(
     let pv = project.clone();
     let plugins_audio = plugins.clone();
     let video: crate::source::VideoFactory =
-        Box::new(move || Ok(Box::new(TimelineVideo::new(pv, plugins, max_w, max_h).with_geometry(geometry)) as Box<dyn VideoSource>));
+        Box::new(move || Ok(Box::new(TimelineVideo::new(pv, plugins, max_w, max_h).with_geometry(geometry).with_decoder_threads(crate::decode::PREVIEW_THREADS)) as Box<dyn VideoSource>));
     let audio: crate::source::AudioFactory =
         Box::new(move |rate| Ok(Box::new(TimelineAudio::new(project, plugins_audio, rate)) as Box<dyn AudioSource>));
     crate::player::Player::from_sources(duration, Some(video), Some(audio), audio_out, start)
@@ -161,6 +161,7 @@ pub struct TimelineVideo {
     clips: HashMap<String, ClipVideo>,
     /// `None` = noch nicht versucht, `Some(None)` = keine GPU verfügbar.
     compositor: Option<Option<Compositor>>,
+    decoder_threads: usize,
     /// Wird beim ersten Textclip angelegt (Systemschriften laden dauert).
     text: Option<TextRenderer>,
     text_cache: HashMap<String, TextImage>,
@@ -235,6 +236,12 @@ fn rgba8(c: [f64; 4]) -> [u8; 4] {
 
 impl TimelineVideo {
     /// Geometrie jedes gezeigten Bildes hier ablegen.
+    /// Höchstzahl Decoder-Threads pro Clip (0 = alle Kerne, für den Export).
+    pub fn with_decoder_threads(mut self, n: usize) -> Self {
+        self.decoder_threads = n;
+        self
+    }
+
     pub fn with_geometry(mut self, g: SharedGeometry) -> Self {
         self.geometry = Some(g);
         self
@@ -260,6 +267,7 @@ impl TimelineVideo {
             clips: HashMap::new(),
             compositor: None,
             text: None,
+            decoder_threads: 0,
             text_cache: HashMap::new(),
             blank: vec![0; (width * height * 4) as usize],
             wasm_gens: HashMap::new(),
@@ -283,7 +291,7 @@ impl TimelineVideo {
     fn ensure_decoder(&mut self, clip: &Clip, t: Time) -> Result<(), DecodeError> {
         let Some(media) = self.project.media(&clip.media_id).filter(|m| !m.missing) else { return Ok(()) };
         if !self.clips.contains_key(&clip.id) {
-            let dec = VideoDecoder::open(&media.path, self.width, self.height)?;
+            let dec = VideoDecoder::open_with_threads(&media.path, self.width, self.height, self.decoder_threads)?;
             self.clips.insert(clip.id.clone(), ClipVideo::new(dec, media.info.is_still()));
         }
         let src = self.clamped_source(clip, t);

@@ -7,7 +7,7 @@ use std::path::Path;
 
 /// Erzeugt ein JPEG-Vorschaubild (höchstens `max_w`×`max_h`) bei 10 % der Dauer, höchstens 1 s.
 pub fn thumbnail_jpeg(path: &Path, duration: Time, max_w: u32, max_h: u32) -> Result<Vec<u8>, DecodeError> {
-    let mut dec = VideoDecoder::open(path, max_w, max_h)?;
+    let mut dec = VideoDecoder::open_with_threads(path, max_w, max_h, crate::decode::PREVIEW_THREADS)?;
     let at = Time((duration.0 / 10).min(Time::from_seconds_f64(1.0).0));
     let frame = dec.seek(at)?.ok_or(DecodeError::NoStream("Video"))?;
     // JPEG kennt keinen Alphakanal → RGBA zu RGB.

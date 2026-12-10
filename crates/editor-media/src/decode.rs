@@ -91,17 +91,27 @@ pub struct VideoDecoder {
     pending: Option<frame::Video>,
 }
 
+/// Decoder-Threads für Vorschau, Vorschaubilder und Überblick: reicht für 4K mit 30 B/s
+/// und spart gegenüber „alle Kerne“ mehrere hundert MB Arbeitsspeicher.
+pub const PREVIEW_THREADS: usize = 4;
+
 impl VideoDecoder {
     /// Öffnet die Datei. Bilder werden (seitenverhältnistreu) auf höchstens `max_w`×`max_h`
     /// verkleinert, nie vergrößert.
     pub fn open(path: &Path, max_w: u32, max_h: u32) -> Result<Self> {
+        Self::open_with_threads(path, max_w, max_h, 0)
+    }
+
+    /// Wie `open`, mit höchstens `threads` Decoder-Threads (0 = so viele wie Kerne).
+    /// Jeder Thread hält eigene Bilder in Originalgröße: für die Vorschau wenige nehmen.
+    pub fn open_with_threads(path: &Path, max_w: u32, max_h: u32, threads: usize) -> Result<Self> {
         crate::init();
         let ictx = ffmpeg::format::input(path)?;
         let stream = ictx.streams().best(media::Type::Video).ok_or(DecodeError::NoStream("Video"))?;
         let stream_index = stream.index();
         let time_base = stream.time_base();
         let mut ctx = ffmpeg::codec::context::Context::from_parameters(stream.parameters())?;
-        ctx.set_threading(ffmpeg::threading::Config::kind(ffmpeg::threading::Type::Frame));
+        ctx.set_threading(ffmpeg::threading::Config { kind: ffmpeg::threading::Type::Frame, count: threads });
         let decoder = ctx.decoder().video()?;
         Ok(Self {
             pump: PacketPump { ictx, stream_index, time_base, eof_sent: false },
