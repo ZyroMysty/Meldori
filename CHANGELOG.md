@@ -5,12 +5,20 @@ Neue Punkte zuerst unter „Unveröffentlicht“ sammeln. Beim Versionssprung in
 
 ## Unveröffentlicht
 
+## 2.0.0 – 2026-12-10
+
 - Meldori 2.0: ganz nativ, ohne WebView – gleiche Oberfläche, aber deutlich flüssiger (Verschieben
   und Skalieren im Vorschaubild folgt der Maus ohne Ruckeln), kleiner und schneller beim Start
 - Steuerung durch KI-Assistenten (MCP): in den Einstellungen erlauben, dann bedient ein Assistent
   über „meldori-mcp.exe“ die laufende App (alles rückgängig machbar) oder arbeitet ohne Fenster
-- Video-Links importieren (z. B. YouTube): „🔗 Link“ im Medienbereich oder einfach Strg+V –
-  nur eigene oder freigegebene Videos
+- Video-Links importieren (z. B. YouTube): Pfeil neben „+ Importieren“ → „Von Link“ oder einfach
+  Strg+V – nur eigene oder freigegebene Videos
+- Audio vom Video trennen: Rechtsklick auf einen Clip → „Audio trennen“ (Ton kommt als eigener
+  Clip auf eine Audiospur)
+- Startbildschirm mit zuletzt geöffneten Projekten, Ablagefläche in der leeren Bibliothek
+- Eigenschaften in klappbaren Gruppen (Bild, Ton, Geschwindigkeit, Effekte, Übergang)
+- Hinweise mit Häkchen bei Teilen, Löschen, Rückgängig usw., weichere Hover-Effekte
+- Deutlich weniger Arbeitsspeicher, besonders bei 4K-Videos
 - Sprache der Oberfläche in den Einstellungen wählbar
 
 - Automatische Untertitel (Rechtsklick auf einen Clip oder eine Spur → „Untertitel erstellen …“):

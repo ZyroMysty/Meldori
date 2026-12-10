@@ -62,6 +62,7 @@ for (const f of ['yt-dlp.exe', 'deno.exe']) if (existsSync(join(yt, f))) copyFil
 for (const f of readdirSync(yt).filter((f) => f.endsWith('-LICENSE.txt'))) copyFileSync(join(yt, f), join(stage, 'licenses', f));
 
 const out = join(root, 'dist-release', version);
+if (!test && existsSync(out)) throw new Error(`dist-release/${version} gibt es schon – veröffentlichte Versionen nie überschreiben (Version erhöhen)`);
 mkdirSync(out, { recursive: true });
 const setupName = `${product}_${version}_x64-setup.exe`;
 const setup = join(out, setupName);
