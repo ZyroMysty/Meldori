@@ -1409,6 +1409,7 @@ dependencies = [
  "editor-plugin-api",
  "editor-plugins",
  "editor-render",
+ "editor-speech",
  "serde",
  "serde_json",
  "tauri",

@@ -24,6 +24,7 @@ editor-plugin-api.workspace = true
 editor-render.workspace = true
 editor-export.workspace = true
 editor-catalog.workspace = true
+editor-speech.workspace = true
 tauri-plugin-opener = "2.7.3"
 tauri-plugin-single-instance = "2.5.5"
 tauri-plugin-updater = "2.14.1"

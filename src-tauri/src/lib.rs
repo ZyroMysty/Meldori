@@ -9,6 +9,7 @@ mod reverse;
 mod playback;
 mod plugins;
 mod settings;
+mod subtitles;
 
 use editor_media::FfmpegInfo;
 use tauri::Manager;
@@ -67,6 +68,7 @@ pub fn run() {
         .plugin(tauri_plugin_opener::init())
         .manage(editor::Editor::default())
         .manage(export::Exports::default())
+        .manage(subtitles::Subtitles::default())
         .manage(plugins::PendingOpen(std::sync::Mutex::new(plugins::files_in_args(&args))))
         .setup(|app| {
             let handle = app.handle().clone();
@@ -130,6 +132,11 @@ pub fn run() {
             overview::media_waveform,
             reverse::clip_reverse,
             audiotools::clips_loudness,
+            subtitles::subtitles_start,
+            subtitles::subtitles_cancel,
+            subtitles::subtitles_srt,
+            subtitles::model_download,
+            subtitles::model_cancel,
             playback::player_play,
             playback::player_pause,
             playback::player_seek,

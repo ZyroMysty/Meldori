@@ -8,6 +8,8 @@
 //!
 //! Die Funktionen unter „Pflege“ benutzt das Werkzeug `meldori-catalog` (und später eine Action).
 
+pub mod model;
+
 use editor_plugin_api::{Localized, PluginKind, SUPPORTED_API, parse_version};
 use editor_plugins::pack::{self, DeveloperKey, PackInfo, Trust};
 use serde::{Deserialize, Serialize};
@@ -72,6 +74,9 @@ pub struct Entry {
     pub preview: Option<String>,
     #[serde(default)]
     pub downloads: u64,
+    /// Zusätzlicher Download nach der Installation (Modell-Plugins), Bytes
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub download_size: Option<u64>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -322,12 +327,14 @@ pub fn add(dir: &Path, submitted: &Path, key: &DeveloperKey) -> Result<Entry, Ca
         icon: None,
         preview: None,
         downloads: 0,
+        download_size: None,
     });
     entry.name = m.name;
     entry.kind = m.kind;
     entry.category = m.category;
     entry.tags = m.tags;
     entry.author = m.author.name;
+    entry.download_size = m.model.as_ref().map(|x| x.size);
     entry.versions.push(version);
     entry.versions.sort_by_key(|v| std::cmp::Reverse(parse_version(&v.version)));
     entry.latest = entry.versions[0].version.clone();

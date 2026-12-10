@@ -136,6 +136,9 @@ pub struct PluginInfo {
     origin: Origin,
     trust: Trust,
     author: String,
+    /// Modell-Plugins: Größe der Modelldatei und ob sie schon geladen ist
+    model_size: Option<u64>,
+    model_ready: bool,
     params: Vec<ParamSpec>,
     /// Standardwerte pro Parameter (für „Effekt hinzufügen“).
     defaults: BTreeMap<String, Vec<f64>>,
@@ -165,6 +168,8 @@ pub fn plugins_list(plugins: State<'_, Plugins>) -> PluginList {
                 origin: p.origin,
                 trust: p.trust.clone(),
                 author: p.manifest.author.name.clone(),
+                model_size: p.manifest.model.as_ref().map(|m| m.size),
+                model_ready: p.model_ready(),
                 params: p.manifest.params.clone(),
                 defaults: p.manifest.params.iter().map(|s| (s.id.clone(), s.default_values())).collect(),
             })
@@ -233,6 +238,9 @@ pub async fn plugin_install(path: PathBuf, app: AppHandle) -> Result<PackInfo, S
         let info = pack::install(&path, &root).map_err(|e| e.to_string())?;
         plugins.reload();
         changed(&app);
+        if info.manifest.kind == PluginKind::Model {
+            crate::subtitles::start_model_download(&app, &info.manifest.id)?;
+        }
         Ok(info)
     })
     .await

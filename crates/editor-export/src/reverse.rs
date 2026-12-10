@@ -205,9 +205,6 @@ mod tests {
         PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../test-media").join(name)
     }
 
-    fn mean_diff(a: &VideoFrame, b: &VideoFrame) -> f64 {
-        a.rgba.iter().zip(&b.rgba).map(|(x, y)| (*x as f64 - *y as f64).abs()).sum::<f64>() / a.rgba.len() as f64
-    }
 
     #[test]
     fn reversed_copy_plays_backwards() {

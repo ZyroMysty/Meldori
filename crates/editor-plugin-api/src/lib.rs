@@ -28,6 +28,23 @@ pub enum PluginKind {
     Generator,
     /// Bearbeitet den Ton eines Clips (WASM).
     AudioEffect,
+    /// Nur Daten: ein Modell für eine eingebaute Engine (z. B. Spracherkennung). Die große
+    /// Modelldatei wird beim Installieren mit fester Prüfsumme heruntergeladen.
+    Model,
+}
+
+/// Beschreibung der Modelldatei eines `model`-Plugins.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ModelSpec {
+    /// Engine, die das Modell nutzt (derzeit nur „whisper“)
+    pub engine: String,
+    /// Dateiname im Plugin-Ordner
+    pub file: String,
+    /// Herkunft (https://…)
+    pub url: String,
+    pub sha256: String,
+    pub size: u64,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -38,7 +55,7 @@ pub struct Author {
     pub url: Option<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Entry {
     /// WGSL-Shader (Effekte, Übergänge, Shader-Generatoren)
@@ -106,7 +123,11 @@ pub struct Manifest {
     pub category: Option<String>,
     #[serde(default)]
     pub tags: Vec<String>,
+    #[serde(default)]
     pub entry: Entry,
+    /// Nur bei `kind: model`
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model: Option<ModelSpec>,
     /// Anzahl Durchgänge; der Shader sieht den aktuellen in `frame.pass_index`.
     #[serde(default = "one")]
     pub passes: u32,
@@ -262,7 +283,20 @@ impl Manifest {
             PluginKind::VideoEffect | PluginKind::Transition => shader.is_some() && wasm.is_none(),
             PluginKind::AudioEffect => shader.is_none() && wasm.is_some(),
             PluginKind::Generator => shader.is_some() != wasm.is_some(),
+            PluginKind::Model => shader.is_none() && wasm.is_none(),
         };
+        match (self.kind, &self.model) {
+            (PluginKind::Model, Some(m)) => {
+                let name_ok = !m.file.contains(['/', '\\', ':']) && !m.file.contains("..") && m.file.ends_with(".bin");
+                let sha_ok = m.sha256.len() == 64 && m.sha256.chars().all(|c| c.is_ascii_hexdigit());
+                if m.engine != "whisper" || !name_ok || !sha_ok || !m.url.starts_with("https://") || m.size == 0 || m.size > 4_000_000_000 {
+                    return Err(ManifestError::Entry("Modell-Angaben ungültig (engine, file, url, sha256, size)".into()));
+                }
+            }
+            (PluginKind::Model, None) => return Err(ManifestError::Entry("Modell-Plugin ohne „model“-Angaben".into())),
+            (_, Some(_)) => return Err(ManifestError::Entry("„model“ nur bei kind: model".into())),
+            _ => {}
+        }
         if !fits {
             return Err(ManifestError::Entry("genau ein passender Einstiegspunkt nötig (shader oder wasm)".into()));
         }

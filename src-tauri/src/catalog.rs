@@ -150,6 +150,9 @@ fn install(app: &AppHandle, id: &str) -> Result<editor_plugins::pack::PackInfo, 
     let info = cat::install(&loc, &idx, id, APP_VERSION, &root, &scratch).map_err(|e| e.to_string())?;
     plugins.reload();
     changed(app);
+    if info.manifest.kind == editor_plugin_api::PluginKind::Model {
+        crate::subtitles::start_model_download(app, &info.manifest.id)?;
+    }
     Ok(info)
 }
 

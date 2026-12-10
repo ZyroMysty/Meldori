@@ -95,6 +95,31 @@ pub struct Clip {
     pub reversed_from: Option<ReverseOrigin>,
 }
 
+/// Eine Untertitel-Zeile (Timeline-Zeit).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SubtitleLine {
+    pub start: Time,
+    pub end: Time,
+    pub text: String,
+}
+
+/// Untertitel einer Spur als SRT-Text.
+pub fn to_srt(track: &Track) -> String {
+    let stamp = |t: Time| {
+        let ms = (t.as_seconds_f64() * 1000.0).round() as i64;
+        format!("{:02}:{:02}:{:02},{:03}", ms / 3_600_000, ms / 60_000 % 60, ms / 1000 % 60, ms % 1000)
+    };
+    let mut out = String::new();
+    let mut n = 0;
+    for c in &track.clips {
+        let Some(Generator::Text(spec)) = &c.generator else { continue };
+        n += 1;
+        out.push_str(&format!("{n}\n{} --> {}\n{}\n\n", stamp(c.start), stamp(c.end()), spec.text.trim()));
+    }
+    out
+}
+
 /// Ursprung eines rückwärts laufenden Clips (zum Zurückschalten).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -374,6 +399,9 @@ pub struct Track {
     pub kind: TrackKind,
     #[serde(default)]
     pub muted: bool,
+    /// Spur mit automatisch erstellten Untertiteln (für den Untertitel-Editor und SRT)
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub subtitles: bool,
     pub clips: Vec<Clip>,
 }
 
@@ -481,6 +509,9 @@ pub enum Edit {
     /// Medium ablegen (Ziehen aus dem Medienpool): auf `track_id`, sonst auf eine andere Spur
     /// derselben Art mit Platz, sonst auf eine neue Spur. Immer genau bei `start`.
     PlaceMedia { media_id: String, track_id: String, start: Time },
+    /// Untertitel als neue Spur ganz oben anlegen: je Zeile ein Textclip im Stil `style`,
+    /// senkrecht bei `y` (Projektpixel, 0 = Mitte). Überlappungen werden gekürzt.
+    AddSubtitles { lines: Vec<SubtitleLine>, style: TextSpec, y: f64 },
     /// Alle Keyframes einer Eigenschaft ersetzen (Zeiten in Quellzeit), z. B. von der Automatik.
     /// Leere Liste = Keyframes entfernen, Wert bleibt `value`.
     SetKeyframes { clip_id: String, param: ParamName, value: f64, keyframes: Vec<Keyframe> },
@@ -543,6 +574,7 @@ impl Edit {
             Edit::SetFades { .. } => "Blende ändern",
             Edit::InsertFreezeFrame { .. } => "Standbild einfügen",
             Edit::SetKeyframes { .. } => "Automatik",
+            Edit::AddSubtitles { .. } => "Untertitel erstellen",
             Edit::ReplaceSource { reversed_from: Some(_), .. } => "Rückwärts",
             Edit::ReplaceSource { .. } => "Vorwärts",
             Edit::PlaceMedia { .. } => "Clip hinzufügen",
@@ -606,7 +638,7 @@ impl Project {
         };
         for kind in [TrackKind::Video, TrackKind::Audio] {
             let id = p.new_id("t");
-            p.timeline.tracks.push(Track { id, kind, muted: false, clips: vec![] });
+            p.timeline.tracks.push(Track { id, kind, muted: false, subtitles: false, clips: vec![] });
         }
         p
     }
@@ -912,10 +944,50 @@ impl Project {
             }
             Edit::AddTrack { kind } => {
                 let id = self.new_id("t");
-                let track = Track { id, kind: *kind, muted: false, clips: vec![] };
+                let track = Track { id, kind: *kind, muted: false, subtitles: false, clips: vec![] };
                 match kind {
                     TrackKind::Video => self.timeline.tracks.insert(0, track),
                     TrackKind::Audio => self.timeline.tracks.push(track),
+                }
+            }
+            Edit::AddSubtitles { lines, style, y } => {
+                let min = self.min_len();
+                let mut lines: Vec<SubtitleLine> = lines.iter().filter(|l| !l.text.trim().is_empty()).cloned().collect();
+                lines.sort_by_key(|l| l.start);
+                if lines.is_empty() {
+                    return Err(EditError::InvalidValue);
+                }
+                let id = self.new_id("t");
+                self.timeline.tracks.insert(0, Track { id, kind: TrackKind::Video, muted: false, subtitles: true, clips: vec![] });
+                for i in 0..lines.len() {
+                    let start = lines[i].start.max(Time::ZERO);
+                    let mut end = lines[i].end;
+                    if let Some(next) = lines.get(i + 1) {
+                        end = end.min(next.start);
+                    }
+                    if end - start < min {
+                        continue;
+                    }
+                    let cid = self.new_id("c");
+                    let mut props = ClipProps::default();
+                    props.y = Param::constant(*y);
+                    let text = TextSpec { text: lines[i].text.clone(), ..style.clone() };
+                    self.timeline.tracks[0].clips.push(Clip {
+                        id: cid,
+                        media_id: String::new(),
+                        start,
+                        source_in: Time::ZERO,
+                        source_out: end - start,
+                        speed: 1.0,
+                        props,
+                        effects: vec![],
+                        transition_in: None,
+                        generator: Some(Generator::Text(text)),
+                        fade_in: Time::ZERO,
+                        fade_out: Time::ZERO,
+                        hold: false,
+                        reversed_from: None,
+                    });
                 }
             }
             Edit::SetKeyframes { clip_id, param, value, keyframes } => {
@@ -1132,7 +1204,7 @@ impl Project {
                     Some(id) => self.timeline.track_index(id)?,
                     None => {
                         let id = self.new_id("t");
-                        self.timeline.tracks.insert(0, Track { id, kind: TrackKind::Video, muted: false, clips: vec![] });
+                        self.timeline.tracks.insert(0, Track { id, kind: TrackKind::Video, muted: false, subtitles: false, clips: vec![] });
                         0
                     }
                 };
@@ -1632,6 +1704,21 @@ mod tests {
         assert_eq!(vol.keyframes.iter().map(|k| (k.time, k.value)).collect::<Vec<_>>(), vec![(secs(1.0), 1.0), (secs(2.0), 2.0), (secs(4.0), 0.25)]);
         p.apply(&Edit::SetKeyframes { clip_id: c.clone(), param: ParamName::Volume, value: 0.5, keyframes: vec![] }).unwrap();
         assert_eq!(p.timeline.clip(&c).unwrap().prop_at(ParamName::Volume, secs(3.0)), 0.5);
+    }
+
+    #[test]
+    fn subtitles_track_and_srt() {
+        let mut p = Project::new();
+        let line = |a: f64, b: f64, t: &str| SubtitleLine { start: secs(a), end: secs(b), text: t.into() };
+        let style = TextSpec { size: 54.0, ..Default::default() };
+        p.apply(&Edit::AddSubtitles { lines: vec![line(1.0, 3.5, "Hallo"), line(3.0, 5.0, "Welt\nzwei"), line(6.0, 6.01, "zu kurz"), line(7.0, 8.0, " ")], style, y: 400.0 }).unwrap();
+        let tr = &p.timeline.tracks[0];
+        assert!(tr.subtitles && tr.kind == TrackKind::Video);
+        assert_eq!(tr.clips.len(), 2);
+        assert_eq!((tr.clips[0].start, tr.clips[0].end()), (secs(1.0), secs(3.0)), "an die nächste Zeile gekürzt");
+        assert_eq!(tr.clips[1].props.y.value, 400.0);
+        let srt = to_srt(tr);
+        assert_eq!(srt, "1\n00:00:01,000 --> 00:00:03,000\nHallo\n\n2\n00:00:03,000 --> 00:00:05,000\nWelt\nzwei\n\n");
     }
 
     #[test]

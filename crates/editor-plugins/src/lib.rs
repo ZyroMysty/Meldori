@@ -39,6 +39,24 @@ pub struct Plugin {
     content_hash: u64,
 }
 
+/// Ordner (versteckt, zählt nicht zur Paket-Signatur) für die heruntergeladene Modelldatei.
+pub const MODEL_DIR: &str = ".model";
+
+impl Plugin {
+    /// Pfad der Modelldatei eines `model`-Plugins (ob sie schon da ist: [`Plugin::model_ready`]).
+    pub fn model_path(&self) -> Option<PathBuf> {
+        self.manifest.model.as_ref().map(|m| self.dir.join(MODEL_DIR).join(&m.file))
+    }
+
+    /// Modelldatei vollständig vorhanden (Größe stimmt; die Prüfsumme wurde beim Laden geprüft).
+    pub fn model_ready(&self) -> bool {
+        match (&self.manifest.model, self.model_path()) {
+            (Some(m), Some(p)) => std::fs::metadata(p).is_ok_and(|md| md.len() == m.size),
+            _ => false,
+        }
+    }
+}
+
 impl Plugin {
     pub fn id(&self) -> &str {
         &self.manifest.id
