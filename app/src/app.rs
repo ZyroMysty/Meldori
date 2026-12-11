@@ -1665,6 +1665,9 @@ impl MeldoriApp {
                                 if kind == editor_plugin_api::PluginKind::VideoEffect && self.settings.pro_mode && Btn::new(format!("🎨 {}", t("lut.import"))).tooltip(t("lut.hint")).show(ui).clicked() {
                                     self.spawn_dialog(|p| file_dialog(p).add_filter("LUT", &["cube"]).pick_file().map(DialogDone::ImportLut));
                                 }
+                                if kind == editor_plugin_api::PluginKind::AudioEffect && self.settings.pro_mode {
+                                    crate::mixer::show(ui, self);
+                                }
                                 self.plugin_browser(ui, kind, true)
                             });
                     });

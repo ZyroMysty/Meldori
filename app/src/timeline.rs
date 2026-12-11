@@ -98,7 +98,7 @@ fn clip_color(c: &Clip, kind: TrackKind, missing: bool) -> Color32 {
     }
 }
 
-fn track_label(tracks: &[Track], ti: usize) -> String {
+pub(crate) fn track_label(tracks: &[Track], ti: usize) -> String {
     let tr = &tracks[ti];
     let n = match tr.kind {
         TrackKind::Video => tracks[ti..]

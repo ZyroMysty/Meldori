@@ -419,5 +419,11 @@
   "export.queueWaiting": "Waiting",
   "export.queueMore": "Queue another export",
   "export.queueStart": "Start queue",
-  "export.queueClear": "Clear"
+  "export.queueClear": "Clear",
+  "mixer.title": "Mixer",
+  "mixer.mute": "Mute",
+  "mixer.solo": "Solo: hear only these tracks",
+  "mixer.volume": "Track level (double-click: 0 dB)",
+  "mixer.pan": "Left / right (double-click: center)",
+  "mixer.master": "Master"
 }

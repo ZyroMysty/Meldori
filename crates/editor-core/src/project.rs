@@ -238,6 +238,14 @@ impl Default for TextSpec {
     }
 }
 
+fn is_one(v: &f64) -> bool {
+    *v == 1.0
+}
+
+fn is_zero_f(v: &f64) -> bool {
+    *v == 0.0
+}
+
 fn one() -> f64 {
     1.0
 }
@@ -453,6 +461,15 @@ pub struct Track {
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub subtitles: bool,
     pub clips: Vec<Clip>,
+    /// Mischpult: Pegel der Spur (1 = unverändert, bis 2)
+    #[serde(default = "one", skip_serializing_if = "is_one")]
+    pub volume: f64,
+    /// Mischpult: Stereo-Position (−1 links … 1 rechts)
+    #[serde(default, skip_serializing_if = "is_zero_f")]
+    pub pan: f64,
+    /// Mischpult: Solo – sind Spuren auf Solo, klingen nur diese
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub solo: bool,
 }
 
 impl Track {
@@ -624,6 +641,16 @@ pub enum Edit {
     Slip { clip_id: String, offset: Time },
     /// Spur stummschalten (Audio) bzw. ausblenden (Video).
     SetTrackMuted { track_id: String, muted: bool },
+    /// Mischpult einer Spur; nur angegebene Werte ändern sich.
+    SetTrackMix {
+        track_id: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        volume: Option<f64>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pan: Option<f64>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        solo: Option<bool>,
+    },
     /// Kopierte Clips einfügen. Abstände untereinander bleiben, der früheste beginnt bei `start`.
     /// Jeder Clip kommt auf seine Ursprungsspur (bzw. `target_track`, falls alle von einer Spur
     /// stammen); ist dort kein Platz, entsteht eine neue Spur. Clips und Effekte bekommen neue IDs.
@@ -675,6 +702,7 @@ impl Edit {
             Edit::SetSpeed { .. } => "Geschwindigkeit ändern",
             Edit::SetTrackMuted { muted: true, .. } => "Spur stummschalten",
             Edit::SetTrackMuted { .. } => "Spur einschalten",
+            Edit::SetTrackMix { .. } => "Mischpult",
             Edit::PasteClips { .. } => "Einfügen",
             Edit::SetFades { .. } => "Blende ändern",
             Edit::SetBlend { .. } => "Füllmethode ändern",
@@ -749,7 +777,7 @@ impl Project {
         };
         for kind in [TrackKind::Video, TrackKind::Audio] {
             let id = p.new_id("t");
-            p.timeline.tracks.push(Track { id, kind, muted: false, subtitles: false, clips: vec![] });
+            p.timeline.tracks.push(Track { id, kind, muted: false, subtitles: false, clips: vec![], volume: 1.0, pan: 0.0, solo: false });
         }
         p
     }
@@ -1161,7 +1189,7 @@ impl Project {
             }
             Edit::AddTrack { kind } => {
                 let id = self.new_id("t");
-                let track = Track { id, kind: *kind, muted: false, subtitles: false, clips: vec![] };
+                let track = Track { id, kind: *kind, muted: false, subtitles: false, clips: vec![], volume: 1.0, pan: 0.0, solo: false };
                 match kind {
                     TrackKind::Video => self.timeline.tracks.insert(0, track),
                     TrackKind::Audio => self.timeline.tracks.push(track),
@@ -1175,7 +1203,7 @@ impl Project {
                     return Err(EditError::InvalidValue);
                 }
                 let id = self.new_id("t");
-                self.timeline.tracks.insert(0, Track { id, kind: TrackKind::Video, muted: false, subtitles: true, clips: vec![] });
+                self.timeline.tracks.insert(0, Track { id, kind: TrackKind::Video, muted: false, subtitles: true, clips: vec![], volume: 1.0, pan: 0.0, solo: false });
                 for i in 0..lines.len() {
                     let start = lines[i].start.max(Time::ZERO);
                     let mut end = lines[i].end;
@@ -1338,6 +1366,25 @@ impl Project {
                 let ti = self.timeline.track_index(track_id)?;
                 self.timeline.tracks[ti].muted = *muted;
             }
+            Edit::SetTrackMix { track_id, volume, pan, solo } => {
+                let ti = self.timeline.track_index(track_id)?;
+                let t = &mut self.timeline.tracks[ti];
+                if let Some(v) = volume {
+                    if !v.is_finite() {
+                        return Err(EditError::InvalidValue);
+                    }
+                    t.volume = v.clamp(0.0, 2.0);
+                }
+                if let Some(v) = pan {
+                    if !v.is_finite() {
+                        return Err(EditError::InvalidValue);
+                    }
+                    t.pan = v.clamp(-1.0, 1.0);
+                }
+                if let Some(v) = solo {
+                    t.solo = *v;
+                }
+            }
             Edit::PasteClips { items, start, target_track } => self.paste(items, *start, target_track.as_deref())?,
             Edit::PlaceMedia { media_id, track_id, start } => {
                 let kind = self.timeline.tracks[self.timeline.track_index(track_id)?].kind;
@@ -1475,7 +1522,7 @@ impl Project {
                     Some(id) => self.timeline.track_index(id)?,
                     None => {
                         let id = self.new_id("t");
-                        self.timeline.tracks.insert(0, Track { id, kind: TrackKind::Video, muted: false, subtitles: false, clips: vec![] });
+                        self.timeline.tracks.insert(0, Track { id, kind: TrackKind::Video, muted: false, subtitles: false, clips: vec![], volume: 1.0, pan: 0.0, solo: false });
                         0
                     }
                 };

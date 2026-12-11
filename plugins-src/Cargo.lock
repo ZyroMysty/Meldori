@@ -10,6 +10,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "meldori-denoise"
+version = "1.0.0"
+dependencies = [
+ "meldori-plugin-sdk",
+]
+
+[[package]]
 name = "meldori-echo"
 version = "1.0.0"
 dependencies = [

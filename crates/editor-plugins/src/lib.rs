@@ -278,7 +278,7 @@ mod tests {
         let transitions = r.list().filter(|p| p.manifest.kind == PluginKind::Transition).count();
         let generators = r.list().filter(|p| p.manifest.kind == PluginKind::Generator).count();
         let audio = r.list().filter(|p| p.manifest.kind == PluginKind::AudioEffect).count();
-        assert_eq!((effects, transitions, generators, audio), (15, 6, 5, 4));
+        assert_eq!((effects, transitions, generators, audio), (15, 6, 5, 5));
     }
 
     fn audio_fx(id: &str) -> (Plugin, editor_wasm::AudioEffect) {
@@ -306,6 +306,34 @@ mod tests {
         let mut silence = vec![0f32; 2048];
         fx.process(&mut silence, &params).unwrap();
         assert!(silence.iter().all(|s| *s == 0.0), "Reset löscht den Nachhall");
+
+        // Rauschentfernung: reines Rauschen wird deutlich leiser, ein später einsetzender Ton bleibt
+        // (ein Dauerton von Anfang an gilt dagegen als Brummen)
+        let noise = |n: usize| -> Vec<f32> {
+            let mut x = 12345u32;
+            (0..n * 2)
+                .map(|_| {
+                    x ^= x << 13;
+                    x ^= x >> 17;
+                    x ^= x << 5;
+                    (x as f32 / u32::MAX as f32 - 0.5) * 0.06
+                })
+                .collect()
+        };
+        let rms = |b: &[f32]| (b.iter().map(|s| s * s).sum::<f32>() / b.len() as f32).sqrt();
+        let (p, mut fx) = audio_fx("meldori.denoise");
+        let params = p.manifest.flat_params(&Default::default());
+        let mut buf = noise(96_000);
+        let before = rms(&buf[96_000..]);
+        fx.process(&mut buf, &params).unwrap();
+        let after = rms(&buf[96_000..]);
+        assert!(after < before * 0.35, "Rauschen {before} → {after}");
+        let (p, mut fx) = audio_fx("meldori.denoise");
+        let mut buf: Vec<f32> = noise(96_000).iter().enumerate().map(|(i, n)| n + if i < 48_000 { 0.0 } else { 1.0 } * ((i / 2) as f32 * 440.0 * std::f32::consts::TAU / 48_000.0).sin() * 0.3).collect();
+        fx.process(&mut buf, &p.manifest.flat_params(&Default::default())).unwrap();
+        let out = rms(&buf[96_000..]);
+        assert!(out > 0.3 / 2f32.sqrt() * 0.85, "Ton zu leise: {out}");
+        assert!(buf.iter().all(|s| s.is_finite()));
 
         // Kompressor: lauter Sinus wird leiser
         let (p, mut fx) = audio_fx("meldori.compressor");

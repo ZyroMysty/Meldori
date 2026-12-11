@@ -1,0 +1,45 @@
+{
+  "id": "meldori.denoise",
+  "name": {
+    "de": "Rauschentfernung",
+    "en": "Noise reduction"
+  },
+  "version": "1.0.0",
+  "apiVersion": 1,
+  "kind": "audio-effect",
+  "author": {
+    "name": "Meldori"
+  },
+  "license": "MIT",
+  "category": "audio",
+  "tags": ["rauschen", "noise", "denoise", "brummen"],
+  "entry": {
+    "wasm": "plugin.wasm"
+  },
+  "params": [
+    {
+      "id": "amount",
+      "type": "float",
+      "min": 0,
+      "max": 40,
+      "default": 18,
+      "label": {
+        "de": "Absenkung (dB)",
+        "en": "Reduction (dB)"
+      },
+      "step": 1
+    },
+    {
+      "id": "sensitivity",
+      "type": "float",
+      "min": 0.5,
+      "max": 6,
+      "default": 2,
+      "label": {
+        "de": "Empfindlichkeit",
+        "en": "Sensitivity"
+      },
+      "step": 0.1
+    }
+  ]
+}

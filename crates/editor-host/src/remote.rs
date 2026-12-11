@@ -64,6 +64,7 @@ pub fn tools() -> Value {
         tool("set_property", "Eigenschaft eines Clips setzen: x, y (px, 0 = Mitte), scale (1 = eingepasst), rotation (°), opacity (0–1), volume (0–2), cropLeft/cropRight/cropTop/cropBottom (0–0.95). Ist die Eigenschaft animiert, entsteht bei at ein Keyframe.", json!({ "clip_id": s("Clip"), "property": s("Name"), "value": n("Wert"), "at": n("Zeit (s), optional") }), &["clip_id", "property", "value"]),
         tool("add_keyframe", "Keyframe für eine Eigenschaft bei einer Zeit setzen (Wert wird zugleich gesetzt).", json!({ "clip_id": s("Clip"), "property": s("Name wie bei set_property"), "value": n("Wert"), "at": n("Zeit (s)") }), &["clip_id", "property", "value", "at"]),
         tool("set_speed", "Abspielgeschwindigkeit (0.1–10, 1 = normal).", json!({ "clip_id": s("Clip"), "speed": n("Faktor") }), &["clip_id", "speed"]),
+        tool("set_track_mix", "Mischpult einer Spur: volume (0–2, 1 = 0 dB), pan (−1 links … 1 rechts), solo, muted. Nur angegebene Werte ändern sich.", json!({ "track_id": s("Spur"), "volume": n("Pegel 0–2"), "pan": n("−1 … 1"), "solo": b("Solo"), "muted": b("Stumm") }), &["track_id"]),
         tool("set_blend", "Füllmethode eines Clips: normal, multiply, screen, overlay, softLight, add, darken, lighten, difference.", json!({ "clip_id": s("Clip"), "mode": s("Füllmethode") }), &["clip_id", "mode"]),
         tool("ripple_trim", "Quellausschnitt eines Clips ändern (Sekunden); der Anfang bleibt, spätere Clips der Spur rücken mit.", json!({ "clip_id": s("Clip"), "source_in": n("Quell-Anfang"), "source_out": n("Quell-Ende") }), &["clip_id", "source_in", "source_out"]),
         tool("roll_edit", "Schnitt zwischen einem Clip und dem direkt folgenden auf eine neue Zeit (s) verschieben.", json!({ "clip_id": s("Linker Clip"), "at": n("Neue Schnittzeit") }), &["clip_id", "at"]),
@@ -131,7 +132,7 @@ pub fn project_summary(host: &Host) -> Value {
                     o
                 })
                 .collect();
-            json!({ "id": t.id, "kind": if t.kind == TrackKind::Video { "video" } else { "audio" }, "muted": t.muted, "subtitles": t.subtitles, "clips": clips })
+            json!({ "id": t.id, "kind": if t.kind == TrackKind::Video { "video" } else { "audio" }, "muted": t.muted, "volume": t.volume, "pan": t.pan, "solo": t.solo, "subtitles": t.subtitles, "clips": clips })
         })
         .collect();
     json!({ "file": v.file, "unsaved": v.history.dirty, "undo": v.history.undo, "redo": v.history.redo,
@@ -274,6 +275,14 @@ pub fn call(host: &Arc<Host>, name: &str, a: &Value) -> Result<Reply, String> {
             edit(Edit::Batch { edits: vec![Edit::AddKeyframe { clip_id: id.clone(), param, at: t }, Edit::SetParam { clip_id: id, param, value: arg_f64(a, "value").ok_or("„value“ fehlt")?, at: t }] })
         }
         "set_speed" => edit(Edit::SetSpeed { clip_id: arg_str(a, "clip_id")?.into(), speed: arg_f64(a, "speed").ok_or("„speed“ fehlt")? }),
+        "set_track_mix" => {
+            let track_id = arg_str(a, "track_id")?.to_string();
+            let mut edits = vec![Edit::SetTrackMix { track_id: track_id.clone(), volume: arg_f64(a, "volume"), pan: arg_f64(a, "pan"), solo: a.get("solo").and_then(|v| v.as_bool()) }];
+            if let Some(m) = a.get("muted").and_then(|v| v.as_bool()) {
+                edits.push(Edit::SetTrackMuted { track_id, muted: m });
+            }
+            edit(Edit::Batch { edits })
+        }
         "set_blend" => {
             let mode = arg_str(a, "mode")?;
             let blend = editor_core::project::BlendMode::from_key(mode).ok_or("Unbekannte Füllmethode")?;

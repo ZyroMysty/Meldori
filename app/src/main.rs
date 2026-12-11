@@ -10,6 +10,7 @@ mod inspector;
 mod instance;
 mod library;
 mod menu;
+mod mixer;
 mod overview;
 mod plugins_ui;
 mod preview;

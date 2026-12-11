@@ -83,7 +83,7 @@ pub fn timeline_player(
     let video: crate::source::VideoFactory =
         Box::new(move || Ok(Box::new(TimelineVideo::new(pv, plugins, max_w, max_h).with_geometry(geometry).with_decoder_threads(crate::decode::PREVIEW_THREADS)) as Box<dyn VideoSource>));
     let audio: crate::source::AudioFactory =
-        Box::new(move |rate| Ok(Box::new(TimelineAudio::new(project, plugins_audio, rate)) as Box<dyn AudioSource>));
+        Box::new(move |rate| Ok(Box::new(TimelineAudio::new(project, plugins_audio, rate).with_meters()) as Box<dyn AudioSource>));
     crate::player::Player::from_sources(duration, Some(video), Some(audio), audio_out, start)
 }
 
@@ -744,12 +744,38 @@ pub struct TimelineAudio {
     clips: HashMap<String, ClipAudio>,
     /// Laufende Audio-Effekte pro Effekt-ID (Schlüssel des Plugins, Instanz mit Zustand).
     fx: HashMap<String, (String, editor_wasm::AudioEffect)>,
+    /// Pegel für das Mischpult mitschreiben (nur beim Abspielen, nicht beim Export)
+    meters: bool,
+}
+
+/// Spitzenpegel eines Audio-Blocks (linear, vor dem Begrenzen): je Spur und gesamt.
+#[derive(Debug, Clone)]
+pub struct MeterBlock {
+    pub at: Time,
+    pub tracks: Vec<(String, [f32; 2])>,
+    pub master: [f32; 2],
+}
+
+static METERS: std::sync::Mutex<VecDeque<MeterBlock>> = std::sync::Mutex::new(VecDeque::new());
+
+/// Pegel an der Abspielposition `t` (der Ton wird vorausberechnet, darum die Zeitmarke).
+/// `None`, wenn um `t` nichts gemischt wurde (Stillstand).
+pub fn meters_at(t: Time) -> Option<MeterBlock> {
+    let q = METERS.lock().unwrap();
+    let window = Time::from_seconds_f64(0.15);
+    q.iter().rev().find(|b| b.at <= t && t - b.at < window).cloned()
 }
 
 impl TimelineAudio {
     pub fn new(shared: SharedProject, plugins: SharedPlugins, rate: u32) -> Self {
         let project = shared.read().unwrap().clone();
-        Self { shared, plugins, project, rate, pos: Time::ZERO, clips: HashMap::new(), fx: HashMap::new() }
+        Self { shared, plugins, project, rate, pos: Time::ZERO, clips: HashMap::new(), fx: HashMap::new(), meters: false }
+    }
+
+    /// Pegel für [`meters_at`] mitschreiben.
+    pub fn with_meters(mut self) -> Self {
+        self.meters = true;
+        self
     }
 
     /// Wendet die Audio-Effekte eines Clips auf `buf` an (Stereo, verschränkt).
@@ -861,21 +887,52 @@ impl AudioSource for TimelineAudio {
         let block_end = self.pos + Time(BLOCK as i64 * self.tick());
         let mut out = vec![0f32; BLOCK * 2];
         let project = self.project.clone();
-        let active: Vec<&Clip> = project
-            .timeline
-            .tracks
-            .iter()
-            .filter(|t| !t.muted)
-            .flat_map(|t| t.clips.iter())
-            .filter(|c| c.start < block_end && self.pos < c.end())
-            .collect();
-        for clip in &active {
-            self.mix_clip(clip, &mut out, block_end)?;
+        let solo = project.timeline.tracks.iter().any(|t| t.solo && !t.muted);
+        let pos = self.pos;
+        let mut active_ids: Vec<&str> = vec![];
+        let mut fx_ids: Vec<&str> = vec![];
+        let mut levels = vec![];
+        let mut track_buf = vec![0f32; BLOCK * 2];
+        for track in project.timeline.tracks.iter().filter(|t| !t.muted && (!solo || t.solo)) {
+            track_buf.fill(0.0);
+            let mut any = false;
+            for clip in track.clips.iter().filter(|c| c.start < block_end && pos < c.end()) {
+                active_ids.push(&clip.id);
+                fx_ids.extend(clip.effects.iter().map(|f| f.id.as_str()));
+                self.mix_clip(clip, &mut track_buf, block_end)?;
+                any = true;
+            }
+            // Mischpult: Pegel und Stereo-Position der Spur
+            let gl = (track.volume * (1.0 - track.pan).min(1.0)) as f32;
+            let gr = (track.volume * (1.0 + track.pan).min(1.0)) as f32;
+            let mut peak = [0f32; 2];
+            if any {
+                for (o, fr) in out.chunks_exact_mut(2).zip(track_buf.chunks_exact(2)) {
+                    let (l, r) = (fr[0] * gl, fr[1] * gr);
+                    peak = [peak[0].max(l.abs()), peak[1].max(r.abs())];
+                    o[0] += l;
+                    o[1] += r;
+                }
+            }
+            if self.meters {
+                levels.push((track.id.clone(), peak));
+            }
         }
-        self.clips.retain(|id, _| active.iter().any(|c| &c.id == id));
-        self.fx.retain(|id, _| active.iter().any(|c| c.effects.iter().any(|f| &f.id == id)));
-        for s in &mut out {
-            *s = s.clamp(-1.0, 1.0);
+        self.clips.retain(|id, _| active_ids.contains(&id.as_str()));
+        self.fx.retain(|id, _| fx_ids.contains(&id.as_str()));
+        let mut master = [0f32; 2];
+        for fr in out.chunks_exact_mut(2) {
+            for (s, m) in fr.iter_mut().zip(master.iter_mut()) {
+                *m = m.max(s.abs());
+                *s = s.clamp(-1.0, 1.0);
+            }
+        }
+        if self.meters {
+            let mut q = METERS.lock().unwrap();
+            q.push_back(MeterBlock { at: self.pos, tracks: levels, master });
+            while q.len() > 256 {
+                q.pop_front();
+            }
         }
         let chunk = AudioChunk { pts: self.pos, samples: out };
         self.pos = block_end;
@@ -1091,6 +1148,33 @@ mod tests {
         assert!(both > tone_only, "zwei Quellen lauter als eine: {both} vs {tone_only}");
         assert!(tone_only > 0.02, "Ton hörbar: {tone_only}");
         assert!(silent < 0.001, "Bild hat keinen Ton: {silent}");
+    }
+
+    #[test]
+    fn mixer_pan_solo_and_meters() {
+        let mut p = (*project()).clone();
+        let (vt, at) = (p.timeline.tracks[0].id.clone(), p.timeline.tracks[1].id.clone());
+        let chan = |all: &[f32], s: f64, c: usize| -> f32 {
+            let i = (s * 96_000.0) as usize;
+            rms(&all[i..i + 4800].iter().skip(c).step_by(2).copied().collect::<Vec<_>>())
+        };
+        // ganz links: rechts still
+        p.apply(&Edit::SetTrackMix { track_id: at.clone(), volume: None, pan: Some(-1.0), solo: None }).unwrap();
+        let all = render_audio(&mut TimelineAudio::new(shared(p.clone()), plugins(), 48_000).with_meters());
+        assert!(chan(&all, 2.5, 0) > 0.02 && chan(&all, 2.5, 1) < 0.001, "{} {}", chan(&all, 2.5, 0), chan(&all, 2.5, 1));
+        let m = meters_at(secs(2.5)).expect("Pegel");
+        let tm = m.tracks.iter().find(|(id, _)| *id == at).unwrap().1;
+        assert!(tm[0] > 0.02 && tm[1] == 0.0, "{tm:?}");
+        // Bildspur auf Solo: der Ton der Tonspur fehlt
+        p.apply(&Edit::SetTrackMix { track_id: vt, volume: None, pan: None, solo: Some(true) }).unwrap();
+        let all = render_audio(&mut TimelineAudio::new(shared(p.clone()), plugins(), 48_000));
+        assert!(chan(&all, 2.5, 0) < 0.001);
+        assert!(chan(&all, 1.0, 0) > 0.005, "Solo-Spur klingt");
+        // Lautstärke 0 auf der Tonspur ohne Solo
+        p.apply(&Edit::SetTrackMix { track_id: p.timeline.tracks[0].id.clone(), volume: None, pan: None, solo: Some(false) }).unwrap();
+        p.apply(&Edit::SetTrackMix { track_id: at, volume: Some(0.0), pan: None, solo: None }).unwrap();
+        let all = render_audio(&mut TimelineAudio::new(shared(p), plugins(), 48_000));
+        assert!(chan(&all, 2.5, 0) < 0.001);
     }
 
     #[test]

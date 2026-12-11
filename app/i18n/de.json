@@ -419,5 +419,11 @@
   "export.queueWaiting": "Wartend",
   "export.queueMore": "Weiteren Export einreihen",
   "export.queueStart": "Warteschlange starten",
-  "export.queueClear": "Leeren"
+  "export.queueClear": "Leeren",
+  "mixer.title": "Mischpult",
+  "mixer.mute": "Stumm",
+  "mixer.solo": "Solo: nur diese Spuren hören",
+  "mixer.volume": "Pegel der Spur (Doppelklick: 0 dB)",
+  "mixer.pan": "Links / rechts (Doppelklick: Mitte)",
+  "mixer.master": "Summe"
 }

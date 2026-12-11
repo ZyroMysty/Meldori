@@ -208,7 +208,7 @@ impl Preview {
             self.handles(ui, app, img, stage, &stage_resp);
         }
         if let (Some(_), Some(tex), true, false) = (app.scope, &self.scope_tex, app.settings.pro_mode, empty) {
-            let size = tex.size_vec2() * if tex.size()[0] == tex.size()[1] { 1.25 } else { 1.0 };
+            let size = tex.resolution_vec2() * if tex.resolution()[0] == tex.resolution()[1] { 1.25 } else { 1.0 };
             let r = Rect::from_min_size(pos2(stage.left() + 12.0, stage.bottom() - 12.0 - size.y), size);
             p.add(egui::epaint::RectShape::filled(r, CornerRadius::same(4), Color32::WHITE).with_texture(tex.id(), Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0))));
         }
