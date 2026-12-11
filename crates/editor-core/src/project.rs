@@ -93,6 +93,42 @@ pub struct Clip {
     /// Rückwärts: Der Clip spielt eine umgedrehte Kopie; hier steht, woraus sie entstand.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reversed_from: Option<ReverseOrigin>,
+    /// Wie der Clip mit den Spuren darunter verrechnet wird.
+    #[serde(default, skip_serializing_if = "BlendMode::is_normal")]
+    pub blend: BlendMode,
+}
+
+/// Füllmethode eines Clips.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum BlendMode {
+    #[default]
+    Normal,
+    Multiply,
+    Screen,
+    Overlay,
+    SoftLight,
+    Add,
+    Darken,
+    Lighten,
+    Difference,
+}
+
+impl BlendMode {
+    pub const ALL: [BlendMode; 9] = [Self::Normal, Self::Multiply, Self::Screen, Self::Overlay, Self::SoftLight, Self::Add, Self::Darken, Self::Lighten, Self::Difference];
+    pub fn is_normal(&self) -> bool {
+        *self == Self::Normal
+    }
+    /// Nummer für den Compositor (0 = normal).
+    pub fn index(self) -> u32 {
+        Self::ALL.iter().position(|m| *m == self).unwrap_or(0) as u32
+    }
+    pub fn key(self) -> &'static str {
+        ["normal", "multiply", "screen", "overlay", "softLight", "add", "darken", "lighten", "difference"][self.index() as usize]
+    }
+    pub fn from_key(k: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|m| m.key().eq_ignore_ascii_case(k))
+    }
 }
 
 /// Eine Untertitel-Zeile (Timeline-Zeit).
@@ -579,6 +615,7 @@ pub enum Edit {
     ReplaceSource { clip_id: String, media_id: String, source_in: Time, source_out: Time, reversed_from: Option<ReverseOrigin> },
     /// Ein-/Ausblenden eines Clips (Timeline-Dauer). Zu lange Werte werden gekürzt.
     SetFades { clip_id: String, fade_in: Time, fade_out: Time },
+    SetBlend { clip_id: String, blend: BlendMode },
     /// Spur stummschalten (Audio) bzw. ausblenden (Video).
     SetTrackMuted { track_id: String, muted: bool },
     /// Kopierte Clips einfügen. Abstände untereinander bleiben, der früheste beginnt bei `start`.
@@ -634,6 +671,7 @@ impl Edit {
             Edit::SetTrackMuted { .. } => "Spur einschalten",
             Edit::PasteClips { .. } => "Einfügen",
             Edit::SetFades { .. } => "Blende ändern",
+            Edit::SetBlend { .. } => "Füllmethode ändern",
             Edit::InsertFreezeFrame { .. } => "Standbild einfügen",
             Edit::SetKeyframes { .. } => "Automatik",
             Edit::AddSubtitles { .. } => "Untertitel erstellen",
@@ -879,6 +917,7 @@ impl Project {
                     fade_out: Time::ZERO,
                     hold: false,
                     reversed_from: None,
+                    blend: BlendMode::Normal,
                 });
                 track.sort();
             }
@@ -1156,6 +1195,7 @@ impl Project {
                         fade_out: Time::ZERO,
                         hold: false,
                         reversed_from: None,
+                        blend: BlendMode::Normal,
                     });
                 }
             }
@@ -1212,6 +1252,7 @@ impl Project {
                     fade_out: Time::ZERO,
                     hold: true,
                     reversed_from: None,
+                    blend: c.blend,
                 });
                 track.sort();
             }
@@ -1232,6 +1273,7 @@ impl Project {
                 let fo = (*fade_out).clamp(Time::ZERO, d - fi);
                 (c.fade_in, c.fade_out) = (fi, fo);
             }
+            Edit::SetBlend { clip_id, blend } => self.clip_mut(clip_id)?.blend = *blend,
             Edit::SetTrackMuted { track_id, muted } => {
                 let ti = self.timeline.track_index(track_id)?;
                 self.timeline.tracks[ti].muted = *muted;
@@ -1401,6 +1443,7 @@ impl Project {
                     fade_out: Time::ZERO,
                     hold: false,
                     reversed_from: None,
+                    blend: BlendMode::Normal,
                 });
                 track.sort();
             }

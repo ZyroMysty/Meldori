@@ -26,7 +26,6 @@
   "media.import": "Importieren",
   "media.importing": "Lädt …",
   "media.empty": "Noch keine Medien. Dateien hierher ziehen oder „Importieren“ klicken.",
-  "media.title": "Medien",
   "media.fromFiles": "Dateien auswählen …",
   "media.fromLink": "Von Link (YouTube …)",
   "media.dropTitle": "Dateien hierher ziehen",
@@ -396,5 +395,15 @@
   "link.legal": "Nur eigene oder ausdrücklich freigegebene Videos laden – Urheberrecht und Nutzungsbedingungen der Seite beachten.",
   "link.loading": "Lädt …",
   "link.start": "Laden",
-  "link.done": "Video geladen"
+  "link.done": "Video geladen",
+  "inspector.blend": "Füllmethode",
+  "blend.normal": "Normal",
+  "blend.multiply": "Multiplizieren",
+  "blend.screen": "Negativ multiplizieren",
+  "blend.overlay": "Ineinanderkopieren",
+  "blend.softLight": "Weiches Licht",
+  "blend.add": "Addieren",
+  "blend.darken": "Abdunkeln",
+  "blend.lighten": "Aufhellen",
+  "blend.difference": "Differenz"
 }

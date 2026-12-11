@@ -389,6 +389,16 @@ impl Inspector {
             for row in rows {
                 self.prop_row(ui, app, c, row, st, at, frame, pro);
             }
+            if pro {
+                ui.horizontal(|ui| {
+                    ui.label(egui::RichText::new(t("inspector.blend")).font(theme::font(12.0)).color(MUTED));
+                    let modes = editor_core::project::BlendMode::ALL;
+                    let names: Vec<String> = modes.iter().map(|m| t(&format!("blend.{}", m.key()))).collect();
+                    if let Some(i) = crate::widgets::select(ui, ("blend", &c.id), c.blend.index() as usize, &names, 150.0) {
+                        app.edit(Edit::SetBlend { clip_id: c.id.clone(), blend: modes[i] });
+                    }
+                });
+            }
             ui.horizontal(|ui| {
                 let active = app.crop_clip.as_deref() == Some(&c.id);
                 if Btn::new(format!("✂ {}", t("menu.crop")))

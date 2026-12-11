@@ -263,7 +263,7 @@ fn cmd_preview(a: &Args) -> Result<(), String> {
     let key = p.cache_key();
     let program = || EffectProgram { key: &key, shader: &p.shader, passes: m.passes, params: m.pack_params(&values) };
     let (a_img, b_img, empty) = (test_image(0), test_image(1), vec![0u8; (W * H * 4) as usize]);
-    let layer = |rgba, effects| Layer { rgba, width: W, height: H, corners: full(), opacity: 1.0, crop: editor_render::NO_CROP, effects };
+    let layer = |rgba, effects| Layer { rgba, width: W, height: H, corners: full(), opacity: 1.0, crop: editor_render::NO_CROP, effects, blend: 0 };
 
     // Bilder nebeneinander: Effekt = vorher | nachher, Übergang = 0 % … 100 %, Generator = eins
     let frames: Vec<Vec<u8>> = match m.kind {

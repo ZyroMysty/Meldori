@@ -449,7 +449,7 @@ impl TimelineVideo {
             // Blenden (Ein-/Ausblenden am Clip) wirken zusätzlich zur Deckkraft
             let opacity = opacity * clip.fade_at(t) as f32;
             let crop = [ParamName::CropLeft, ParamName::CropTop, ParamName::CropRight, ParamName::CropBottom].map(|n| p(n));
-            Some(Layer { rgba, width: fw, height: fh, corners, opacity, crop, effects })
+            Some(Layer { rgba, width: fw, height: fh, corners, opacity, crop, effects, blend: clip.blend.index() })
         };
         let mut items: Vec<Item> = vec![];
         let mut geom: Vec<LayerGeometry> = vec![];

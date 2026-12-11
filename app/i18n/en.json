@@ -26,7 +26,6 @@
   "media.import": "Import",
   "media.importing": "Loading …",
   "media.empty": "No media yet. Drop files here or click “Import”.",
-  "media.title": "Media",
   "media.fromFiles": "Choose files …",
   "media.fromLink": "From link (YouTube …)",
   "media.dropTitle": "Drop files here",
@@ -396,5 +395,15 @@
   "link.legal": "Only load your own or explicitly licensed videos – respect copyright and the site's terms of use.",
   "link.loading": "Loading …",
   "link.start": "Load",
-  "link.done": "Video loaded"
+  "link.done": "Video loaded",
+  "inspector.blend": "Blend mode",
+  "blend.normal": "Normal",
+  "blend.multiply": "Multiply",
+  "blend.screen": "Screen",
+  "blend.overlay": "Overlay",
+  "blend.softLight": "Soft light",
+  "blend.add": "Add",
+  "blend.darken": "Darken",
+  "blend.lighten": "Lighten",
+  "blend.difference": "Difference"
 }

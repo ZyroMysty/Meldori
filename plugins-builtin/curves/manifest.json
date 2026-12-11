@@ -1,0 +1,154 @@
+{
+  "id": "meldori.curves",
+  "name": {
+    "de": "Kurven",
+    "en": "Curves"
+  },
+  "version": "1.0.0",
+  "apiVersion": 1,
+  "kind": "video-effect",
+  "author": {
+    "name": "Meldori"
+  },
+  "license": "MIT",
+  "category": "color",
+  "tags": [],
+  "entry": {
+    "shader": "shader.wgsl"
+  },
+  "passes": 1,
+  "params": [
+    {
+      "id": "master_shadows",
+      "type": "float",
+      "min": -0.5,
+      "max": 0.5,
+      "default": 0,
+      "label": {
+        "de": "Gesamt Tiefen",
+        "en": "Master shadows"
+      }
+    },
+    {
+      "id": "master_mids",
+      "type": "float",
+      "min": -0.5,
+      "max": 0.5,
+      "default": 0,
+      "label": {
+        "de": "Gesamt Mitten",
+        "en": "Master midtones"
+      }
+    },
+    {
+      "id": "master_highs",
+      "type": "float",
+      "min": -0.5,
+      "max": 0.5,
+      "default": 0,
+      "label": {
+        "de": "Gesamt Lichter",
+        "en": "Master highlights"
+      }
+    },
+    {
+      "id": "red_shadows",
+      "type": "float",
+      "min": -0.5,
+      "max": 0.5,
+      "default": 0,
+      "label": {
+        "de": "Rot Tiefen",
+        "en": "Red shadows"
+      }
+    },
+    {
+      "id": "red_mids",
+      "type": "float",
+      "min": -0.5,
+      "max": 0.5,
+      "default": 0,
+      "label": {
+        "de": "Rot Mitten",
+        "en": "Red midtones"
+      }
+    },
+    {
+      "id": "red_highs",
+      "type": "float",
+      "min": -0.5,
+      "max": 0.5,
+      "default": 0,
+      "label": {
+        "de": "Rot Lichter",
+        "en": "Red highlights"
+      }
+    },
+    {
+      "id": "green_shadows",
+      "type": "float",
+      "min": -0.5,
+      "max": 0.5,
+      "default": 0,
+      "label": {
+        "de": "Grün Tiefen",
+        "en": "Green shadows"
+      }
+    },
+    {
+      "id": "green_mids",
+      "type": "float",
+      "min": -0.5,
+      "max": 0.5,
+      "default": 0,
+      "label": {
+        "de": "Grün Mitten",
+        "en": "Green midtones"
+      }
+    },
+    {
+      "id": "green_highs",
+      "type": "float",
+      "min": -0.5,
+      "max": 0.5,
+      "default": 0,
+      "label": {
+        "de": "Grün Lichter",
+        "en": "Green highlights"
+      }
+    },
+    {
+      "id": "blue_shadows",
+      "type": "float",
+      "min": -0.5,
+      "max": 0.5,
+      "default": 0,
+      "label": {
+        "de": "Blau Tiefen",
+        "en": "Blue shadows"
+      }
+    },
+    {
+      "id": "blue_mids",
+      "type": "float",
+      "min": -0.5,
+      "max": 0.5,
+      "default": 0,
+      "label": {
+        "de": "Blau Mitten",
+        "en": "Blue midtones"
+      }
+    },
+    {
+      "id": "blue_highs",
+      "type": "float",
+      "min": -0.5,
+      "max": 0.5,
+      "default": 0,
+      "label": {
+        "de": "Blau Lichter",
+        "en": "Blue highlights"
+      }
+    }
+  ]
+}
