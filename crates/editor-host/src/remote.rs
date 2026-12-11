@@ -65,6 +65,9 @@ pub fn tools() -> Value {
         tool("add_keyframe", "Keyframe für eine Eigenschaft bei einer Zeit setzen (Wert wird zugleich gesetzt).", json!({ "clip_id": s("Clip"), "property": s("Name wie bei set_property"), "value": n("Wert"), "at": n("Zeit (s)") }), &["clip_id", "property", "value", "at"]),
         tool("set_speed", "Abspielgeschwindigkeit (0.1–10, 1 = normal).", json!({ "clip_id": s("Clip"), "speed": n("Faktor") }), &["clip_id", "speed"]),
         tool("set_blend", "Füllmethode eines Clips: normal, multiply, screen, overlay, softLight, add, darken, lighten, difference.", json!({ "clip_id": s("Clip"), "mode": s("Füllmethode") }), &["clip_id", "mode"]),
+        tool("ripple_trim", "Quellausschnitt eines Clips ändern (Sekunden); der Anfang bleibt, spätere Clips der Spur rücken mit.", json!({ "clip_id": s("Clip"), "source_in": n("Quell-Anfang"), "source_out": n("Quell-Ende") }), &["clip_id", "source_in", "source_out"]),
+        tool("roll_edit", "Schnitt zwischen einem Clip und dem direkt folgenden auf eine neue Zeit (s) verschieben.", json!({ "clip_id": s("Linker Clip"), "at": n("Neue Schnittzeit") }), &["clip_id", "at"]),
+        tool("slip", "Inhalt eines Clips verschieben, Lage und Länge bleiben (Sekunden Quellzeit, negativ = früher).", json!({ "clip_id": s("Clip"), "offset": n("Verschiebung") }), &["clip_id", "offset"]),
         tool("set_fades", "Ein-/Ausblenden (Bild und Ton) in Sekunden.", json!({ "clip_id": s("Clip"), "fade_in": n("Einblenden"), "fade_out": n("Ausblenden") }), &["clip_id"]),
         tool("add_text", "Textclip hinzufügen (eigene Videospur, falls die Stelle belegt ist).", json!({ "text": s("Text, \\n für Zeilen"), "start": n("Start (s)"), "duration": n("Dauer (s), Standard 5"), "x": n("x (px)"), "y": n("y (px)"), "size": n("Schriftgröße (px), Standard 120"), "color": s("#rrggbb"), "box": b("halbtransparenter Kasten dahinter"), "bold": b("fett") }), &["text"]),
         tool("list_plugins", "Installierte Plugins (Effekte, Übergänge, Generatoren, Audio-Effekte, Modelle) mit IDs und Parametern.", json!({ "kind": s("video-effect, transition, generator, audio-effect oder model; optional") }), &[]),
@@ -118,7 +121,7 @@ pub fn project_summary(host: &Host) -> Value {
                     let mut o = json!({ "id": c.id, "start": secs(c.start), "end": secs(c.end()), "speed": c.speed,
                         "effects": c.effects.iter().map(|e| json!({ "id": e.id, "plugin": e.plugin_id, "enabled": e.enabled })).collect::<Vec<_>>(),
                         "transition_in": c.transition_in.as_ref().map(|t| json!({ "plugin": t.plugin_id, "duration": secs(t.duration) })),
-                        "x": c.props.x.value, "y": c.props.y.value, "scale": c.props.scale.value, "opacity": c.props.opacity.value, "volume": c.props.volume.value });
+                        "x": c.props.x.value, "y": c.props.y.value, "scale": c.props.scale.value, "opacity": c.props.opacity.value, "volume": c.props.volume.value, "blend": c.blend.key() });
                     if let (Value::Object(o), Value::Object(extra)) = (&mut o, content) {
                         o.extend(extra);
                     }
@@ -273,6 +276,13 @@ pub fn call(host: &Arc<Host>, name: &str, a: &Value) -> Result<Reply, String> {
             let blend = editor_core::project::BlendMode::from_key(mode).ok_or("Unbekannte Füllmethode")?;
             edit(Edit::SetBlend { clip_id: arg_str(a, "clip_id")?.into(), blend })
         }
+        "ripple_trim" => edit(Edit::RippleTrim {
+            clip_id: arg_str(a, "clip_id")?.into(),
+            source_in: time(arg_f64(a, "source_in").ok_or("„source_in“ fehlt")?),
+            source_out: time(arg_f64(a, "source_out").ok_or("„source_out“ fehlt")?),
+        }),
+        "roll_edit" => edit(Edit::RollEdit { clip_id: arg_str(a, "clip_id")?.into(), at: time(arg_f64(a, "at").ok_or("„at“ fehlt")?) }),
+        "slip" => edit(Edit::Slip { clip_id: arg_str(a, "clip_id")?.into(), offset: Time::from_seconds_f64(arg_f64(a, "offset").ok_or("„offset“ fehlt")?) }),
         "set_fades" => {
             let id = arg_str(a, "clip_id")?;
             let c = p.timeline.clip(id).ok_or("Unbekannter Clip")?;

@@ -362,7 +362,8 @@ impl Timeline {
             self.moved(app, tracks, p);
         }
         if resp.drag_stopped() || resp.clicked() {
-            self.release(app, tracks);
+            let mods = resp.ctx.input(|i| i.modifiers);
+            self.release(app, tracks, mods);
         }
         if resp.secondary_clicked()
             && let Some(p) = pointer.or(resp.hover_pos())
@@ -530,7 +531,8 @@ impl Timeline {
         self.drag = Some(d);
     }
 
-    fn release(&mut self, app: &mut MeldoriApp, tracks: &[Track]) {
+    /// Alt beim Loslassen: Trimmen = Ripple, Verschieben = Slip. Strg beim Trimmen = Rollen.
+    fn release(&mut self, app: &mut MeldoriApp, tracks: &[Track], mods: egui::Modifiers) {
         let Some(d) = self.drag.take() else { return };
         match d {
             Drag::Scrub => {}
@@ -556,7 +558,12 @@ impl Timeline {
                 ..
             } => {
                 let track = &tracks[ti];
-                if moved && (start != clip.start.0 || !track.clips.iter().any(|c| c.id == clip.id))
+                let same_track = track.clips.iter().any(|c| c.id == clip.id);
+                if moved && mods.alt && same_track && start != clip.start.0 {
+                    // Slip: nach rechts ziehen zeigt früheres Material
+                    let offset = -(((start - clip.start.0) as f64) * clip.speed) as i64;
+                    app.edit(Edit::Slip { clip_id: clip.id, offset: Time(offset) });
+                } else if moved && (start != clip.start.0 || !same_track)
                 {
                     app.edit(Edit::MoveClip {
                         clip_id: clip.id,
@@ -567,12 +574,19 @@ impl Timeline {
             }
             Drag::Trim {
                 clip,
+                left,
                 start,
                 source_in,
                 source_out,
                 ..
             } => {
-                if start != clip.start.0
+                let changed = start != clip.start.0 || source_in != clip.source_in.0 || source_out != clip.source_out.0;
+                if changed && mods.alt {
+                    app.edit(Edit::RippleTrim { clip_id: clip.id, source_in: Time(source_in), source_out: Time(source_out) });
+                } else if changed && mods.command && !left {
+                    let at = clip.start.0 + ((source_out - clip.source_in.0) as f64 / clip.speed) as i64;
+                    app.edit(Edit::RollEdit { clip_id: clip.id, at: Time(at) });
+                } else if start != clip.start.0
                     || source_in != clip.source_in.0
                     || source_out != clip.source_out.0
                 {

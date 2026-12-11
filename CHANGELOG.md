@@ -5,6 +5,12 @@ Neue Punkte zuerst unter „Unveröffentlicht“ sammeln. Beim Versionssprung in
 
 ## Unveröffentlicht
 
+- Neu: Maske (Rechteck oder Ellipse, weiche Kante, umkehrbar, animierbar)
+- Neu: Farbräder (Tiefen, Mitten, Lichter) und Kurven je Farbkanal
+- Neu (Profi): Füllmethoden für Clips, zum Beispiel Multiplizieren, Negativ multiplizieren, Ineinanderkopieren
+- Neu: Spulen mit J/K/L (mehrmals drücken = schneller)
+- Neu: Profi-Trimmen: Alt beim Trimmen schließt die Lücke (Ripple), Strg beim Trimmen am Ende verschiebt den Schnitt zum Nachbarn (Rollen), Alt beim Verschieben verschiebt den Inhalt im Clip (Slip)
+
 ## 2.2.1 – 2026-12-11
 
 - Behoben: Absturz bei längeren Videos (Filmstreifen in der Timeline war breiter, als die Grafikkarte erlaubt)

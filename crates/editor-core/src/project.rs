@@ -616,6 +616,12 @@ pub enum Edit {
     /// Ein-/Ausblenden eines Clips (Timeline-Dauer). Zu lange Werte werden gekürzt.
     SetFades { clip_id: String, fade_in: Time, fade_out: Time },
     SetBlend { clip_id: String, blend: BlendMode },
+    /// Neuer Quellausschnitt; der Anfang bleibt, spätere Clips der Spur rücken mit.
+    RippleTrim { clip_id: String, source_in: Time, source_out: Time },
+    /// Schnitt zwischen dem Clip und dem direkt folgenden auf `at` verschieben.
+    RollEdit { clip_id: String, at: Time },
+    /// Inhalt im Clip verschieben (Lage und Länge bleiben), `offset` in Quellzeit.
+    Slip { clip_id: String, offset: Time },
     /// Spur stummschalten (Audio) bzw. ausblenden (Video).
     SetTrackMuted { track_id: String, muted: bool },
     /// Kopierte Clips einfügen. Abstände untereinander bleiben, der früheste beginnt bei `start`.
@@ -672,6 +678,9 @@ impl Edit {
             Edit::PasteClips { .. } => "Einfügen",
             Edit::SetFades { .. } => "Blende ändern",
             Edit::SetBlend { .. } => "Füllmethode ändern",
+            Edit::RippleTrim { .. } => "Länge ändern (Lücke schließen)",
+            Edit::RollEdit { .. } => "Schnitt verschieben",
+            Edit::Slip { .. } => "Inhalt verschieben",
             Edit::InsertFreezeFrame { .. } => "Standbild einfügen",
             Edit::SetKeyframes { .. } => "Automatik",
             Edit::AddSubtitles { .. } => "Untertitel erstellen",
@@ -1274,6 +1283,57 @@ impl Project {
                 (c.fade_in, c.fade_out) = (fi, fo);
             }
             Edit::SetBlend { clip_id, blend } => self.clip_mut(clip_id)?.blend = *blend,
+            Edit::RippleTrim { clip_id, source_in, source_out } => {
+                let (ti, ci) = self.timeline.find_clip(clip_id).ok_or_else(|| EditError::UnknownClip(clip_id.clone()))?;
+                let track = &self.timeline.tracks[ti];
+                let c = &track.clips[ci];
+                if source_out <= source_in {
+                    return Err(EditError::InvalidRange);
+                }
+                let len = Time(((*source_out - *source_in).0 as f64 / c.speed).round() as i64);
+                let delta = c.start + len - c.end();
+                let mut moves: Vec<Edit> = track
+                    .clips
+                    .iter()
+                    .filter(|x| x.id != c.id && x.start >= c.end())
+                    .map(|x| Edit::MoveClip { clip_id: x.id.clone(), track_id: track.id.clone(), start: x.start + delta })
+                    .collect();
+                let trim = Edit::TrimClip { clip_id: clip_id.clone(), start: c.start, source_in: *source_in, source_out: *source_out };
+                if delta > Time::ZERO {
+                    moves.reverse();
+                    moves.push(trim);
+                } else {
+                    moves.insert(0, trim);
+                }
+                for e in &moves {
+                    self.apply_inner(e)?;
+                }
+            }
+            Edit::RollEdit { clip_id, at } => {
+                let (ti, ci) = self.timeline.find_clip(clip_id).ok_or_else(|| EditError::UnknownClip(clip_id.clone()))?;
+                let track = &self.timeline.tracks[ti];
+                let a = &track.clips[ci];
+                let b = track.clips.iter().find(|x| x.id != a.id && (x.start - a.end()).0.abs() <= 1).ok_or(EditError::InvalidRange)?;
+                if *at <= a.start || *at >= b.end() {
+                    return Err(EditError::InvalidRange);
+                }
+                let a_out = a.source_in + Time(((*at - a.start).0 as f64 * a.speed).round() as i64);
+                let b_in = b.source_in + Time(((*at - b.start).0 as f64 * b.speed).round() as i64);
+                let ta = Edit::TrimClip { clip_id: a.id.clone(), start: a.start, source_in: a.source_in, source_out: a_out };
+                let tb = Edit::TrimClip { clip_id: b.id.clone(), start: *at, source_in: b_in, source_out: b.source_out };
+                let order = if *at > a.end() { [tb, ta] } else { [ta, tb] };
+                for e in &order {
+                    self.apply_inner(e)?;
+                }
+            }
+            Edit::Slip { clip_id, offset } => {
+                let c = self.timeline.clip(clip_id).ok_or_else(|| EditError::UnknownClip(clip_id.clone()))?;
+                if c.hold || c.generator.is_some() {
+                    return Err(EditError::InvalidValue);
+                }
+                let e = Edit::TrimClip { clip_id: clip_id.clone(), start: c.start, source_in: c.source_in + *offset, source_out: c.source_out + *offset };
+                self.apply_inner(&e)?;
+            }
             Edit::SetTrackMuted { track_id, muted } => {
                 let ti = self.timeline.track_index(track_id)?;
                 self.timeline.tracks[ti].muted = *muted;
@@ -1608,6 +1668,34 @@ mod tests {
         let spans: Vec<(f64, f64, f64)> = clips.iter().map(|c| (c.start.as_seconds_f64(), c.end().as_seconds_f64(), c.source_in.as_seconds_f64())).collect();
         assert_eq!(spans, vec![(0.0, 2.0, 0.0), (2.0, 4.0, 3.0), (4.0, 7.0, 7.0), (7.0, 17.0, 0.0)]);
         assert_eq!(clips[0].id, c, "erstes Stück behält die ID");
+    }
+
+    #[test]
+    fn ripple_roll_and_slip() {
+        let (mut p, v, _) = setup();
+        let a = add(&mut p, &v, "m3", 0.0).unwrap();
+        p.apply(&Edit::TrimClip { clip_id: a.clone(), start: Time::ZERO, source_in: secs(2.0), source_out: secs(6.0) }).unwrap();
+        let b = add(&mut p, &v, "m3", 4.0).unwrap();
+        let c = add(&mut p, &v, "m3", 20.0).unwrap();
+        let start = |p: &Project, id: &str| p.timeline.clip(id).unwrap().start;
+        // Länger: spätere Clips rücken nach hinten, ohne Überlappung
+        p.apply(&Edit::RippleTrim { clip_id: a.clone(), source_in: secs(1.0), source_out: secs(7.0) }).unwrap();
+        assert_eq!((start(&p, &a), start(&p, &b), start(&p, &c)), (Time::ZERO, secs(6.0), secs(22.0)));
+        // Kürzer: alles rückt nach vorn
+        p.apply(&Edit::RippleTrim { clip_id: a.clone(), source_in: secs(1.0), source_out: secs(3.0) }).unwrap();
+        assert_eq!((start(&p, &b), start(&p, &c)), (secs(2.0), secs(18.0)));
+        // Rollen: Schnitt von 2 s auf 1,5 s, b beginnt früher und zeigt dafür früheres Material
+        p.apply(&Edit::TrimClip { clip_id: b.clone(), start: secs(2.0), source_in: secs(3.0), source_out: secs(8.0) }).unwrap();
+        p.apply(&Edit::RollEdit { clip_id: a.clone(), at: secs(1.5) }).unwrap();
+        let (ca, cb) = (p.timeline.clip(&a).unwrap().clone(), p.timeline.clip(&b).unwrap().clone());
+        assert_eq!((ca.end(), cb.start, cb.source_in, cb.end()), (secs(1.5), secs(1.5), secs(2.5), secs(7.0)));
+        // Rollen ohne direkten Nachbarn geht nicht
+        assert_eq!(p.apply(&Edit::RollEdit { clip_id: c.clone(), at: secs(19.0) }), Err(EditError::InvalidRange));
+        // Slip: Lage bleibt, Inhalt verschiebt sich, Grenzen der Quelle gelten
+        p.apply(&Edit::Slip { clip_id: b.clone(), offset: secs(1.0) }).unwrap();
+        let cb = p.timeline.clip(&b).unwrap();
+        assert_eq!((cb.start, cb.source_in, cb.source_out), (secs(1.5), secs(3.5), secs(9.0)));
+        assert!(p.apply(&Edit::Slip { clip_id: b.clone(), offset: secs(5.0) }).is_err());
     }
 
     #[test]

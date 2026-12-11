@@ -127,6 +127,8 @@ pub struct MeldoriApp {
     /// Abspielkopf (Sekunden) und ob abgespielt wird
     pub playhead: f64,
     pub playing: bool,
+    /// J/K/L-Spulen: Geschwindigkeit (negativ = rückwärts, 0 = aus) und letzter Schritt.
+    shuttle: (f64, Instant),
     pub side_tab: SideTab,
     pub preview: Preview,
     pub timeline: Timeline,
@@ -213,6 +215,7 @@ impl MeldoriApp {
             selection: vec![],
             playhead: 0.0,
             playing: false,
+            shuttle: (0.0, Instant::now()),
             side_tab: SideTab::Media,
             preview: Preview::default(),
             timeline: Timeline::default(),
@@ -368,11 +371,54 @@ impl MeldoriApp {
         self.last_activity = Instant::now();
     }
 
+    /// J/K/L: −1 = rückwärts, 0 = anhalten, 1 = vorwärts. Mehrmals drücken spult schneller (bis 8×).
+    pub fn shuttle(&mut self, dir: i32) {
+        if self.duration() <= 0.0 {
+            return;
+        }
+        let (cur, was_playing) = (self.shuttle.0, self.playing);
+        if self.playing {
+            let _ = self.host.playback.pause();
+            self.playing = false;
+        }
+        self.shuttle = (0.0, Instant::now());
+        let d = dir as f64;
+        if dir == 0 {
+        } else if cur * d > 0.0 {
+            self.shuttle.0 = (cur * 2.0).clamp(-8.0, 8.0);
+        } else if dir > 0 && was_playing {
+            self.shuttle.0 = 2.0;
+        } else if dir > 0 {
+            let _ = self.host.playback.play();
+            self.playing = true;
+        } else {
+            self.shuttle.0 = -1.0;
+        }
+        self.last_activity = Instant::now();
+    }
+
+    /// Spulen fortsetzen (jedes Bild).
+    fn shuttle_tick(&mut self, ctx: &egui::Context) {
+        let (rate, last) = self.shuttle;
+        if rate == 0.0 {
+            return;
+        }
+        let dt = last.elapsed().as_secs_f64().min(0.1);
+        self.shuttle.1 = Instant::now();
+        let to = (self.playhead + rate * dt).clamp(0.0, self.duration());
+        self.seek(to);
+        if to <= 0.0 || to >= self.duration() {
+            self.shuttle.0 = 0.0;
+        }
+        ctx.request_repaint();
+    }
+
     pub fn duration(&self) -> f64 {
         self.view.project.timeline.duration().as_seconds_f64()
     }
 
     pub fn toggle_play(&mut self) {
+        self.shuttle.0 = 0.0;
         if self.duration() <= 0.0 {
             return;
         }
@@ -1020,6 +1066,12 @@ impl MeldoriApp {
         if ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::M)) {
             self.add_marker();
         }
+        for (key, dir) in [(Key::J, -1), (Key::K, 0), (Key::L, 1)] {
+            if ctx.input_mut(|i| i.consume_key(Modifiers::NONE, key)) {
+                self.shuttle(dir);
+            }
+        }
+        self.shuttle_tick(ctx);
         if new {
             self.new_project();
         }
