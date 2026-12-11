@@ -73,6 +73,10 @@ pub fn tools() -> Value {
         tool("set_fades", "Ein-/Ausblenden (Bild und Ton) in Sekunden.", json!({ "clip_id": s("Clip"), "fade_in": n("Einblenden"), "fade_out": n("Ausblenden") }), &["clip_id"]),
         tool("add_text", "Textclip hinzufügen (eigene Videospur, falls die Stelle belegt ist).", json!({ "text": s("Text, \\n für Zeilen"), "start": n("Start (s)"), "duration": n("Dauer (s), Standard 5"), "x": n("x (px)"), "y": n("y (px)"), "size": n("Schriftgröße (px), Standard 120"), "color": s("#rrggbb"), "box": b("halbtransparenter Kasten dahinter"), "bold": b("fett") }), &["text"]),
         tool("list_plugins", "Installierte Plugins (Effekte, Übergänge, Generatoren, Audio-Effekte, Modelle) mit IDs und Parametern.", json!({ "kind": s("video-effect, transition, generator, audio-effect oder model; optional") }), &[]),
+        tool("detect_scenes", "Szenenwechsel in einem Videoclip finden (Timeline-Zeiten); mit split=true den Clip dort teilen.", json!({ "clip_id": s("Clip"), "sensitivity": n("0–1, Standard 0.5"), "split": b("Clip an den Wechseln teilen") }), &["clip_id"]),
+        tool("detect_beats", "Tempo (BPM) und Taktschläge eines Musik-Clips erkennen; mit set_markers=true als Taktmarker setzen (Clips rasten daran ein, keine Kapitel).", json!({ "clip_id": s("Clip"), "set_markers": b("Taktmarker setzen (ersetzt vorhandene)") }), &["clip_id"]),
+        tool("clear_beat_markers", "Alle Taktmarker entfernen.", json!({}), &[]),
+        tool("sync_audio", "Clips am Ton ausrichten (z. B. zweite Kamera zum Mikrofon): verschiebt clip_ids so, dass ihr Ton zur Referenz passt.", json!({ "reference": s("Clip, der liegen bleibt"), "clip_ids": ids("Clips, die verschoben werden") }), &["reference", "clip_ids"]),
         tool("remove_silence", "Pausen (Stille) aus Clips herausschneiden; der Rest rückt zusammen. Ohne clip_ids alle Clips mit Ton. Gibt die entfernten Sekunden zurück.", json!({ "clip_ids": ids("Clips, optional"), "threshold_db": n("Schwelle in dBFS, Standard −40"), "min_silence": n("Mindestlänge einer Pause (s), Standard 0.6"), "padding": n("Ton, der an jeder Pause bleibt (s), Standard 0.12") }), &[]),
         tool("import_lut", "Farb-LUT (.cube) importieren; sie wird ein Effekt (Kennung „lut.<name>“, Regler „strength“ 0–100), der sich mit add_effect anhängen lässt.", json!({ "path": s("Pfad zur .cube-Datei") }), &["path"]),
         tool("add_marker", "Marker (z. B. Kapitel) setzen.", json!({ "time": n("Zeit (s)"), "label": s("Bezeichnung, optional") }), &["time"]),
@@ -138,7 +142,8 @@ pub fn project_summary(host: &Host) -> Value {
     json!({ "file": v.file, "unsaved": v.history.dirty, "undo": v.history.undo, "redo": v.history.redo,
         "format": { "width": p.settings.width, "height": p.settings.height, "fps": fr.num as f64 / fr.den as f64 },
         "duration": secs(p.timeline.duration()), "media": media, "tracks": tracks,
-        "markers": p.timeline.markers.iter().map(|m| json!({ "id": m.id, "time": secs(m.time), "label": m.label })).collect::<Vec<_>>(),
+        "markers": p.timeline.markers.iter().filter(|m| !m.beat).map(|m| json!({ "id": m.id, "time": secs(m.time), "label": m.label })).collect::<Vec<_>>(),
+        "beats": p.timeline.markers.iter().filter(|m| m.beat).count(),
         "note": "Videospuren: die erste liegt oben (deckt die anderen ab)." })
 }
 
@@ -344,6 +349,38 @@ pub fn call(host: &Arc<Host>, name: &str, a: &Value) -> Result<Reply, String> {
                 .map(|p| json!({ "id": p.id, "kind": p.kind, "name": p.name, "params": p.params.iter().map(|s| json!({ "name": s.id, "label": s.label })).collect::<Vec<_>>(), "ready": p.kind != PluginKind::Model || p.model_ready }))
                 .collect();
             Ok(text(json!(out), false))
+        }
+        "detect_scenes" => {
+            let id = arg_str(a, "clip_id")?.to_string();
+            let sens = arg_f64(a, "sensitivity").unwrap_or(0.5);
+            let cuts = crate::analysis::scene_cuts(&p, &id, sens)?;
+            let times: Vec<f64> = cuts.iter().map(|t| secs(*t)).collect();
+            if a.get("split").and_then(|v| v.as_bool()) == Some(true) {
+                if let (Some(e), _) = crate::analysis::scene_split_edit(&p, &[id], sens)? {
+                    host.edit(&e, None)?;
+                }
+                return Ok(text(json!({ "cuts": times, "split": true }), true));
+            }
+            Ok(text(json!({ "cuts": times }), false))
+        }
+        "detect_beats" => {
+            let b = crate::analysis::beats(&p, arg_str(a, "clip_id")?)?;
+            let first: Vec<f64> = b.times.iter().take(8).map(|t| secs(*t)).collect();
+            let n = b.times.len();
+            let set = a.get("set_markers").and_then(|v| v.as_bool()) == Some(true);
+            if set {
+                host.edit(&Edit::SetBeatMarkers { times: b.times }, None)?;
+            }
+            Ok(text(json!({ "bpm": (b.bpm * 10.0).round() / 10.0, "beats": n, "first": first, "markers_set": set }), set))
+        }
+        "clear_beat_markers" => edit(Edit::SetBeatMarkers { times: vec![] }),
+        "sync_audio" => {
+            let reference = arg_str(a, "reference")?;
+            let ids: Vec<String> = a.get("clip_ids").and_then(|v| v.as_array()).ok_or("„clip_ids“ fehlt")?.iter().filter_map(|x| x.as_str().map(String::from)).collect();
+            let (e, moved) = crate::analysis::sync_edit(&p, reference, &ids)?;
+            host.edit(&e, None)?;
+            let moved: Vec<Value> = moved.into_iter().map(|(id, s)| json!({ "clip_id": id, "shift": (s * 1000.0).round() / 1000.0 })).collect();
+            Ok(text(json!({ "moved": moved }), true))
         }
         "remove_silence" => {
             let ids: Vec<String> = match a.get("clip_ids").and_then(|v| v.as_array()) {

@@ -525,6 +525,9 @@ pub struct Marker {
     pub time: Time,
     #[serde(default)]
     pub label: String,
+    /// Taktschlag aus der Takt-Erkennung: nur zum Einrasten, kein Kapitel
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub beat: bool,
 }
 
 impl Timeline {
@@ -535,10 +538,11 @@ impl Timeline {
             if s >= 3600 { format!("{}:{:02}:{:02}", s / 3600, s / 60 % 60, s % 60) } else { format!("{}:{:02}", s / 60, s % 60) }
         };
         let mut lines = vec![];
-        if self.markers.first().is_none_or(|m| m.time.as_seconds_f64() >= 1.0) {
+        let chapters: Vec<&Marker> = self.markers.iter().filter(|m| !m.beat).collect();
+        if chapters.first().is_none_or(|m| m.time.as_seconds_f64() >= 1.0) {
             lines.push("0:00 Intro".to_string());
         }
-        for (k, m) in self.markers.iter().enumerate() {
+        for (k, m) in chapters.into_iter().enumerate() {
             let label = if m.label.trim().is_empty() { format!("Kapitel {}", k + 1) } else { m.label.trim().to_string() };
             lines.push(format!("{} {label}", fmt(m.time)));
         }
@@ -600,6 +604,8 @@ pub enum Edit {
     /// Marker verschieben oder umbenennen.
     SetMarker { id: String, time: Time, label: String },
     RemoveMarker { id: String },
+    /// Taktschläge als Marker setzen; ersetzt vorhandene Taktmarker (leere Liste = alle entfernen).
+    SetBeatMarkers { times: Vec<Time> },
     /// Bereiche (Timeline-Zeit) aus einem Clip herausschneiden; der Rest rückt zusammen, spätere
     /// Clips derselben Spur rücken nach (z. B. „Stille entfernen“).
     CutRanges { clip_id: String, ranges: Vec<(Time, Time)> },
@@ -693,6 +699,8 @@ impl Edit {
             Edit::AddMarker { .. } => "Marker setzen",
             Edit::SetMarker { .. } => "Marker ändern",
             Edit::RemoveMarker { .. } => "Marker entfernen",
+            Edit::SetBeatMarkers { times } if times.is_empty() => "Taktmarker entfernen",
+            Edit::SetBeatMarkers { .. } => "Taktmarker setzen",
             Edit::CutRanges { .. } => "Stellen herausschneiden",
             Edit::DeleteClips { .. } => "Clips löschen",
             Edit::SetParam { .. } => "Eigenschaft ändern",
@@ -1029,7 +1037,7 @@ impl Project {
             }
             Edit::AddMarker { time, label } => {
                 let id = self.new_id("mk");
-                self.timeline.markers.push(Marker { id, time: (*time).max(Time::ZERO), label: label.clone() });
+                self.timeline.markers.push(Marker { id, time: (*time).max(Time::ZERO), label: label.clone(), beat: false });
                 self.timeline.markers.sort_by_key(|m| m.time);
             }
             Edit::SetMarker { id, time, label } => {
@@ -1044,6 +1052,14 @@ impl Project {
                 if self.timeline.markers.len() == before {
                     return Err(EditError::UnknownClip(id.clone()));
                 }
+            }
+            Edit::SetBeatMarkers { times } => {
+                self.timeline.markers.retain(|m| !m.beat);
+                for t in times {
+                    let id = self.new_id("mk");
+                    self.timeline.markers.push(Marker { id, time: (*t).max(Time::ZERO), label: String::new(), beat: true });
+                }
+                self.timeline.markers.sort_by_key(|m| m.time);
             }
             Edit::CutRanges { clip_id, ranges } => {
                 let (ti, ci) = self.timeline.find_clip(clip_id).ok_or_else(|| EditError::UnknownClip(clip_id.clone()))?;

@@ -425,5 +425,13 @@
   "mixer.solo": "Solo: nur diese Spuren hören",
   "mixer.volume": "Pegel der Spur (Doppelklick: 0 dB)",
   "mixer.pan": "Links / rechts (Doppelklick: Mitte)",
-  "mixer.master": "Summe"
+  "mixer.master": "Summe",
+  "auto.scenes": "An Szenenwechseln teilen",
+  "auto.scenesSplit": "{n} Szenenwechsel geschnitten",
+  "auto.noScenes": "Keine Szenenwechsel gefunden",
+  "auto.beats": "Takt-Marker setzen",
+  "auto.beatsSet": "{bpm} BPM – {n} Taktmarker gesetzt (Clips rasten daran ein)",
+  "auto.sync": "Am Ton ausrichten",
+  "auto.synced": "{n} Clip(s) am Ton ausgerichtet",
+  "beats.clear": "Taktmarker entfernen"
 }

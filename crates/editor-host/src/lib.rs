@@ -5,6 +5,7 @@
 //! Meldungen an die Oberfläche laufen über [`Events`]; ihre Namen und Daten entsprechen den
 //! bisherigen Tauri-Ereignissen.
 
+pub mod analysis;
 pub mod audiotools;
 pub mod catalog;
 pub mod editor;

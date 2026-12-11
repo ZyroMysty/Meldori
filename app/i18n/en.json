@@ -425,5 +425,13 @@
   "mixer.solo": "Solo: hear only these tracks",
   "mixer.volume": "Track level (double-click: 0 dB)",
   "mixer.pan": "Left / right (double-click: center)",
-  "mixer.master": "Master"
+  "mixer.master": "Master",
+  "auto.scenes": "Split at scene changes",
+  "auto.scenesSplit": "Cut at {n} scene change(s)",
+  "auto.noScenes": "No scene changes found",
+  "auto.beats": "Set beat markers",
+  "auto.beatsSet": "{bpm} BPM – {n} beat markers set (clips snap to them)",
+  "auto.sync": "Sync by audio",
+  "auto.synced": "{n} clip(s) synced by audio",
+  "beats.clear": "Remove beat markers"
 }

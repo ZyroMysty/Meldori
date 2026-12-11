@@ -203,6 +203,36 @@ pub fn remove_silence(app: &mut MeldoriApp, ids: Vec<String>) {
     });
 }
 
+/// Videoclips an Szenenwechseln teilen.
+pub fn split_scenes(app: &mut MeldoriApp, ids: Vec<String>) {
+    app.run_background(move |host| match editor_host::analysis::scene_split_edit(&host.editor.project(), &ids, 0.5) {
+        Ok((Some(e), n)) => DialogDone::Edit(Box::new(e), Some(t("auto.scenesSplit").replace("{n}", &n.to_string()))),
+        Ok((None, _)) => DialogDone::Toast(t("auto.noScenes")),
+        Err(e) => DialogDone::Toast(e),
+    });
+}
+
+/// Taktschläge eines Musik-Clips als Marker (zum Einrasten beim Schneiden).
+pub fn beat_markers(app: &mut MeldoriApp, id: String) {
+    app.run_background(move |host| match editor_host::analysis::beats(&host.editor.project(), &id) {
+        Ok(b) => {
+            let msg = t("auto.beatsSet").replace("{bpm}", &format!("{:.0}", b.bpm)).replace("{n}", &b.times.len().to_string());
+            DialogDone::Edit(Box::new(Edit::SetBeatMarkers { times: b.times }), Some(msg))
+        }
+        Err(e) => DialogDone::Toast(e),
+    });
+}
+
+/// Clips am Ton ausrichten: der längste Clip bleibt liegen, die anderen werden verschoben.
+pub fn sync_audio(app: &mut MeldoriApp, ids: Vec<String>) {
+    let p = &app.view.project;
+    let Some(reference) = ids.iter().max_by_key(|id| p.timeline.clip(id).map_or(Time::ZERO, |c| c.duration())).cloned() else { return };
+    app.run_background(move |host| match editor_host::analysis::sync_edit(&host.editor.project(), &reference, &ids) {
+        Ok((e, moved)) => DialogDone::Edit(Box::new(e), Some(t("auto.synced").replace("{n}", &moved.len().to_string()))),
+        Err(e) => DialogDone::Toast(e),
+    });
+}
+
 /// Lautstärke-Keyframes auf den Musik-Clips: leiser, wo in anderen Clips gesprochen wird.
 pub fn duck_music(app: &mut MeldoriApp, music_ids: Vec<String>, o: DuckOptions) {
     let p = app.view.project.clone();

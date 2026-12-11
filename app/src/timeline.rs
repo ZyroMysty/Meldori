@@ -132,7 +132,7 @@ impl Timeline {
         if p.y >= self.canvas.top() + RULER_H {
             return None;
         }
-        app.view.project.timeline.markers.iter().find(|m| (self.x_of(m.time.0) - p.x).abs() <= 6.0).cloned()
+        app.view.project.timeline.markers.iter().filter(|m| !m.beat).find(|m| (self.x_of(m.time.0) - p.x).abs() <= 6.0).cloned()
     }
 
     fn x_of(&self, ticks: i64) -> f32 {
@@ -706,8 +706,9 @@ impl Timeline {
                 ];
             }
             let at = self.ticks_at(p.x);
-            let has_markers = !app.view.project.timeline.markers.is_empty();
-            return vec![
+            let has_markers = app.view.project.timeline.markers.iter().any(|m| !m.beat);
+            let has_beats = app.view.project.timeline.markers.iter().any(|m| m.beat);
+            let mut items = vec![
                 Item::act(t("menu.playheadHere"), move |a| a.seek(at as f64 / T)).icon("▾"),
                 Item::act(t("marker.addHere"), move |a| _ = a.edit(Edit::AddMarker { time: editor_core::time::Time(at), label: String::new() })).icon("⚑").key("M"),
                 Item::act(t("marker.copyChapters"), |a| a.copy_chapters()).icon("▶").disabled(!has_markers),
@@ -719,6 +720,10 @@ impl Timeline {
                 Item::act(t("menu.zoomIn"), |a| a.timeline.zoom(1.25)).key("+"),
                 Item::act(t("menu.zoomOut"), |a| a.timeline.zoom(0.8)).key("−"),
             ];
+            if has_beats {
+                items.insert(3, Item::act(t("beats.clear"), |a| _ = a.edit(Edit::SetBeatMarkers { times: vec![] })).icon("♪"));
+            }
+            return items;
         }
         let Ok(ti) = usize::try_from(self.track_at(p.y)) else {
             return vec![];
@@ -842,6 +847,13 @@ impl Timeline {
                 sub.push(Item::act(t("auto.loudness"), move |a| {
                     crate::automatik::match_loudness(a, a2)
                 }));
+                if audio.len() == 1 {
+                    let b = audio[0].clone();
+                    sub.push(Item::act(t("auto.beats"), move |a| crate::automatik::beat_markers(a, b)));
+                } else {
+                    let s = audio.clone();
+                    sub.push(Item::act(t("auto.sync"), move |a| crate::automatik::sync_audio(a, s)));
+                }
             }
             if video {
                 let (v1, v2) = (ids.clone(), ids.clone());
@@ -851,6 +863,8 @@ impl Timeline {
                 sub.push(Item::act(t("auto.blur"), move |a| {
                     crate::automatik::blur_background(a, Some(v2))
                 }));
+                let v3: Vec<String> = sel.iter().filter(|x| crate::automatik::has_video(p, x)).map(|x| x.id.clone()).collect();
+                sub.push(Item::act(t("auto.scenes"), move |a| crate::automatik::split_scenes(a, v3)));
             }
             let empty = sub.is_empty();
             items.push(Some(
@@ -1172,6 +1186,11 @@ impl Timeline {
                 continue;
             }
             let top = full.top();
+            if m.beat {
+                // Taktschlag: nur ein kurzer Strich im Lineal
+                g.line_segment([pos2(x, top + RULER_H - 7.0), pos2(x, top + RULER_H)], Stroke::new(1.0, rgba(255, 229, 189, 0.7)));
+                continue;
+            }
             g.line_segment([pos2(x, top + RULER_H), pos2(x, full.bottom())], Stroke::new(1.0, rgba(255, 229, 189, 0.25)));
             g.add(Shape::convex_polygon(vec![pos2(x, top + 13.0), pos2(x + 8.0, top + 17.5), pos2(x, top + 22.0)], CREAM, Stroke::NONE));
             g.line_segment([pos2(x, top + 13.0), pos2(x, top + RULER_H)], Stroke::new(1.5, CREAM));
