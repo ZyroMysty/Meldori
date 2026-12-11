@@ -62,6 +62,7 @@ pub fn tools() -> Value {
         tool("detach_audio", "Ton eines Video-Clips als eigenen Clip auf eine Audiospur legen; der Video-Clip wird stumm.", json!({ "clip_id": s("Video-Clip") }), &["clip_id"]),
         tool("delete_clips", "Clips löschen; mit ripple rücken nachfolgende Clips auf.", json!({ "clip_ids": ids("Clips"), "ripple": b("Lücke schließen") }), &["clip_ids"]),
         tool("set_property", "Eigenschaft eines Clips setzen: x, y (px, 0 = Mitte), scale (1 = eingepasst), rotation (°), opacity (0–1), volume (0–2), cropLeft/cropRight/cropTop/cropBottom (0–0.95). Ist die Eigenschaft animiert, entsteht bei at ein Keyframe.", json!({ "clip_id": s("Clip"), "property": s("Name"), "value": n("Wert"), "at": n("Zeit (s), optional") }), &["clip_id", "property", "value"]),
+        tool("set_keyframes", "Kurveneditor: alle Keyframes einer Eigenschaft ersetzen. keyframes = [{at: Timeline-Sekunde, value, easing: linear|easeIn|easeOut|easeInOut|hold}]; leere Liste entfernt die Animation.", json!({ "clip_id": s("Clip"), "property": s("Name wie bei set_property"), "keyframes": { "type": "array", "items": { "type": "object" }, "description": "Keyframes" } }), &["clip_id", "property", "keyframes"]),
         tool("add_keyframe", "Keyframe für eine Eigenschaft bei einer Zeit setzen (Wert wird zugleich gesetzt).", json!({ "clip_id": s("Clip"), "property": s("Name wie bei set_property"), "value": n("Wert"), "at": n("Zeit (s)") }), &["clip_id", "property", "value", "at"]),
         tool("set_speed", "Abspielgeschwindigkeit (0.1–10, 1 = normal).", json!({ "clip_id": s("Clip"), "speed": n("Faktor") }), &["clip_id", "speed"]),
         tool("set_track_mix", "Mischpult einer Spur: volume (0–2, 1 = 0 dB), pan (−1 links … 1 rechts), solo, muted. Nur angegebene Werte ändern sich.", json!({ "track_id": s("Spur"), "volume": n("Pegel 0–2"), "pan": n("−1 … 1"), "solo": b("Solo"), "muted": b("Stumm") }), &["track_id"]),
@@ -279,6 +280,24 @@ pub fn call(host: &Arc<Host>, name: &str, a: &Value) -> Result<Reply, String> {
             edit(Edit::DeleteClips { clip_ids: ids, ripple: a.get("ripple").and_then(|v| v.as_bool()).unwrap_or(false) })
         }
         "set_property" => edit(Edit::SetParam { clip_id: arg_str(a, "clip_id")?.into(), param: param_name(arg_str(a, "property")?)?, value: arg_f64(a, "value").ok_or("„value“ fehlt")?, at: at(a) }),
+        "set_keyframes" => {
+            use editor_core::anim::{Easing, Keyframe};
+            let id = arg_str(a, "clip_id")?;
+            let c = p.timeline.clip(id).ok_or("Unbekannter Clip")?;
+            let param = param_name(arg_str(a, "property")?)?;
+            let list = a.get("keyframes").and_then(|v| v.as_array()).ok_or("„keyframes“ fehlt")?;
+            let keyframes = list
+                .iter()
+                .map(|k| {
+                    let easing: Easing = match k.get("easing") {
+                        Some(e) => serde_json::from_value(e.clone()).map_err(|_| "Unbekannter Verlauf".to_string())?,
+                        None => Easing::Linear,
+                    };
+                    Ok(Keyframe { time: c.source_time(time(arg_f64(k, "at").ok_or("„at“ fehlt")?)), value: arg_f64(k, "value").ok_or("„value“ fehlt")?, easing })
+                })
+                .collect::<Result<Vec<_>, String>>()?;
+            edit(Edit::SetCurve { clip_id: id.into(), param, keyframes })
+        }
         "add_keyframe" => {
             let (id, param, t) = (arg_str(a, "clip_id")?.to_string(), param_name(arg_str(a, "property")?)?, at(a));
             p.timeline.clip(&id).ok_or("Unbekannter Clip")?;

@@ -442,5 +442,10 @@
   "ramp.remove": "Punkt entfernen",
   "ramp.addPoint": "Punkt am Abspielkopf",
   "ramp.addHint": "Fügt an der aktuellen Stelle einen Stützpunkt ein; dazwischen ändert sich das Tempo gleichmäßig",
-  "ramp.badge": "Rampe"
+  "ramp.badge": "Rampe",
+  "curve.title": "Kurveneditor",
+  "curve.hint": "Ziehen verschiebt · Umschalt: nur Wert · Doppelklick: neuer Keyframe · Rechtsklick: Verlauf",
+  "curve.delete": "Keyframe löschen",
+  "curve.empty": "Noch keine Keyframes – Doppelklick setzt den ersten",
+  "curve.open": "Kurveneditor öffnen"
 }

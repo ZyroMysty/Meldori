@@ -174,7 +174,7 @@ fn anim_badge(ui: &mut Ui) {
     resp.on_hover_text(t("inspector.animatedHint"));
 }
 
-fn easing_label(e: Easing) -> &'static str {
+pub(crate) fn easing_label(e: Easing) -> &'static str {
     match e {
         Easing::Linear => "linear",
         Easing::EaseIn => "easeIn",
@@ -183,7 +183,7 @@ fn easing_label(e: Easing) -> &'static str {
         Easing::Hold => "hold",
     }
 }
-const EASINGS: [Easing; 5] = [
+pub(crate) const EASINGS: [Easing; 5] = [
     Easing::Linear,
     Easing::EaseIn,
     Easing::EaseOut,
@@ -696,6 +696,9 @@ impl Inspector {
                             }
                         };
                         app.edit(e);
+                    }
+                    if Btn::small("📈").show(ui).on_hover_text(t("curve.open")).clicked() {
+                        app.curve = Some((c.id.clone(), row.name));
                     }
                 } else {
                     ui.add_space(20.0);

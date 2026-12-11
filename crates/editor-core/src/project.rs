@@ -381,7 +381,8 @@ impl ParamName {
         ParamName::CropBottom,
     ];
 
-    fn range(self) -> (f64, f64) {
+    /// Erlaubter Wertebereich.
+    pub fn range(self) -> (f64, f64) {
         match self {
             ParamName::X | ParamName::Y => (-100_000.0, 100_000.0),
             ParamName::Scale => (0.01, 20.0),
@@ -718,6 +719,8 @@ pub enum Edit {
     /// Alle Keyframes einer Eigenschaft ersetzen (Zeiten in Quellzeit), z. B. von der Automatik.
     /// Leere Liste = Keyframes entfernen, Wert bleibt `value`.
     SetKeyframes { clip_id: String, param: ParamName, value: f64, keyframes: Vec<Keyframe> },
+    /// Kurveneditor: alle Keyframes einer Eigenschaft ersetzen (Zeiten in Quellzeit).
+    SetCurve { clip_id: String, param: ParamName, keyframes: Vec<Keyframe> },
     /// Standbild bei `at` einfügen: Clip wird dort geteilt, dazwischen steht das Bild für
     /// `duration`; alles Spätere auf der Spur rückt nach hinten.
     InsertFreezeFrame { clip_id: String, at: Time, duration: Time },
@@ -813,6 +816,7 @@ impl Edit {
             Edit::Slip { .. } => "Inhalt verschieben",
             Edit::InsertFreezeFrame { .. } => "Standbild einfügen",
             Edit::SetKeyframes { .. } => "Automatik",
+            Edit::SetCurve { .. } => "Kurve bearbeiten",
             Edit::AddSubtitles { .. } => "Untertitel erstellen",
             Edit::ReplaceSource { reversed_from: Some(_), .. } => "Rückwärts",
             Edit::ReplaceSource { .. } => "Vorwärts",
@@ -1360,6 +1364,10 @@ impl Project {
                 p.keyframes = keyframes.iter().map(|k| Keyframe { value: k.value.clamp(lo, hi), ..*k }).collect();
                 p.keyframes.sort_by_key(|k| k.time);
                 p.keyframes.dedup_by_key(|k| k.time);
+            }
+            Edit::SetCurve { clip_id, param, keyframes } => {
+                let value = self.timeline.clip(clip_id).ok_or_else(|| EditError::UnknownClip(clip_id.clone()))?.props.get(*param).value;
+                self.apply_inner(&Edit::SetKeyframes { clip_id: clip_id.clone(), param: *param, value, keyframes: keyframes.clone() })?;
             }
             Edit::InsertFreezeFrame { clip_id, at, duration } => {
                 let (ti, ci) = self.timeline.find_clip(clip_id).ok_or_else(|| EditError::UnknownClip(clip_id.clone()))?;

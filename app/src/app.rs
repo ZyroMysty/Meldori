@@ -130,6 +130,8 @@ pub struct MeldoriApp {
     pub playing: bool,
     /// Messbild über der Vorschau (Profi-Modus).
     pub scope: Option<editor_host::scopes::Scope>,
+    /// Offener Kurveneditor: Clip und Eigenschaft
+    pub curve: Option<(String, editor_core::project::ParamName)>,
     /// J/K/L-Spulen: Geschwindigkeit (negativ = rückwärts, 0 = aus) und letzter Schritt.
     shuttle: (f64, Instant),
     pub side_tab: SideTab,
@@ -221,6 +223,7 @@ impl MeldoriApp {
             playhead: 0.0,
             playing: false,
             scope: None,
+            curve: None,
             shuttle: (0.0, Instant::now()),
             side_tab: SideTab::Media,
             preview: Preview::default(),
@@ -2400,6 +2403,9 @@ impl eframe::App for MeldoriApp {
         }
         if self.settings_open {
             crate::dialogs::settings_dialog(&ctx, self);
+        }
+        if self.curve.is_some() {
+            crate::curve::window(&ctx, self);
         }
         crate::automatik::dialogs(&ctx, self);
         crate::subtitles::dialogs(&ctx, self);

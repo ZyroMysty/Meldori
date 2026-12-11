@@ -11,6 +11,7 @@ mod instance;
 mod library;
 mod menu;
 mod mixer;
+mod curve;
 mod overview;
 mod plugins_ui;
 mod preview;

@@ -442,5 +442,10 @@
   "ramp.remove": "Remove point",
   "ramp.addPoint": "Point at playhead",
   "ramp.addHint": "Adds a point at the current position; speed changes smoothly in between",
-  "ramp.badge": "Ramp"
+  "ramp.badge": "Ramp",
+  "curve.title": "Curve editor",
+  "curve.hint": "Drag to move · Shift: value only · Double-click: new keyframe · Right-click: easing",
+  "curve.delete": "Delete keyframe",
+  "curve.empty": "No keyframes yet – double-click to add the first",
+  "curve.open": "Open curve editor"
 }
