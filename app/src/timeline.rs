@@ -867,7 +867,9 @@ impl Timeline {
                     crate::automatik::blur_background(a, Some(v2))
                 }));
                 let v3: Vec<String> = sel.iter().filter(|x| crate::automatik::has_video(p, x)).map(|x| x.id.clone()).collect();
+                let v4 = v3.clone();
                 sub.push(Item::act(t("auto.scenes"), move |a| crate::automatik::split_scenes(a, v3)));
+                sub.push(Item::act(t("auto.stabilize"), move |a| crate::automatik::stabilize(a, v4)));
             }
             let empty = sub.is_empty();
             items.push(Some(

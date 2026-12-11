@@ -34,6 +34,11 @@ const files = {
     '-filter_complex', 'testsrc2=s=320x180:r=30:d=2[a];color=c=0x8030c0:s=320x180:r=30:d=2,noise=alls=20:allf=t[b];mandelbrot=s=320x180:r=30,trim=duration=2[c];[a][b][c]concat=n=3:v=1:a=0[v]',
     '-map', '[v]', '-c:v', 'libopenh264', '-b:v', '1M', '-g', '30', '-pix_fmt', 'yuv420p',
   ],
+  // Wackelnde Kamera (bekannte Bewegung, für das Stabilisieren)
+  'shaky_4s.mp4': [
+    '-f', 'lavfi', '-i', "mandelbrot=s=400x260:r=30:start_scale=0.4:end_scale=0.4:outer=normalized_iteration_count,trim=duration=4,crop=320:180:x='40+20*sin(t*13)':y='40+15*sin(t*17+1)'",
+    '-c:v', 'libopenh264', '-b:v', '2M', '-g', '30', '-pix_fmt', 'yuv420p',
+  ],
   // Klicks mit 120 BPM, erster Schlag bei 0,1 s (für die Takt-Erkennung)
   'beats_120.wav': ['-f', 'lavfi', '-i', "aevalsrc='if(lt(mod(t+0.4\\,0.5)\\,0.03)\\,0.8*sin(2*PI*150*t)\\,0)+0.02*sin(2*PI*330*t)':s=48000:d=8"],
   // Nur Ton (WAV, 48 kHz Mono)

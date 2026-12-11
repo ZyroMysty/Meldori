@@ -453,5 +453,8 @@
   "proxy.none": "Proxy ist schon vorhanden",
   "proxy.done": "{n} Proxy-Datei(en) erstellt – die Vorschau nutzt sie jetzt",
   "settings.proxies": "Proxys für die Vorschau",
-  "settings.proxiesHint": "Kleine Kopien großer Videos machen Abspielen und Scrubben flüssiger. Der Export nimmt immer das Original."
+  "settings.proxiesHint": "Kleine Kopien großer Videos machen Abspielen und Scrubben flüssiger. Der Export nimmt immer das Original.",
+  "auto.stabilize": "Stabilisieren",
+  "auto.stabilizing": "Bewegung wird gemessen …",
+  "auto.stabilized": "{n} Clip(s) stabilisiert – Stärke und Zoom im Effekt anpassbar"
 }

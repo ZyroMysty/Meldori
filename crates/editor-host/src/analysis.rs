@@ -348,6 +348,220 @@ pub fn sync_edit(p: &Project, reference: &str, others: &[String]) -> Result<(Edi
     Ok((Edit::Batch { edits }, moved))
 }
 
+
+// ------------------------------------------------------------------ Stabilisieren
+
+/// Graustufenbild in fester Größe.
+struct Gray {
+    w: usize,
+    h: usize,
+    px: Vec<f32>,
+}
+
+impl Gray {
+    fn from_rgba(rgba: &[u8], sw: u32, sh: u32, w: usize, h: usize) -> Self {
+        let (sw, sh) = (sw as usize, sh as usize);
+        let mut px = vec![0f32; w * h];
+        for y in 0..h {
+            for x in 0..w {
+                // Mittelwert des Quellblocks
+                let (x0, x1) = (x * sw / w, ((x + 1) * sw / w).max(x * sw / w + 1));
+                let (y0, y1) = (y * sh / h, ((y + 1) * sh / h).max(y * sh / h + 1));
+                let mut acc = 0.0;
+                for yy in y0..y1.min(sh) {
+                    for xx in x0..x1.min(sw) {
+                        let i = (yy * sw + xx) * 4;
+                        acc += 0.299 * rgba[i] as f32 + 0.587 * rgba[i + 1] as f32 + 0.114 * rgba[i + 2] as f32;
+                    }
+                }
+                px[y * w + x] = acc / ((x1 - x0) * (y1 - y0)) as f32;
+            }
+        }
+        Gray { w, h, px }
+    }
+
+    fn half(&self) -> Gray {
+        let (w, h) = (self.w / 2, self.h / 2);
+        let px = (0..w * h)
+            .map(|i| {
+                let (x, y) = (i % w * 2, i / w * 2);
+                (self.px[y * self.w + x] + self.px[y * self.w + x + 1] + self.px[(y + 1) * self.w + x] + self.px[(y + 1) * self.w + x + 1]) / 4.0
+            })
+            .collect();
+        Gray { w, h, px }
+    }
+
+    /// Mittlere Abweichung, wenn `cur` um (dx, dy) gegen `self` verschoben ist.
+    fn sad(&self, cur: &Gray, dx: i32, dy: i32, margin: i32) -> f32 {
+        let (w, h) = (self.w as i32, self.h as i32);
+        let mut acc = 0.0;
+        let mut n = 0;
+        for y in margin..h - margin {
+            let py = y - dy;
+            for x in margin..w - margin {
+                let px = x - dx;
+                acc += (cur.px[(y * w + x) as usize] - self.px[(py * w + px) as usize]).abs();
+                n += 1;
+            }
+        }
+        acc / n.max(1) as f32
+    }
+}
+
+/// Verschiebung des Bildinhalts von `prev` nach `cur` (Pixel in voller Analysegröße).
+fn motion(prev: &Gray, cur: &Gray) -> (f64, f64) {
+    const R: i32 = 7;
+    let (pc, cc) = (prev.half(), cur.half());
+    let mut best = (0, 0, f32::MAX);
+    for dy in -R..=R {
+        for dx in -R..=R {
+            // leichte Vorliebe für wenig Bewegung: bei gleichförmigen Flächen nicht raten
+            let v = pc.sad(&cc, dx, dy, R + 1) + 0.05 * (dx.abs() + dy.abs()) as f32;
+            if v < best.2 {
+                best = (dx, dy, v);
+            }
+        }
+    }
+    // fein: ±1 um die doppelte grobe Lösung, dann Parabel für Bruchteile
+    let (cx, cy) = (best.0 * 2, best.1 * 2);
+    let m = 2 * R + 3;
+    let mut fine = (cx, cy, f32::MAX);
+    for dy in cy - 1..=cy + 1 {
+        for dx in cx - 1..=cx + 1 {
+            let v = prev.sad(cur, dx, dy, m);
+            if v < fine.2 {
+                fine = (dx, dy, v);
+            }
+        }
+    }
+    let sub = |a: f32, b: f32, c: f32| {
+        let d = a - 2.0 * b + c;
+        if d.abs() < 1e-6 { 0.0 } else { (0.5 * (a - c) / d).clamp(-0.5, 0.5) as f64 }
+    };
+    let (fx, fy, v) = fine;
+    let ox = sub(prev.sad(cur, fx - 1, fy, m), v, prev.sad(cur, fx + 1, fy, m));
+    let oy = sub(prev.sad(cur, fx, fy - 1, m), v, prev.sad(cur, fx, fy + 1, m));
+    (fx as f64 + ox, fy as f64 + oy)
+}
+
+/// Bewegung der Kamera: Inhaltsposition je Bild (Quellzeit, x, y als Anteil der Bildgröße).
+pub fn trajectory(p: &Project, clip_id: &str) -> Result<Vec<(Time, f64, f64)>, String> {
+    const W: usize = 192;
+    let (c, m) = clip_media(p, clip_id)?;
+    let v = m.info.video.as_ref().filter(|v| !v.still).ok_or("Clip hat kein bewegtes Bild")?;
+    let h = ((W as f64 * v.height as f64 / v.width as f64).round() as usize).max(32) & !1;
+    let mut dec = VideoDecoder::open(&m.path, 320, 320).map_err(|e| e.to_string())?;
+    let mut frame = dec.seek(c.source_in).map_err(|e| e.to_string())?;
+    let (mut prev, mut out, mut pos): (Option<Gray>, Vec<(Time, f64, f64)>, (f64, f64)) = (None, vec![], (0.0, 0.0));
+    loop {
+        let f = match frame.take() {
+            Some(f) => f,
+            None => match dec.next_frame().map_err(|e| e.to_string())? {
+                Some(f) => f,
+                None => break,
+            },
+        };
+        if f.pts >= c.source_out {
+            break;
+        }
+        let g = Gray::from_rgba(&f.rgba, f.width, f.height, W, h);
+        if let Some(pg) = &prev {
+            let (dx, dy) = motion(pg, &g);
+            pos = (pos.0 + dx / W as f64, pos.1 + dy / h as f64);
+        }
+        out.push((f.pts, pos.0, pos.1));
+        prev = Some(g);
+    }
+    if out.len() < 2 {
+        return Err("Clip zu kurz zum Stabilisieren".into());
+    }
+    Ok(out)
+}
+
+/// Keyframes ausdünnen (Douglas-Peucker): Punkte, die auf der Linie der Nachbarn liegen, fallen weg.
+fn simplify(pts: &[(Time, f64)], eps: f64) -> Vec<(Time, f64)> {
+    if pts.len() < 3 {
+        return pts.to_vec();
+    }
+    let mut keep = vec![false; pts.len()];
+    keep[0] = true;
+    keep[pts.len() - 1] = true;
+    let mut stack = vec![(0, pts.len() - 1)];
+    while let Some((a, b)) = stack.pop() {
+        let (ta, va) = (pts[a].0.0 as f64, pts[a].1);
+        let (tb, vb) = (pts[b].0.0 as f64, pts[b].1);
+        let mut worst = (0, 0.0);
+        for (i, (t, v)) in pts.iter().enumerate().take(b).skip(a + 1) {
+            let line = va + (vb - va) * (t.0 as f64 - ta) / (tb - ta).max(1.0);
+            let d = (v - line).abs();
+            if d > worst.1 {
+                worst = (i, d);
+            }
+        }
+        if worst.1 > eps {
+            keep[worst.0] = true;
+            stack.push((a, worst.0));
+            stack.push((worst.0, b));
+        }
+    }
+    pts.iter().zip(keep).filter(|(_, k)| *k).map(|(p, _)| *p).collect()
+}
+
+/// Parameter für den Effekt „Stabilisieren“: Ausgleich je Bild als Keyframes und ein Zoom,
+/// der die Ränder verdeckt. `smoothing` 0–1: wie ruhig das Ergebnis wird.
+pub fn stabilize_params(p: &Project, clip_id: &str, smoothing: f64) -> Result<editor_core::project::PluginParams, String> {
+    use editor_core::anim::{Keyframe, Param};
+    let tr = trajectory(p, clip_id)?;
+    let radius = (4.0 + smoothing.clamp(0.0, 1.0) * 36.0) as isize;
+    let n = tr.len() as isize;
+    // geglätteter Weg: gleitender Mittelwert (Gauß-gewichtet), an den Enden gespiegelt
+    let smooth = |k: usize, sel: fn(&(Time, f64, f64)) -> f64| -> f64 {
+        let (mut acc, mut wsum) = (0.0, 0.0);
+        for o in -radius..=radius {
+            let mut i = k as isize + o;
+            if i < 0 {
+                i = -i;
+            }
+            if i >= n {
+                i = 2 * (n - 1) - i;
+            }
+            let i = i.clamp(0, n - 1) as usize;
+            let w = (-(o as f64).powi(2) / (2.0 * (radius as f64 / 2.0).powi(2))).exp();
+            acc += sel(&tr[i]) * w;
+            wsum += w;
+        }
+        acc / wsum
+    };
+    let sx: Vec<(Time, f64)> = tr.iter().enumerate().map(|(k, t)| (t.0, t.1 - smooth(k, |x| x.1))).collect();
+    let sy: Vec<(Time, f64)> = tr.iter().enumerate().map(|(k, t)| (t.0, t.2 - smooth(k, |x| x.2))).collect();
+    let max = sx.iter().chain(&sy).fold(0f64, |m, (_, v)| m.max(v.abs()));
+    let zoom = (1.0 + 2.0 * max + 0.01).clamp(1.0, 1.5);
+    let curve = |pts: &[(Time, f64)]| {
+        let kf: Vec<Keyframe> = simplify(pts, 0.0004).into_iter().map(|(time, value)| Keyframe { time, value: value.clamp(-0.5, 0.5), easing: Default::default() }).collect();
+        vec![Param { value: 0.0, keyframes: kf }]
+    };
+    let mut params = editor_core::project::PluginParams::new();
+    params.insert("shift_x".into(), curve(&sx));
+    params.insert("shift_y".into(), curve(&sy));
+    params.insert("zoom".into(), vec![Param::constant((zoom * 1000.0).round() / 1000.0)]);
+    Ok(params)
+}
+
+/// Bearbeitung „Stabilisieren“ für einen Clip (ersetzt eine frühere Stabilisierung).
+pub fn stabilize_edit(p: &Project, clip_id: &str, smoothing: f64, plugin_version: &str) -> Result<Edit, String> {
+    let params = stabilize_params(p, clip_id, smoothing)?;
+    Ok(Edit::AddEffectAnimated { clip_id: clip_id.into(), plugin_id: STABILIZE.into(), plugin_version: plugin_version.into(), params })
+}
+
+/// Clip stabilisieren (blockiert: analysiert jedes Bild).
+pub fn stabilize(host: &crate::Host, clip_id: &str, smoothing: f64) -> Result<Edit, String> {
+    let version = host.plugins.registry.read().unwrap().get(STABILIZE).map(|p| p.manifest.version.clone()).ok_or("Effekt „Stabilisieren“ fehlt")?;
+    stabilize_edit(&host.editor.project(), clip_id, smoothing, &version)
+}
+
+/// Plugin-ID des Effekts „Stabilisieren“.
+pub const STABILIZE: &str = "meldori.stabilize";
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -414,5 +628,61 @@ mod tests {
         p.apply(&e).unwrap();
         let s = p.timeline.clip(&ids[1]).unwrap().start.as_seconds_f64();
         assert!((s - 1.3).abs() < 0.02, "{s}");
+    }
+
+    #[test]
+    fn measures_camera_shake_and_builds_stabilizer() {
+        let (p, ids) = project_with("shaky_4s.mp4", 1);
+        let tr = trajectory(&p, &ids[0]).unwrap();
+        // Bekannte Bewegung: Ausschnitt x = 40 + 20·sin(13t) von 400 px → Inhalt wandert entgegen
+        let mut err: f64 = 0.0;
+        for (t, x, y) in &tr {
+            let s = t.as_seconds_f64();
+            let ex = -(20.0 * (13.0 * s).sin()) / 320.0;
+            let ey = -(15.0 * (17.0 * s + 1.0).sin() - 15.0 * 1f64.sin()) / 180.0;
+            err = err.max((x - ex).abs()).max((y - ey).abs());
+        }
+        assert!(err < 0.03, "Abweichung {err}");
+        let params = stabilize_params(&p, &ids[0], 0.5).unwrap();
+        let kx = &params["shift_x"][0].keyframes;
+        assert!(kx.len() > 10 && kx.len() <= tr.len(), "{}", kx.len());
+        let zoom = params["zoom"][0].value;
+        assert!(zoom > 1.05 && zoom < 1.5, "{zoom}");
+        let mut p2 = p.clone();
+        p2.apply(&stabilize_edit(&p, &ids[0], 0.5, "1.0.0").unwrap()).unwrap();
+        p2.apply(&stabilize_edit(&p, &ids[0], 0.8, "1.0.0").unwrap()).unwrap();
+        assert_eq!(p2.timeline.clip(&ids[0]).unwrap().effects.len(), 1, "ersetzt statt doppelt");
+    }
+
+    #[test]
+    fn stabilized_render_shakes_less() {
+        use editor_plugins::{Origin, Registry, builtin_dir_in_repo};
+        use std::sync::{Arc, RwLock};
+        let (p, ids) = project_with("shaky_4s.mp4", 1);
+        let plugins: editor_media::timeline::SharedPlugins = Arc::new(RwLock::new(Registry::load(&[(builtin_dir_in_repo(), Origin::Builtin)])));
+        let mut stab = p.clone();
+        stab.apply(&stabilize_edit(&p, &ids[0], 1.0, "1.0.0").unwrap()).unwrap();
+        // Bewegung zwischen aufeinanderfolgenden Bildern, aufsummiert
+        let shake = |proj: &Project| -> f64 {
+            use editor_media::source::VideoSource;
+            let shared = Arc::new(RwLock::new(Arc::new(proj.clone())));
+            let mut v = editor_media::timeline::TimelineVideo::with_size(shared, plugins.clone(), 320, 180);
+            let mut prev: Option<Gray> = None;
+            let mut sum = 0.0;
+            let mut f = v.seek(Time::from_seconds_f64(10.0 / 30.0)).unwrap();
+            for _ in 0..40 {
+                let fr = f.take().unwrap();
+                let g = Gray::from_rgba(&fr.rgba, fr.width, fr.height, 192, 108);
+                if let Some(pg) = &prev {
+                    let (dx, dy) = motion(pg, &g);
+                    sum += dx.abs() + dy.abs();
+                }
+                prev = Some(g);
+                f = v.next_frame().unwrap();
+            }
+            sum
+        };
+        let (raw, calm) = (shake(&p), shake(&stab));
+        assert!(calm < raw * 0.4, "vorher {raw:.1}, nachher {calm:.1}");
     }
 }

@@ -212,6 +212,22 @@ pub fn split_scenes(app: &mut MeldoriApp, ids: Vec<String>) {
     });
 }
 
+/// Wackelnde Aufnahmen beruhigen (Effekt „Stabilisieren“ mit Keyframes).
+pub fn stabilize(app: &mut MeldoriApp, ids: Vec<String>) {
+    app.toast_ok(t("auto.stabilizing"));
+    app.run_background(move |host| {
+        let mut edits = vec![];
+        for id in &ids {
+            match editor_host::analysis::stabilize(&host, id, 0.5) {
+                Ok(e) => edits.push(e),
+                Err(e) => return DialogDone::Toast(e),
+            }
+        }
+        let n = edits.len();
+        DialogDone::Edit(Box::new(Edit::Batch { edits }), Some(t("auto.stabilized").replace("{n}", &n.to_string())))
+    });
+}
+
 /// Taktschläge eines Musik-Clips als Marker (zum Einrasten beim Schneiden).
 pub fn beat_markers(app: &mut MeldoriApp, id: String) {
     app.run_background(move |host| match editor_host::analysis::beats(&host.editor.project(), &id) {

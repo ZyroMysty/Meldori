@@ -812,7 +812,7 @@ mod tests {
             assert_ne!(out, plain, "{slug} verändert das Bild nicht");
             checked += 1;
         }
-        assert_eq!(checked, 15);
+        assert_eq!(checked, 16);
         assert!(c.rejected.is_empty(), "{:?}", c.rejected);
     }
 

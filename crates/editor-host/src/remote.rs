@@ -82,6 +82,7 @@ pub fn tools() -> Value {
         tool("sync_audio", "Clips am Ton ausrichten (z. B. zweite Kamera zum Mikrofon): verschiebt clip_ids so, dass ihr Ton zur Referenz passt.", json!({ "reference": s("Clip, der liegen bleibt"), "clip_ids": ids("Clips, die verschoben werden") }), &["reference", "clip_ids"]),
         tool("create_proxies", "Proxy-Dateien (960×540 H.264) für Videos erzeugen; die Vorschau nutzt sie, der Export immer das Original. Ohne media_ids alle Videos. Blockiert bis fertig.", json!({ "media_ids": ids("Medien, optional") }), &[]),
         tool("set_use_proxies", "Vorschau mit vorhandenen Proxys (true) oder mit den Originalen (false).", json!({ "on": b("Proxys nutzen") }), &["on"]),
+        tool("stabilize", "Wackelnde Aufnahme beruhigen: misst die Kamerabewegung und legt den Effekt „Stabilisieren“ mit Ausgleichs-Keyframes und passendem Zoom an (ersetzt eine frühere Stabilisierung). Blockiert während der Analyse.", json!({ "clip_id": s("Videoclip"), "smoothing": n("0–1, Standard 0.5: höher = ruhiger") }), &["clip_id"]),
         tool("remove_silence", "Pausen (Stille) aus Clips herausschneiden; der Rest rückt zusammen. Ohne clip_ids alle Clips mit Ton. Gibt die entfernten Sekunden zurück.", json!({ "clip_ids": ids("Clips, optional"), "threshold_db": n("Schwelle in dBFS, Standard −40"), "min_silence": n("Mindestlänge einer Pause (s), Standard 0.6"), "padding": n("Ton, der an jeder Pause bleibt (s), Standard 0.12") }), &[]),
         tool("import_lut", "Farb-LUT (.cube) importieren; sie wird ein Effekt (Kennung „lut.<name>“, Regler „strength“ 0–100), der sich mit add_effect anhängen lässt.", json!({ "path": s("Pfad zur .cube-Datei") }), &["path"]),
         tool("add_marker", "Marker (z. B. Kapitel) setzen.", json!({ "time": n("Zeit (s)"), "label": s("Bezeichnung, optional") }), &["time"]),
@@ -436,6 +437,16 @@ pub fn call(host: &Arc<Host>, name: &str, a: &Value) -> Result<Reply, String> {
             st.use_proxies = a.get("on").and_then(|v| v.as_bool()).ok_or("„on“ fehlt")?;
             host.settings_set(st)?;
             Ok(text(json!({ "ok": true, "use_proxies": host.settings.get().use_proxies }), false))
+        }
+        "stabilize" => {
+            let id = arg_str(a, "clip_id")?;
+            let e = crate::analysis::stabilize(host, id, arg_f64(a, "smoothing").unwrap_or(0.5))?;
+            host.edit(&e, None)?;
+            let c = host.editor.project().timeline.clip(id).cloned().ok_or("Unbekannter Clip")?;
+            let fx = c.effects.iter().find(|f| f.plugin_id == crate::analysis::STABILIZE).ok_or("Effekt fehlt")?;
+            let kf = fx.params.get("shift_x").and_then(|v| v.first()).map_or(0, |p| p.keyframes.len());
+            let zoom = fx.params.get("zoom").and_then(|v| v.first()).map_or(1.0, |p| p.value);
+            Ok(text(json!({ "ok": true, "effect_id": fx.id, "keyframes": kf, "zoom": zoom }), true))
         }
         "remove_silence" => {
             let ids: Vec<String> = match a.get("clip_ids").and_then(|v| v.as_array()) {

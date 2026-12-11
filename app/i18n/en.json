@@ -453,5 +453,8 @@
   "proxy.none": "Proxy already exists",
   "proxy.done": "{n} proxy file(s) created – the preview uses them now",
   "settings.proxies": "Proxies for the preview",
-  "settings.proxiesHint": "Small copies of large videos make playback and scrubbing smoother. Export always uses the original."
+  "settings.proxiesHint": "Small copies of large videos make playback and scrubbing smoother. Export always uses the original.",
+  "auto.stabilize": "Stabilize",
+  "auto.stabilizing": "Measuring camera motion …",
+  "auto.stabilized": "{n} clip(s) stabilized – adjust zoom in the effect"
 }

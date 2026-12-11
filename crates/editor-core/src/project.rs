@@ -760,6 +760,9 @@ pub enum Edit {
     RemoveTrack { track_id: String },
     /// Effekt anhängen (oder an `index` einfügen). `params` sind die Startwerte (Standardwerte des Plugins).
     AddEffect { clip_id: String, plugin_id: String, plugin_version: String, params: BTreeMap<String, Vec<f64>>, index: Option<usize> },
+    /// Effekt mit fertig animierten Parametern anhängen (z. B. Stabilisieren); ersetzt einen
+    /// vorhandenen Effekt desselben Plugins.
+    AddEffectAnimated { clip_id: String, plugin_id: String, plugin_version: String, params: PluginParams },
     RemoveEffect { clip_id: String, effect_id: String },
     MoveEffect { clip_id: String, effect_id: String, index: usize },
     SetEffectEnabled { clip_id: String, effect_id: String, enabled: bool },
@@ -824,6 +827,7 @@ impl Edit {
             Edit::AddTrack { .. } => "Spur hinzufügen",
             Edit::RemoveTrack { .. } => "Spur entfernen",
             Edit::AddEffect { .. } => "Effekt hinzufügen",
+            Edit::AddEffectAnimated { .. } => "Effekt hinzufügen",
             Edit::RemoveEffect { .. } => "Effekt entfernen",
             Edit::MoveEffect { .. } => "Effekt verschieben",
             Edit::SetEffectEnabled { .. } => "Effekt ein/aus",
@@ -1589,6 +1593,18 @@ impl Project {
                 let fx = EffectInstance { id, plugin_id: plugin_id.clone(), plugin_version: plugin_version.clone(), enabled: true, params: constant_params(params) };
                 let i = index.unwrap_or(c.effects.len()).min(c.effects.len());
                 c.effects.insert(i, fx);
+            }
+            Edit::AddEffectAnimated { clip_id, plugin_id, plugin_version, params } => {
+                if params.values().flatten().any(|p| !p.value.is_finite() || p.keyframes.iter().any(|k| !k.value.is_finite())) {
+                    return Err(EditError::InvalidValue);
+                }
+                let id = self.new_id("e");
+                let c = self.clip_mut(clip_id)?;
+                let fx = EffectInstance { id, plugin_id: plugin_id.clone(), plugin_version: plugin_version.clone(), enabled: true, params: params.clone() };
+                match c.effects.iter().position(|e| e.plugin_id == *plugin_id) {
+                    Some(i) => c.effects[i] = EffectInstance { id: c.effects[i].id.clone(), ..fx },
+                    None => c.effects.push(fx),
+                }
             }
             Edit::RemoveEffect { clip_id, effect_id } => {
                 let c = self.clip_mut(clip_id)?;
