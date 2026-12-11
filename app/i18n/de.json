@@ -447,5 +447,11 @@
   "curve.hint": "Ziehen verschiebt · Umschalt: nur Wert · Doppelklick: neuer Keyframe · Rechtsklick: Verlauf",
   "curve.delete": "Keyframe löschen",
   "curve.empty": "Noch keine Keyframes – Doppelklick setzt den ersten",
-  "curve.open": "Kurveneditor öffnen"
+  "curve.open": "Kurveneditor öffnen",
+  "proxy.create": "Proxy erstellen (flüssigere Vorschau)",
+  "proxy.started": "Proxy wird erstellt …",
+  "proxy.none": "Proxy ist schon vorhanden",
+  "proxy.done": "{n} Proxy-Datei(en) erstellt – die Vorschau nutzt sie jetzt",
+  "settings.proxies": "Proxys für die Vorschau",
+  "settings.proxiesHint": "Kleine Kopien großer Videos machen Abspielen und Scrubben flüssiger. Der Export nimmt immer das Original."
 }

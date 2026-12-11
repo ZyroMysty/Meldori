@@ -447,5 +447,11 @@
   "curve.hint": "Drag to move · Shift: value only · Double-click: new keyframe · Right-click: easing",
   "curve.delete": "Delete keyframe",
   "curve.empty": "No keyframes yet – double-click to add the first",
-  "curve.open": "Open curve editor"
+  "curve.open": "Open curve editor",
+  "proxy.create": "Create proxy (smoother preview)",
+  "proxy.started": "Creating proxy …",
+  "proxy.none": "Proxy already exists",
+  "proxy.done": "{n} proxy file(s) created – the preview uses them now",
+  "settings.proxies": "Proxies for the preview",
+  "settings.proxiesHint": "Small copies of large videos make playback and scrubbing smoother. Export always uses the original."
 }

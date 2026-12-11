@@ -104,6 +104,8 @@ impl Host {
         let catalog = catalog::Catalog::init(&paths);
         let plugins = plugins::Plugins::load(&paths);
         let settings = settings::Settings::load(&paths);
+        editor_media::proxy::configure(paths.cache.join("proxies"));
+        editor_media::proxy::set_enabled(settings.get().use_proxies);
         let playback = playback::Playback::new(plugins.registry.clone(), audio);
         playback.set_quality(settings.get().preview_quality);
         let host = Arc::new(Self {

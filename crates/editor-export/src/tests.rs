@@ -213,3 +213,28 @@ fn alpha_export_keeps_background_transparent() {
     s.alpha = true;
     assert!(matches!(export(p, plugins(), &s, &AtomicBool::new(false), |_| {}), Err(ExportError::Incompatible(..))));
 }
+
+#[test]
+fn proxy_is_small_and_frame_accurate() {
+    let src = media("h264_1080p30_aac.mp4");
+    let info = probe(&src).unwrap();
+    let dest = out("proxy_test.mp4");
+    let _ = std::fs::remove_file(&dest);
+    let v = info.video.as_ref().unwrap();
+    proxy::make_proxy(&src, &dest, v.frame_rate, info.duration, &AtomicBool::new(false), |_| {}).unwrap();
+    let pi = probe(&dest).unwrap();
+    let pv = pi.video.as_ref().unwrap();
+    assert_eq!((pv.width, pv.height), (960, 540));
+    assert!((pi.duration.as_seconds_f64() - info.duration.as_seconds_f64()).abs() < 0.1, "{:?}", pi.duration);
+    assert!(std::fs::metadata(&dest).unwrap().len() < std::fs::metadata(&src).unwrap().len());
+    // gleiches Bild zur gleichen Zeit (testsrc2 zeigt einen Zähler, der sich jedes Bild ändert)
+    let frame = |p: &Path, t: f64| VideoDecoder::open(p, 320, 180).unwrap().seek(secs(t)).unwrap().unwrap();
+    for t in [1.0, 6.5] {
+        let (a, b) = (frame(&src, t), frame(&dest, t));
+        let diff = a.rgba.iter().zip(&b.rgba).map(|(x, y)| (*x as i32 - *y as i32).abs() as f64).sum::<f64>() / a.rgba.len() as f64;
+        let other = frame(&src, t + 0.1);
+        let diff_other = a.rgba.iter().zip(&other.rgba).map(|(x, y)| (*x as i32 - *y as i32).abs() as f64).sum::<f64>() / a.rgba.len() as f64;
+        assert!(diff < diff_other, "t={t}: {diff} vs Nachbarbild {diff_other}");
+    }
+    let _ = std::fs::remove_file(&dest);
+}

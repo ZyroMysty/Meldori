@@ -730,6 +730,16 @@ pub fn settings_dialog(ctx: &egui::Context, app: &mut MeldoriApp) {
                 }
                 muted(ui, t("settings.previewHint"), 12.0);
             });
+            if s.pro_mode {
+                ui.horizontal(|ui| {
+                    ui.checkbox(&mut s.use_proxies, "");
+                    ui.vertical(|ui| {
+                        ui.spacing_mut().item_spacing.y = 2.0;
+                        ui.label(RichText::new(t("settings.proxies")).font(theme::font(13.0)));
+                        muted(ui, t("settings.proxiesHint"), 12.0);
+                    });
+                });
+            }
             field(ui, &t("settings.autosave"), |ui| {
                 let vals = [0u64, 15, 30, 60, 120, 300];
                 let opts: Vec<String> = vals

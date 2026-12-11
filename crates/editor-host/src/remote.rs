@@ -80,6 +80,8 @@ pub fn tools() -> Value {
         tool("detect_beats", "Tempo (BPM) und Taktschläge eines Musik-Clips erkennen; mit set_markers=true als Taktmarker setzen (Clips rasten daran ein, keine Kapitel).", json!({ "clip_id": s("Clip"), "set_markers": b("Taktmarker setzen (ersetzt vorhandene)") }), &["clip_id"]),
         tool("clear_beat_markers", "Alle Taktmarker entfernen.", json!({}), &[]),
         tool("sync_audio", "Clips am Ton ausrichten (z. B. zweite Kamera zum Mikrofon): verschiebt clip_ids so, dass ihr Ton zur Referenz passt.", json!({ "reference": s("Clip, der liegen bleibt"), "clip_ids": ids("Clips, die verschoben werden") }), &["reference", "clip_ids"]),
+        tool("create_proxies", "Proxy-Dateien (960×540 H.264) für Videos erzeugen; die Vorschau nutzt sie, der Export immer das Original. Ohne media_ids alle Videos. Blockiert bis fertig.", json!({ "media_ids": ids("Medien, optional") }), &[]),
+        tool("set_use_proxies", "Vorschau mit vorhandenen Proxys (true) oder mit den Originalen (false).", json!({ "on": b("Proxys nutzen") }), &["on"]),
         tool("remove_silence", "Pausen (Stille) aus Clips herausschneiden; der Rest rückt zusammen. Ohne clip_ids alle Clips mit Ton. Gibt die entfernten Sekunden zurück.", json!({ "clip_ids": ids("Clips, optional"), "threshold_db": n("Schwelle in dBFS, Standard −40"), "min_silence": n("Mindestlänge einer Pause (s), Standard 0.6"), "padding": n("Ton, der an jeder Pause bleibt (s), Standard 0.12") }), &[]),
         tool("import_lut", "Farb-LUT (.cube) importieren; sie wird ein Effekt (Kennung „lut.<name>“, Regler „strength“ 0–100), der sich mit add_effect anhängen lässt.", json!({ "path": s("Pfad zur .cube-Datei") }), &["path"]),
         tool("add_marker", "Marker (z. B. Kapitel) setzen.", json!({ "time": n("Zeit (s)"), "label": s("Bezeichnung, optional") }), &["time"]),
@@ -422,6 +424,18 @@ pub fn call(host: &Arc<Host>, name: &str, a: &Value) -> Result<Reply, String> {
             host.edit(&e, None)?;
             let moved: Vec<Value> = moved.into_iter().map(|(id, s)| json!({ "clip_id": id, "shift": (s * 1000.0).round() / 1000.0 })).collect();
             Ok(text(json!({ "moved": moved }), true))
+        }
+        "create_proxies" => {
+            let ids: Option<Vec<String>> = a.get("media_ids").and_then(|v| v.as_array()).map(|v| v.iter().filter_map(|x| x.as_str().map(String::from)).collect());
+            let created = host.create_proxies(ids, |_, _, _| {})?;
+            let (ready, videos) = host.proxy_status();
+            Ok(text(json!({ "created": created, "ready": ready, "videos": videos }), false))
+        }
+        "set_use_proxies" => {
+            let mut st = host.settings.get();
+            st.use_proxies = a.get("on").and_then(|v| v.as_bool()).ok_or("„on“ fehlt")?;
+            host.settings_set(st)?;
+            Ok(text(json!({ "ok": true, "use_proxies": host.settings.get().use_proxies }), false))
         }
         "remove_silence" => {
             let ids: Vec<String> = match a.get("clip_ids").and_then(|v| v.as_array()) {

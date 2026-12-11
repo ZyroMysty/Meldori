@@ -465,6 +465,16 @@ impl MeldoriApp {
     /// Dialog in eigenem Thread öffnen: die Oberfläche läuft weiter (ein blockierender Dialog
     /// mitten im Zeichnen lässt egui den nächsten Mausdruck verlieren). Ergebnis über [`Self::poll`].
     /// Längere Arbeit (Messen) im Hintergrund; das Ergebnis kommt wie ein Dialog zurück.
+    /// Proxy-Dateien im Hintergrund erzeugen (`None` = alle Videos).
+    pub fn create_proxies(&mut self, ids: Option<Vec<String>>) {
+        self.toast_ok(t("proxy.started"));
+        self.run_background(move |host| match host.create_proxies(ids, |_, _, _| {}) {
+            Ok(0) => DialogDone::Toast(t("proxy.none")),
+            Ok(n) => DialogDone::Toast(t("proxy.done").replace("{n}", &n.to_string())),
+            Err(e) => DialogDone::Toast(e),
+        });
+    }
+
     pub fn run_background(&mut self, f: impl FnOnce(Arc<Host>) -> DialogDone + Send + 'static) {
         self.auto_ui.busy = true;
         let (host, tx, ctx) = (self.host.clone(), self.dialog_tx.clone(), self.ctx.clone());
@@ -2131,6 +2141,13 @@ impl MeldoriApp {
                 .icon("▾")
                 .disabled(a.missing),
                 Item::Sep,
+                {
+                    let id4 = a.id.clone();
+                    let video = a.info.video.as_ref().is_some_and(|v| !v.still);
+                    Item::act(t("proxy.create"), move |s| s.create_proxies(Some(vec![id4.clone()])))
+                        .icon("⚡")
+                        .disabled(a.missing || !video)
+                },
                 Item::act(t("menu.reveal"), move |_| crate::timeline::reveal(&path))
                     .icon("📁")
                     .disabled(a.missing),

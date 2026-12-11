@@ -5,6 +5,7 @@
 //! nicht öffnen lässt, wird übersprungen. Es werden nur LGPL-/BSD-Encoder verwendet (PLAN.md Abschnitt 2).
 
 pub mod loudness;
+pub mod proxy;
 pub mod reverse;
 
 use editor_core::project::Project;

@@ -81,7 +81,7 @@ pub fn timeline_player(
     let pv = project.clone();
     let plugins_audio = plugins.clone();
     let video: crate::source::VideoFactory =
-        Box::new(move || Ok(Box::new(TimelineVideo::new(pv, plugins, max_w, max_h).with_geometry(geometry).with_decoder_threads(crate::decode::PREVIEW_THREADS)) as Box<dyn VideoSource>));
+        Box::new(move || Ok(Box::new(TimelineVideo::new(pv, plugins, max_w, max_h).with_geometry(geometry).with_decoder_threads(crate::decode::PREVIEW_THREADS).with_proxies()) as Box<dyn VideoSource>));
     let audio: crate::source::AudioFactory =
         Box::new(move |rate| Ok(Box::new(TimelineAudio::new(project, plugins_audio, rate).with_meters()) as Box<dyn AudioSource>));
     crate::player::Player::from_sources(duration, Some(video), Some(audio), audio_out, start)
@@ -180,6 +180,8 @@ pub struct TimelineVideo {
     aex_frames: HashMap<String, (Vec<u8>, u32, u32)>,
     wasm_frames: HashMap<String, Vec<u8>>,
     transparent: bool,
+    /// Vorschau: Proxy-Dateien statt der Originale öffnen
+    proxies: bool,
 }
 
 /// Was auf einer Spur zu sehen ist: ein Clip oder ein Übergang zwischen zwei Clips.
@@ -252,6 +254,12 @@ impl TimelineVideo {
         self
     }
 
+    /// Vorhandene Proxy-Dateien nutzen (nur Vorschau, nie Export).
+    pub fn with_proxies(mut self) -> Self {
+        self.proxies = true;
+        self
+    }
+
     pub fn with_geometry(mut self, g: SharedGeometry) -> Self {
         self.geometry = Some(g);
         self
@@ -286,6 +294,7 @@ impl TimelineVideo {
             wasm_frames: HashMap::new(),
             geometry: None,
             transparent: false,
+            proxies: false,
         }
     }
 
@@ -309,7 +318,8 @@ impl TimelineVideo {
     fn ensure_decoder(&mut self, clip: &Clip, t: Time) -> Result<(), DecodeError> {
         let Some(media) = self.project.media(&clip.media_id).filter(|m| !m.missing) else { return Ok(()) };
         if !self.clips.contains_key(&clip.id) {
-            let dec = VideoDecoder::open_with_threads(&media.path, self.width, self.height, self.decoder_threads)?;
+            let path = if self.proxies { crate::proxy::preview_path(&media.path) } else { media.path.clone() };
+            let dec = VideoDecoder::open_with_threads(&path, self.width, self.height, self.decoder_threads)?;
             self.clips.insert(clip.id.clone(), ClipVideo::new(dec, media.info.is_still()));
         }
         let src = self.clamped_source(clip, t);
