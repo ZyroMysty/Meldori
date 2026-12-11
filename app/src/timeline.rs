@@ -1329,7 +1329,6 @@ impl Timeline {
             && let Some(strip) = ov.strip(m)
         {
             let tw = (h * strip.w as f32 / strip.h as f32).round().max(16.0);
-            let [tex_w, _] = strip.tex.resolution().map(|v| v as f32);
             let still = m.info.video.as_ref().is_some_and(|v| v.still);
             let mut tx = x0 - (x0 - x) % tw;
             while tx < x1 {
@@ -1338,10 +1337,13 @@ impl Timeline {
                 } else {
                     frame_index(&strip.times, src_at(tx))
                 };
-                let u0 = i as f32 * strip.w as f32 / tex_w;
-                let u1 = (i + 1) as f32 * strip.w as f32 / tex_w;
+                let tile = &strip.tiles[(i / strip.per_tile).min(strip.tiles.len() - 1)];
+                let local = i % strip.per_tile;
+                let tex_w = tile.resolution()[0] as f32;
+                let u0 = local as f32 * strip.w as f32 / tex_w;
+                let u1 = (local + 1) as f32 * strip.w as f32 / tex_w;
                 gc.image(
-                    strip.tex.id(),
+                    tile.id(),
                     Rect::from_min_size(pos2(tx, y), vec2(tw, h)),
                     Rect::from_min_max(pos2(u0, 0.0), pos2(u1, 1.0)),
                     Color32::WHITE.gamma_multiply(0.55 * alpha),

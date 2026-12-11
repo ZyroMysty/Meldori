@@ -5,6 +5,8 @@ Neue Punkte zuerst unter „Unveröffentlicht“ sammeln. Beim Versionssprung in
 
 ## Unveröffentlicht
 
+- Behoben: Absturz bei längeren Videos (Filmstreifen in der Timeline war breiter, als die Grafikkarte erlaubt)
+
 ## 2.2.0 – 2026-12-10
 
 - Stille entfernen: Rechtsklick → Automatik → „Stille entfernen“ schneidet Pausen aus Sprachaufnahmen

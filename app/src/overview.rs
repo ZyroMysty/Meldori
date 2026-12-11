@@ -10,7 +10,11 @@ use std::sync::mpsc::{Receiver, Sender, channel};
 pub const PEAKS_PER_SECOND: f64 = 100.0;
 
 pub struct Strip {
-    pub tex: egui::TextureHandle,
+    /// Teilstücke des Streifens: Grafikkarten erlauben nur begrenzt breite Texturen
+    /// (oft 8192 px), lange Videos hätten sonst bis zu 400 × 96 px und brächten egui zum Absturz.
+    pub tiles: Vec<egui::TextureHandle>,
+    /// Bilder je Teilstück
+    pub per_tile: usize,
     /// Quellzeit (s) je Vorschaubild
     pub times: Vec<f32>,
     /// Größe eines Bildes im Streifen
@@ -19,7 +23,7 @@ pub struct Strip {
 }
 
 enum Loaded {
-    Strip(String, Option<(egui::ColorImage, Vec<f32>, u32, u32)>),
+    Strip(String, Option<(Vec<egui::ColorImage>, usize, Vec<f32>, u32, u32)>),
     Wave(String, Option<Vec<u8>>),
 }
 
@@ -40,7 +44,10 @@ fn key_of(m: &MediaAsset) -> String {
     format!("{}|{}", m.id, m.path.display())
 }
 
-fn decode_strip(raw: &[u8]) -> Option<(egui::ColorImage, Vec<f32>, u32, u32)> {
+/// Höchstbreite eines Teilstücks (sicher unter jedem Grafikkarten-Limit)
+const TILE_MAX_W: u32 = 4096;
+
+fn decode_strip(raw: &[u8]) -> Option<(Vec<egui::ColorImage>, usize, Vec<f32>, u32, u32)> {
     let u =
         |i: usize| -> Option<u32> { Some(u32::from_le_bytes(raw.get(i..i + 4)?.try_into().ok()?)) };
     let n = u(0)?;
@@ -54,11 +61,18 @@ fn decode_strip(raw: &[u8]) -> Option<(egui::ColorImage, Vec<f32>, u32, u32)> {
     let img = image::load_from_memory(raw.get(times_end..)?)
         .ok()?
         .to_rgba8();
-    let ci = egui::ColorImage::from_rgba_unmultiplied(
-        [img.width() as usize, img.height() as usize],
-        &img,
-    );
-    Some((ci, times, w, h))
+    let w = w.max(1);
+    let per_tile = (TILE_MAX_W / w).max(1) as usize;
+    let frames = (img.width() / w) as usize;
+    let tiles = (0..frames.div_ceil(per_tile).max(1))
+        .map(|k| {
+            let x0 = (k * per_tile) as u32 * w;
+            let tw = ((per_tile as u32) * w).min(img.width().saturating_sub(x0)).max(1);
+            let part = image::imageops::crop_imm(&img, x0, 0, tw, img.height()).to_image();
+            egui::ColorImage::from_rgba_unmultiplied([part.width() as usize, part.height() as usize], &part)
+        })
+        .collect();
+    Some((tiles, per_tile, times, w, h))
 }
 
 impl Overview {
@@ -101,12 +115,13 @@ impl Overview {
         while let Ok(l) = self.done.try_recv() {
             match l {
                 Loaded::Strip(key, data) => {
-                    let s = data.map(|(img, times, w, h)| Strip {
-                        tex: ctx.load_texture(
-                            format!("strip-{key}"),
-                            img,
-                            egui::TextureOptions::LINEAR,
-                        ),
+                    let s = data.map(|(imgs, per_tile, times, w, h)| Strip {
+                        tiles: imgs
+                            .into_iter()
+                            .enumerate()
+                            .map(|(k, img)| ctx.load_texture(format!("strip-{key}-{k}"), img, egui::TextureOptions::LINEAR))
+                            .collect(),
+                        per_tile,
                         times,
                         w,
                         h,

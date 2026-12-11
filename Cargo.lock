@@ -1374,7 +1374,7 @@ dependencies = [
 
 [[package]]
 name = "editor-audio"
-version = "2.1.0"
+version = "2.2.0"
 dependencies = [
  "cpal",
  "rtrb",
@@ -1383,7 +1383,7 @@ dependencies = [
 
 [[package]]
 name = "editor-catalog"
-version = "2.1.0"
+version = "2.2.0"
 dependencies = [
  "editor-plugin-api",
  "editor-plugins",
@@ -1396,7 +1396,7 @@ dependencies = [
 
 [[package]]
 name = "editor-core"
-version = "2.1.0"
+version = "2.2.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -1405,7 +1405,7 @@ dependencies = [
 
 [[package]]
 name = "editor-export"
-version = "2.1.0"
+version = "2.2.0"
 dependencies = [
  "ebur128",
  "editor-core",
@@ -1419,7 +1419,7 @@ dependencies = [
 
 [[package]]
 name = "editor-host"
-version = "2.1.0"
+version = "2.2.0"
 dependencies = [
  "base64 0.22.1",
  "editor-audio",
@@ -1437,7 +1437,7 @@ dependencies = [
 
 [[package]]
 name = "editor-media"
-version = "2.1.0"
+version = "2.2.0"
 dependencies = [
  "editor-audio",
  "editor-core",
@@ -1454,7 +1454,7 @@ dependencies = [
 
 [[package]]
 name = "editor-plugin-api"
-version = "2.1.0"
+version = "2.2.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -1463,7 +1463,7 @@ dependencies = [
 
 [[package]]
 name = "editor-plugins"
-version = "2.1.0"
+version = "2.2.0"
 dependencies = [
  "ed25519-dalek",
  "editor-plugin-api",
@@ -1479,7 +1479,7 @@ dependencies = [
 
 [[package]]
 name = "editor-render"
-version = "2.1.0"
+version = "2.2.0"
 dependencies = [
  "bytemuck",
  "cosmic-text",
@@ -1491,7 +1491,7 @@ dependencies = [
 
 [[package]]
 name = "editor-speech"
-version = "2.1.0"
+version = "2.2.0"
 dependencies = [
  "editor-media",
  "thiserror 2.0.21",
@@ -1500,7 +1500,7 @@ dependencies = [
 
 [[package]]
 name = "editor-wasm"
-version = "2.1.0"
+version = "2.2.0"
 dependencies = [
  "thiserror 2.0.21",
  "wasmtime",
@@ -2629,7 +2629,7 @@ checksum = "dae608c151f68243f2b000364e1f7b186d9c29845f7d2d85bd31b9ad77ad552b"
 
 [[package]]
 name = "meldori"
-version = "2.1.0"
+version = "2.2.0"
 dependencies = [
  "base64 0.22.1",
  "editor-catalog",
@@ -2655,7 +2655,7 @@ dependencies = [
 
 [[package]]
 name = "meldori-aex-host"
-version = "2.1.0"
+version = "2.2.0"
 dependencies = [
  "image",
  "serde_json",
@@ -2663,7 +2663,7 @@ dependencies = [
 
 [[package]]
 name = "meldori-catalog"
-version = "2.1.0"
+version = "2.2.0"
 dependencies = [
  "editor-catalog",
  "editor-plugins",
@@ -2671,7 +2671,7 @@ dependencies = [
 
 [[package]]
 name = "meldori-mcp"
-version = "2.1.0"
+version = "2.2.0"
 dependencies = [
  "editor-host",
  "serde_json",
@@ -2679,7 +2679,7 @@ dependencies = [
 
 [[package]]
 name = "meldori-plugin"
-version = "2.1.0"
+version = "2.2.0"
 dependencies = [
  "editor-plugin-api",
  "editor-plugins",
