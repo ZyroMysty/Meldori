@@ -15,6 +15,16 @@ Neue Punkte zuerst unter „Unveröffentlicht“ sammeln. Beim Versionssprung in
 - Neu (Profi): Export-Warteschlange: mehrere Exporte nacheinander, auch während einer läuft
 - Neu: Spulen mit J/K/L (mehrmals drücken = schneller)
 - Neu: Profi-Trimmen: Alt beim Trimmen schließt die Lücke (Ripple), Strg beim Trimmen am Ende verschiebt den Schnitt zum Nachbarn (Rollen), Alt beim Verschieben verschiebt den Inhalt im Clip (Slip)
+- Neu: Slide-Trimmen: Alt+Umschalt beim Verschieben schiebt den Clip zwischen seinen Nachbarn, die passen ihre Länge an
+- Neu: Rauschentfernung als Audio-Effekt (Rauschen und Brummen absenken)
+- Neu (Profi): Mischpult in der Seitenleiste „Audio“: Pegel, Links/Rechts, Stumm und Solo je Spur, mit Pegelanzeigen
+- Neu: Automatik „An Szenenwechseln teilen“ für Videoclips
+- Neu: Automatik „Takt-Marker setzen“ für Musik: erkennt das Tempo, Clips rasten an den Schlägen ein (zählen nicht als Kapitel)
+- Neu: Automatik „Am Ton ausrichten“: mehrere Aufnahmen derselben Szene (zum Beispiel Kamera und Mikrofon) automatisch synchron legen
+- Neu: Automatik „Stabilisieren“ beruhigt verwackelte Aufnahmen (Ausgleich als Keyframes im Effekt, Zoom einstellbar)
+- Neu (Profi): Geschwindigkeitsrampen mit Vorlagen (zum Beispiel Zeitlupe in der Mitte) oder eigenen Stützpunkten
+- Neu (Profi): Kurveneditor für Keyframes (📈 neben dem Keyframe-Knopf): ziehen, Verlauf wählen, Punkte hinzufügen
+- Neu: Proxy-Dateien (Rechtsklick auf ein Video → „Proxy erstellen“) für flüssigere Vorschau großer Videos; der Export nimmt immer das Original
 
 ## 2.2.1 – 2026-12-11
 
