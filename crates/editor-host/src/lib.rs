@@ -15,6 +15,7 @@ pub mod links;
 pub mod plugins;
 pub mod remote;
 pub mod reverse;
+pub mod scopes;
 pub mod settings;
 pub mod subtitles;
 

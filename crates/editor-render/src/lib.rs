@@ -54,6 +54,8 @@ pub struct Layer<'a> {
     pub effects: Vec<EffectProgram<'a>>,
     /// Füllmethode (0 = normal, Reihenfolge wie `BlendMode::ALL` im Projekt).
     pub blend: u32,
+    /// Einstellungsebene: Die Effekte wirken auf alles darunter (`rgba` wird nicht benutzt).
+    pub adjust: bool,
 }
 
 const BLEND_MANIFEST: &str = r#"{"id":"meldori.blend","name":{"en":"Blend"},"version":"1.0.0","apiVersion":1,"kind":"transition","author":{"name":"Meldori"},"license":"MIT","entry":{"shader":"blend.wgsl"},"params":[{"id":"mode","type":"float","min":0,"max":16,"default":0,"label":{"en":"Mode"}}]}"#;
@@ -515,11 +517,15 @@ impl Compositor {
             wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(l.width * 4), rows_per_image: Some(l.height) },
             wgpu::Extent3d { width: l.width, height: l.height, depth_or_array_layers: 1 },
         );
-        let mut current = tex;
+        self.run_effects(encoder, tex, l, l.width, l.height, time)
+    }
+
+    fn run_effects(&mut self, encoder: &mut wgpu::CommandEncoder, start: wgpu::Texture, l: &Layer, w: u32, h: u32, time: f32) -> wgpu::Texture {
+        let mut current = start;
         for fx in &l.effects {
             let Some(pipeline) = self.effect_pipeline(fx.key, fx.shader) else { continue };
             for pass in 0..fx.passes.max(1) {
-                current = self.run_program(encoder, &pipeline, &current.clone(), &current.clone(), &fx.params, l.width, l.height, time, 0.0, pass);
+                current = self.run_program(encoder, &pipeline, &current.clone(), &current.clone(), &fx.params, w, h, time, 0.0, pass);
             }
         }
         current
@@ -587,6 +593,14 @@ impl Compositor {
         let mut slot = 0;
         for item in items {
             match item {
+                Item::Layer(l) if l.adjust => {
+                    // Bisheriges Bild kopieren, Effekte darauf anwenden, Ergebnis darüberlegen
+                    let below = self.scratch(width, height);
+                    let size = wgpu::Extent3d { width, height, depth_or_array_layers: 1 };
+                    encoder.copy_texture_to_texture(target.as_image_copy(), below.as_image_copy(), size);
+                    let out = self.run_effects(&mut encoder, below, l, width, height, time);
+                    self.draw_layer(&mut encoder, &target, width, height, &out, full, l.crop, l.opacity, false);
+                }
                 Item::Layer(l) => {
                     let tex = self.prepare_layer(&mut encoder, slot, l, time);
                     slot += 1;
@@ -718,9 +732,9 @@ mod tests {
         let red = solid(16, 9, [255, 0, 0, 255]);
         let blue = solid(16, 9, [0, 0, 255, 255]);
         let layers = [
-            Item::Layer(Layer { rgba: &red, width: 16, height: 9, corners: place(64.0, 36.0, 16.0, 9.0, 0.0, 0.0, 1.0, 0.0), opacity: 1.0, crop: NO_CROP, effects: vec![], blend: 0 }),
+            Item::Layer(Layer { rgba: &red, width: 16, height: 9, corners: place(64.0, 36.0, 16.0, 9.0, 0.0, 0.0, 1.0, 0.0), opacity: 1.0, crop: NO_CROP, effects: vec![], blend: 0, adjust: false }),
             // Bild-in-Bild: Viertelgröße, unten rechts, halb durchsichtig
-            Item::Layer(Layer { rgba: &blue, width: 16, height: 9, corners: place(64.0, 36.0, 16.0, 9.0, 20.0, 10.0, 0.25, 0.0), opacity: 0.5, crop: NO_CROP, effects: vec![], blend: 0 }),
+            Item::Layer(Layer { rgba: &blue, width: 16, height: 9, corners: place(64.0, 36.0, 16.0, 9.0, 20.0, 10.0, 0.25, 0.0), opacity: 0.5, crop: NO_CROP, effects: vec![], blend: 0, adjust: false }),
         ];
         let img = c.compose(w, h, &layers, 0.0).unwrap();
         assert_eq!(img.len(), (w * h * 4) as usize);
@@ -762,7 +776,7 @@ mod tests {
         let mut c = Compositor::new().unwrap();
         let (w, h) = (64u32, 36u32);
         let src = gradient(w, h);
-        let plain = c.compose(w, h, &[Item::Layer(Layer { rgba: &src, width: w, height: h, corners: full(64.0, 36.0), opacity: 1.0, crop: NO_CROP, effects: vec![], blend: 0 })], 0.0).unwrap();
+        let plain = c.compose(w, h, &[Item::Layer(Layer { rgba: &src, width: w, height: h, corners: full(64.0, 36.0), opacity: 1.0, crop: NO_CROP, effects: vec![], blend: 0, adjust: false })], 0.0).unwrap();
         let dir = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../plugins-builtin");
         let mut checked = 0;
         for entry in std::fs::read_dir(dir).unwrap().flatten() {
@@ -779,7 +793,7 @@ mod tests {
             v.insert("key".into(), vec![0.5, 0.5, 0.5, 1.0]);
             let key = format!("{}@{}", m.id, m.version);
             let fx = EffectProgram { key: &key, shader: &shader, passes: m.passes, params: m.pack_params(&v) };
-            let out = c.compose(w, h, &[Item::Layer(Layer { rgba: &src, width: w, height: h, corners: full(64.0, 36.0), opacity: 1.0, crop: NO_CROP, effects: vec![fx], blend: 0 })], 1.0).unwrap();
+            let out = c.compose(w, h, &[Item::Layer(Layer { rgba: &src, width: w, height: h, corners: full(64.0, 36.0), opacity: 1.0, crop: NO_CROP, effects: vec![fx], blend: 0, adjust: false })], 1.0).unwrap();
             assert_ne!(out, plain, "{slug} verändert das Bild nicht");
             checked += 1;
         }
@@ -795,7 +809,7 @@ mod tests {
         let base = solid(w, h, [200, 100, 50, 255]);
         let top = solid(w, h, [128, 128, 128, 255]);
         let run = |c: &mut Compositor, blend| {
-            let l = |rgba, blend| Item::Layer(Layer { rgba, width: w, height: h, corners: full(32.0, 18.0), opacity: 1.0, crop: NO_CROP, effects: vec![], blend });
+            let l = |rgba, blend| Item::Layer(Layer { rgba, width: w, height: h, corners: full(32.0, 18.0), opacity: 1.0, crop: NO_CROP, effects: vec![], blend, adjust: false });
             px(&c.compose(w, h, &[l(&base, 0), l(&top, blend)], 0.0).unwrap(), w, 5, 5)
         };
         assert_eq!(run(&mut c, 0)[0], 128);
@@ -809,6 +823,22 @@ mod tests {
     }
 
     #[test]
+    fn adjustment_layer_changes_everything_below() {
+        let mut c = Compositor::new().unwrap();
+        let (w, h) = (32u32, 18u32);
+        let base = solid(w, h, [200, 100, 50, 255]);
+        let (m, shader) = builtin("black-white");
+        let fx = EffectProgram { key: "bw@1", shader: &shader, passes: m.passes, params: m.pack_params(&Default::default()) };
+        let blank = vec![0u8; (w * h * 4) as usize];
+        let items = [
+            Item::Layer(Layer { rgba: &base, width: w, height: h, corners: full(32.0, 18.0), opacity: 1.0, crop: NO_CROP, effects: vec![], blend: 0, adjust: false }),
+            Item::Layer(Layer { rgba: &blank, width: w, height: h, corners: full(32.0, 18.0), opacity: 1.0, crop: NO_CROP, effects: vec![fx], blend: 0, adjust: true }),
+        ];
+        let out = px(&c.compose(w, h, &items, 0.0).unwrap(), w, 5, 5);
+        assert!(out[0] == out[1] && out[1] == out[2] && out[0] > 50, "{out:?}");
+    }
+
+    #[test]
     fn generators_draw_on_transparent_source() {
         let mut c = Compositor::new().unwrap();
         let (w, h) = (64u32, 36u32);
@@ -817,7 +847,7 @@ mod tests {
             let (m, shader) = builtin(slug);
             let key = format!("{}@{}", m.id, m.version);
             let fx = EffectProgram { key: &key, shader: &shader, passes: 1, params: m.pack_params(&BTreeMap::new()) };
-            let out = c.compose(w, h, &[Item::Layer(Layer { rgba: &empty, width: w, height: h, corners: full(64.0, 36.0), opacity: 1.0, crop: NO_CROP, effects: vec![fx], blend: 0 })], 0.0).unwrap();
+            let out = c.compose(w, h, &[Item::Layer(Layer { rgba: &empty, width: w, height: h, corners: full(64.0, 36.0), opacity: 1.0, crop: NO_CROP, effects: vec![fx], blend: 0, adjust: false })], 0.0).unwrap();
             assert!(px(&out, w, 32, 18) != [0, 0, 0, 255], "{slug} zeichnet in der Mitte");
             if slug == "shape" {
                 assert_eq!(px(&out, w, 1, 1), [0, 0, 0, 255], "Form lässt den Rand frei");
@@ -832,7 +862,7 @@ mod tests {
         let red = solid(w, h, [255, 0, 0, 255]);
         let blue = solid(w, h, [0, 0, 255, 255]);
         let (m, shader) = builtin("crossfade");
-        let layer = |rgba| Layer { rgba, width: w, height: h, corners: full(32.0, 18.0), opacity: 1.0, crop: NO_CROP, effects: vec![], blend: 0 };
+        let layer = |rgba| Layer { rgba, width: w, height: h, corners: full(32.0, 18.0), opacity: 1.0, crop: NO_CROP, effects: vec![], blend: 0, adjust: false };
         let at = |c: &mut Compositor, p: f32| {
             let item = Item::Transition { a: Some(layer(&red)), b: Some(layer(&blue)), program: EffectProgram { key: "x@1", shader: &shader, passes: 1, params: m.pack_params(&BTreeMap::new()) }, progress: p };
             px(&c.compose(w, h, &[item], 0.0).unwrap(), w, 16, 9)
@@ -849,7 +879,7 @@ mod tests {
         // Links rot, rechts blau; rechte Hälfte wegschneiden → rechts bleibt schwarz, links unverändert rot
         let (w, h) = (16u32, 8u32);
         let src: Vec<u8> = (0..w * h).flat_map(|i| if i % w < w / 2 { [255, 0, 0, 255] } else { [0, 0, 255, 255] }).collect();
-        let layer = Layer { rgba: &src, width: w, height: h, corners: [[0.0, 0.0], [16.0, 0.0], [16.0, 8.0], [0.0, 8.0]], opacity: 1.0, crop: [0.0, 0.0, 0.5, 0.0], effects: vec![], blend: 0 };
+        let layer = Layer { rgba: &src, width: w, height: h, corners: [[0.0, 0.0], [16.0, 0.0], [16.0, 8.0], [0.0, 8.0]], opacity: 1.0, crop: [0.0, 0.0, 0.5, 0.0], effects: vec![], blend: 0, adjust: false };
         let out = c.compose(w, h, &[Item::Layer(layer)], 0.0).unwrap();
         let px = |x: u32, y: u32| &out[((y * w + x) * 4) as usize..((y * w + x) * 4 + 4) as usize];
         assert_eq!(&px(3, 4)[..3], &[255, 0, 0]);
@@ -866,7 +896,7 @@ mod tests {
         let src = solid(8, 8, [10, 20, 30, 255]);
         // Absichtlich kaputt (kommt so nie durch die naga-Prüfung, hier direkt an die GPU)
         let fx = EffectProgram { key: "kaputt@1", shader: "das ist kein wgsl", passes: 1, params: vec![0; 16] };
-        let out = c.compose(8, 8, &[Item::Layer(Layer { rgba: &src, width: 8, height: 8, corners: full(8.0, 8.0), opacity: 1.0, crop: NO_CROP, effects: vec![fx], blend: 0 })], 0.0).unwrap();
+        let out = c.compose(8, 8, &[Item::Layer(Layer { rgba: &src, width: 8, height: 8, corners: full(8.0, 8.0), opacity: 1.0, crop: NO_CROP, effects: vec![fx], blend: 0, adjust: false })], 0.0).unwrap();
         assert_eq!(px(&out, 8, 4, 4), [10, 20, 30, 255], "Effekt übersprungen, Bild bleibt");
         assert_eq!(c.rejected.len(), 1);
     }

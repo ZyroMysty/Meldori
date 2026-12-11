@@ -477,10 +477,23 @@ pub(crate) fn encode(
 
 /// Einzelbild in Zielgröße als PNG speichern.
 pub fn export_frame(project: Arc<Project>, plugins: SharedPlugins, at: Time, width: u32, height: u32, path: &Path) -> Result<(), ExportError> {
+    let (rgba, w, h) = render_frame(project, plugins, at, width, height)?;
+    image::save_buffer(path, &rgba, w, h, image::ExtendedColorType::Rgba8).map_err(|e| ExportError::Render(e.to_string()))
+}
+
+/// Ein Bild der Timeline als RGBA (Breite, Höhe).
+pub fn render_frame(project: Arc<Project>, plugins: SharedPlugins, at: Time, width: u32, height: u32) -> Result<(Vec<u8>, u32, u32), ExportError> {
     let shared = Arc::new(RwLock::new(project));
     let mut src = TimelineVideo::with_size(shared, plugins, width, height);
     let img = src.seek(at).map_err(|e| ExportError::Render(e.to_string()))?.ok_or(ExportError::Empty)?;
-    image::save_buffer(path, &img.rgba, img.width, img.height, image::ExtendedColorType::Rgba8).map_err(|e| ExportError::Render(e.to_string()))
+    Ok((img.rgba, img.width, img.height))
+}
+
+/// RGBA als PNG-Datei im Speicher.
+pub fn png_bytes(rgba: &[u8], width: u32, height: u32) -> Result<Vec<u8>, ExportError> {
+    let mut out = std::io::Cursor::new(Vec::new());
+    image::write_buffer_with_format(&mut out, rgba, width, height, image::ExtendedColorType::Rgba8, image::ImageFormat::Png).map_err(|e| ExportError::Render(e.to_string()))?;
+    Ok(out.into_inner())
 }
 
 /// Ausgabegröße für eine kurze Seite (z. B. 1080) im Projektformat; gerade Zahlen.

@@ -93,4 +93,11 @@ impl Host {
         )
         .map_err(|e| e.to_string())
     }
+
+    /// Bild der Timeline als RGBA (Breite, Höhe), kürzere Seite `short_side`.
+    pub fn frame_rgba(&self, seconds: f64, short_side: u32) -> Result<(Vec<u8>, u32, u32), String> {
+        let project = Arc::new(self.editor.project());
+        let (w, h) = size_for(&project, short_side);
+        editor_export::render_frame(project, self.plugins.registry.clone(), Time::from_seconds_f64(seconds), w, h).map_err(|e| e.to_string())
+    }
 }

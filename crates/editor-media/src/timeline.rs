@@ -18,6 +18,9 @@ use editor_core::time::{TICKS_PER_SECOND, Time};
 use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::sync::{Arc, RwLock};
 
+/// Generator-Plugin, dessen Effekte auf alles darunter wirken (Einstellungsebene).
+pub const ADJUSTMENT: &str = "meldori.adjustment";
+
 /// Projekt, das während der Wiedergabe ausgetauscht werden kann (Bearbeitungen live sehen).
 pub type SharedProject = Arc<RwLock<Arc<Project>>>;
 /// Geladene Plugins; der Wächter kann darin Plugins abschalten.
@@ -408,6 +411,10 @@ impl TimelineVideo {
                     let c = place_exact(w as f32, h as f32, w as f32, h as f32, p(ParamName::X) * k, p(ParamName::Y) * k, p(ParamName::Scale), p(ParamName::Rotation));
                     (px.as_slice(), w, h, c, p(ParamName::Opacity))
                 }
+                Some(Generator::Plugin { plugin_id, .. }) if plugin_id == ADJUSTMENT => {
+                    let c = place_exact(w as f32, h as f32, w as f32, h as f32, 0.0, 0.0, 1.0, 0.0);
+                    (blank.as_slice(), w, h, c, p(ParamName::Opacity))
+                }
                 Some(Generator::Plugin { plugin_id, params, .. }) => {
                     let plugin = registry.get(plugin_id)?;
                     used.push(plugin_id.clone());
@@ -449,7 +456,7 @@ impl TimelineVideo {
             // Blenden (Ein-/Ausblenden am Clip) wirken zusätzlich zur Deckkraft
             let opacity = opacity * clip.fade_at(t) as f32;
             let crop = [ParamName::CropLeft, ParamName::CropTop, ParamName::CropRight, ParamName::CropBottom].map(|n| p(n));
-            Some(Layer { rgba, width: fw, height: fh, corners, opacity, crop, effects, blend: clip.blend.index() })
+            Some(Layer { rgba, width: fw, height: fh, corners, opacity, crop, effects, blend: clip.blend.index(), adjust: matches!(&clip.generator, Some(Generator::Plugin { plugin_id, .. }) if plugin_id == ADJUSTMENT) })
         };
         let mut items: Vec<Item> = vec![];
         let mut geom: Vec<LayerGeometry> = vec![];

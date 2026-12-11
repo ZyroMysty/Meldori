@@ -68,6 +68,7 @@ pub fn tools() -> Value {
         tool("ripple_trim", "Quellausschnitt eines Clips ändern (Sekunden); der Anfang bleibt, spätere Clips der Spur rücken mit.", json!({ "clip_id": s("Clip"), "source_in": n("Quell-Anfang"), "source_out": n("Quell-Ende") }), &["clip_id", "source_in", "source_out"]),
         tool("roll_edit", "Schnitt zwischen einem Clip und dem direkt folgenden auf eine neue Zeit (s) verschieben.", json!({ "clip_id": s("Linker Clip"), "at": n("Neue Schnittzeit") }), &["clip_id", "at"]),
         tool("slip", "Inhalt eines Clips verschieben, Lage und Länge bleiben (Sekunden Quellzeit, negativ = früher).", json!({ "clip_id": s("Clip"), "offset": n("Verschiebung") }), &["clip_id", "offset"]),
+        tool("add_adjustment_layer", "Einstellungsebene auf neuer oberster Spur: Effekte daran (add_effect) wirken auf alles darunter. Gibt die Clip-ID zurück.", json!({ "start": n("Start (s), Standard 0"), "duration": n("Dauer (s), Standard: bis zum Ende") }), &[]),
         tool("set_fades", "Ein-/Ausblenden (Bild und Ton) in Sekunden.", json!({ "clip_id": s("Clip"), "fade_in": n("Einblenden"), "fade_out": n("Ausblenden") }), &["clip_id"]),
         tool("add_text", "Textclip hinzufügen (eigene Videospur, falls die Stelle belegt ist).", json!({ "text": s("Text, \\n für Zeilen"), "start": n("Start (s)"), "duration": n("Dauer (s), Standard 5"), "x": n("x (px)"), "y": n("y (px)"), "size": n("Schriftgröße (px), Standard 120"), "color": s("#rrggbb"), "box": b("halbtransparenter Kasten dahinter"), "bold": b("fett") }), &["text"]),
         tool("list_plugins", "Installierte Plugins (Effekte, Übergänge, Generatoren, Audio-Effekte, Modelle) mit IDs und Parametern.", json!({ "kind": s("video-effect, transition, generator, audio-effect oder model; optional") }), &[]),
@@ -83,6 +84,7 @@ pub fn tools() -> Value {
         tool("set_transition", "Übergang vom vorherigen Clip (muss direkt anschließen).", json!({ "clip_id": s("Clip, an dessen Anfang"), "plugin_id": s("Übergangs-Plugin"), "duration": n("Dauer (s), Standard 1") }), &["clip_id", "plugin_id"]),
         tool("create_subtitles", "Untertitel aus der Sprache erstellen (lokal, braucht ein Untertitel-Modell). Ohne clip_ids aus der ganzen Timeline.", json!({ "language": s("z. B. de, en; Standard automatisch"), "model_id": s("Modell, optional"), "clip_ids": ids("nur diese Clips, optional") }), &[]),
         tool("export", "Video exportieren (wartet, bis fertig). Format aus der Dateiendung (mp4, mov, webm, mp3, wav).", json!({ "path": s("Zieldatei"), "short_side": n("kürzere Bildseite, Standard 1080"), "quality": s("low, medium, high"), "normalize": b("Lautstärke auf −14 LUFS angleichen (Standard ja)"), "from": n("Start (s), optional"), "to": n("Ende (s), optional") }), &["path"]),
+        tool("scopes", "Farbkorrektur messen: ohne scope Kennzahlen des Bildes (Helligkeit, abgesoffene Tiefen, ausgefressene Lichter, mittlere Farbe, Sättigung); mit scope das Messbild als PNG (waveform, histogram, vectorscope).", json!({ "at": n("Zeit (s)"), "scope": s("waveform, histogram oder vectorscope, optional") }), &["at"]),
         tool("preview_frame", "Vorschaubild der Timeline zu einer Zeit (PNG), um das Ergebnis zu sehen.", json!({ "at": n("Zeit (s)"), "short_side": n("kürzere Bildseite, Standard 540") }), &["at"]),
         tool("undo", "Letzte Änderung rückgängig machen.", json!({}), &[]),
         tool("redo", "Rückgängig gemachte Änderung wiederholen.", json!({}), &[]),
@@ -313,6 +315,15 @@ pub fn call(host: &Arc<Host>, name: &str, a: &Value) -> Result<Reply, String> {
             }
             Ok(text(json!({ "clip_id": id }), true))
         }
+        "add_adjustment_layer" => {
+            let start = time(arg_f64(a, "start").unwrap_or(0.0));
+            let rest = (p.timeline.duration() - start).as_seconds_f64();
+            let duration = time(arg_f64(a, "duration").unwrap_or(if rest > 0.1 { rest } else { 5.0 }).max(0.1));
+            let generator = Generator::Plugin { plugin_id: editor_media::timeline::ADJUSTMENT.into(), plugin_version: "1.0.0".into(), params: Default::default() };
+            host.edit(&Edit::AddGenerator { track_id: None, start, duration, generator }, None)?;
+            let id = host.editor.project().timeline.tracks[0].clips.first().map(|c| c.id.clone()).ok_or("Ebene nicht angelegt")?;
+            Ok(text(json!({ "clip_id": id }), true))
+        }
         "list_plugins" => {
             let kind = a.get("kind").and_then(|v| v.as_str());
             let list = crate::plugins::plugins_list(&host.plugins);
@@ -413,6 +424,18 @@ pub fn call(host: &Arc<Host>, name: &str, a: &Value) -> Result<Reply, String> {
             };
             let r = editor_export::export(Arc::new(p), host.plugins.registry.clone(), &s, &AtomicBool::new(false), |_| {}).map_err(|e| e.to_string())?;
             Ok(text(json!({ "ok": true, "path": r.path, "seconds": r.seconds, "took": r.elapsed_secs, "encoder": r.video_encoder.or(r.audio_encoder) }), false))
+        }
+        "scopes" => {
+            let (rgba, w, h) = host.frame_rgba(arg_f64(a, "at").unwrap_or(0.0), 360)?;
+            match a.get("scope").and_then(|v| v.as_str()) {
+                Some(k) => {
+                    let scope = crate::scopes::Scope::from_key(k).ok_or("Unbekanntes Messbild")?;
+                    let img = crate::scopes::render(scope, &rgba, w, h);
+                    let png = editor_export::png_bytes(&img.rgba, img.width, img.height).map_err(|e| e.to_string())?;
+                    Ok(Reply { output: Output::Png(png), changed: false })
+                }
+                None => Ok(text(json!(crate::scopes::stats(&rgba, w, h)), false)),
+            }
         }
         "preview_frame" => {
             let file = std::env::temp_dir().join(format!("meldori-mcp-{}.png", std::process::id()));

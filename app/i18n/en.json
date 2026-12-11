@@ -405,5 +405,10 @@
   "blend.add": "Add",
   "blend.darken": "Darken",
   "blend.lighten": "Lighten",
-  "blend.difference": "Difference"
+  "blend.difference": "Difference",
+  "scope.title": "Scope",
+  "scope.off": "Off",
+  "scope.waveform": "Waveform",
+  "scope.histogram": "Histogram",
+  "scope.vectorscope": "Vectorscope"
 }

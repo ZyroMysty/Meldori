@@ -405,5 +405,10 @@
   "blend.add": "Addieren",
   "blend.darken": "Abdunkeln",
   "blend.lighten": "Aufhellen",
-  "blend.difference": "Differenz"
+  "blend.difference": "Differenz",
+  "scope.title": "Messbild",
+  "scope.off": "Aus",
+  "scope.waveform": "Waveform",
+  "scope.histogram": "Histogramm",
+  "scope.vectorscope": "Vektorskop"
 }

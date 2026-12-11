@@ -50,6 +50,7 @@ pub struct Preview {
     fps: (u32, Instant, u32),
     guides: (Option<f32>, Option<f32>),
     readout: Option<(String, Pos2)>,
+    scope_tex: Option<egui::TextureHandle>,
 }
 
 impl Default for Preview {
@@ -64,6 +65,7 @@ impl Default for Preview {
             fps: (0, Instant::now(), 0),
             guides: (None, None),
             readout: None,
+            scope_tex: None,
         }
     }
 }
@@ -139,6 +141,16 @@ impl Preview {
             app.playhead = f.position;
         }
         app.playing = f.playing;
+        if let Some(frame) = &f.frame
+            && let Some(scope) = app.scope.filter(|_| app.settings.pro_mode)
+        {
+            let s = editor_host::scopes::render(scope, &frame.rgba, frame.width, frame.height);
+            let img = egui::ColorImage::from_rgba_unmultiplied([s.width as usize, s.height as usize], &s.rgba);
+            match &mut self.scope_tex {
+                Some(t) => t.set(img, egui::TextureOptions::LINEAR),
+                None => self.scope_tex = Some(ui.ctx().load_texture("scope", img, egui::TextureOptions::LINEAR)),
+            }
+        }
         if let Some(frame) = f.frame {
             let img = egui::ColorImage::from_rgba_unmultiplied(
                 [frame.width as usize, frame.height as usize],
@@ -194,6 +206,11 @@ impl Preview {
             );
         } else {
             self.handles(ui, app, img, stage, &stage_resp);
+        }
+        if let (Some(_), Some(tex), true, false) = (app.scope, &self.scope_tex, app.settings.pro_mode, empty) {
+            let size = tex.size_vec2() * if tex.size()[0] == tex.size()[1] { 1.25 } else { 1.0 };
+            let r = Rect::from_min_size(pos2(stage.left() + 12.0, stage.bottom() - 12.0 - size.y), size);
+            p.add(egui::epaint::RectShape::filled(r, CornerRadius::same(4), Color32::WHITE).with_texture(tex.id(), Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0))));
         }
         if self.fps.0 > 0 {
             p.text(
@@ -331,6 +348,22 @@ impl Preview {
             (PreviewQuality::Half, "half"),
             (PreviewQuality::Quarter, "quarter"),
         ];
+        if app.settings.pro_mode {
+            let cur = app.scope;
+            let mut list = vec![Item::act(t("scope.off"), |a| a.scope = None).checked(cur.is_none())];
+            for sc in editor_host::scopes::Scope::ALL {
+                list.push(
+                    Item::act(t(&format!("scope.{}", sc.key())), move |a| {
+                        a.scope = Some(sc);
+                        // Bild neu holen, damit das Messbild sofort erscheint
+                        let at = a.playhead;
+                        a.seek(at);
+                    })
+                    .checked(cur == Some(sc)),
+                );
+            }
+            items.push(Item::sub(t("scope.title"), list));
+        }
         items.push(Item::sub(
             t("settings.preview"),
             qs.iter()

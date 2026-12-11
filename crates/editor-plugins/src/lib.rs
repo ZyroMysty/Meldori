@@ -278,7 +278,7 @@ mod tests {
         let transitions = r.list().filter(|p| p.manifest.kind == PluginKind::Transition).count();
         let generators = r.list().filter(|p| p.manifest.kind == PluginKind::Generator).count();
         let audio = r.list().filter(|p| p.manifest.kind == PluginKind::AudioEffect).count();
-        assert_eq!((effects, transitions, generators, audio), (15, 6, 4, 4));
+        assert_eq!((effects, transitions, generators, audio), (15, 6, 5, 4));
     }
 
     fn audio_fx(id: &str) -> (Plugin, editor_wasm::AudioEffect) {

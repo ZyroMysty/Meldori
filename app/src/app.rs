@@ -127,6 +127,8 @@ pub struct MeldoriApp {
     /// Abspielkopf (Sekunden) und ob abgespielt wird
     pub playhead: f64,
     pub playing: bool,
+    /// Messbild über der Vorschau (Profi-Modus).
+    pub scope: Option<editor_host::scopes::Scope>,
     /// J/K/L-Spulen: Geschwindigkeit (negativ = rückwärts, 0 = aus) und letzter Schritt.
     shuttle: (f64, Instant),
     pub side_tab: SideTab,
@@ -215,6 +217,7 @@ impl MeldoriApp {
             selection: vec![],
             playhead: 0.0,
             playing: false,
+            scope: None,
             shuttle: (0.0, Instant::now()),
             side_tab: SideTab::Media,
             preview: Preview::default(),
