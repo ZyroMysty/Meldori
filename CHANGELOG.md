@@ -11,6 +11,8 @@ Neue Punkte zuerst unter „Unveröffentlicht“ sammeln. Beim Versionssprung in
 - Neu: Einstellungsebene (bei den Generatoren): Effekte daran wirken auf alles darunter
 - Neu (Profi): Messbilder in der Vorschau (Rechtsklick → Messbild): Waveform, Histogramm, Vektorskop
 - Neu (Profi): Export mit transparentem Hintergrund (WebM/VP9 oder MOV/ProRes 4444), dazu ProRes als Codec für MOV
+- Neu (Profi): Lautstärke-Linie in Ton-Clips ziehen; mit Strg (oder sobald Keyframes da sind) entsteht ein Keyframe
+- Neu (Profi): Export-Warteschlange: mehrere Exporte nacheinander, auch während einer läuft
 - Neu: Spulen mit J/K/L (mehrmals drücken = schneller)
 - Neu: Profi-Trimmen: Alt beim Trimmen schließt die Lücke (Ripple), Strg beim Trimmen am Ende verschiebt den Schnitt zum Nachbarn (Rollen), Alt beim Verschieben verschiebt den Inhalt im Clip (Slip)
 

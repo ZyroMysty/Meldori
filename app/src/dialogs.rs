@@ -245,6 +245,8 @@ pub struct ExportDialog {
     hardware: bool,
     /// Durchsichtiger Hintergrund (WebM/VP9, MOV/ProRes)
     alpha: bool,
+    /// Während eines Exports die Einstellungen für einen weiteren zeigen
+    adding: bool,
     whole: bool,
     from: f64,
     to: f64,
@@ -262,6 +264,7 @@ impl Default for ExportDialog {
             quality: Quality::High,
             hardware: true,
             alpha: false,
+            adding: false,
             whole: true,
             from: 0.0,
             to: 0.0,
@@ -366,7 +369,10 @@ impl ExportDialog {
         let pro = app.settings.pro_mode;
         let close = frame(ctx, "export", &t("export.title"), 460.0, true, |ui| {
             let ex = &app.exporting;
-            if ex.running {
+            if !ex.running {
+                self.adding = false;
+            }
+            if ex.running && !self.adding {
                 bar(ui, ex.percent() as f32 / 100.0, 10.0);
                 let p = ex.progress.as_ref();
                 let eta = p.map_or(0.0, |p| p.eta_secs);
@@ -382,11 +388,37 @@ impl ExportDialog {
                     ),
                     13.0,
                 );
-                if Btn::new(t("export.cancel")).show(ui).clicked() {
-                    app.host.export_cancel();
+                if !app.export_queue.is_empty() {
+                    muted(ui, format!("{}: {}", t("export.queueWaiting"), app.export_queue.len()), 12.0);
                 }
+                ui.horizontal(|ui| {
+                    if Btn::new(t("export.cancel")).show(ui).clicked() {
+                        app.host.export_cancel();
+                    }
+                    if pro && Btn::new(format!("+ {}", t("export.queueMore"))).show(ui).clicked() {
+                        self.adding = true;
+                    }
+                });
                 return;
             }
+            if !app.exporting.running && !app.export_queue.is_empty() {
+                ui.horizontal(|ui| {
+                    muted(ui, format!("{}: {}", t("export.queueWaiting"), app.export_queue.len()), 12.0);
+                    if Btn::new(t("export.queueStart")).show(ui).clicked()
+                        && let Some((s, project)) = app.export_queue.pop_front()
+                    {
+                        app.exporting = Exporting { open: true, running: true, ..Default::default() };
+                        if let Err(e) = app.host.export_project(project, s) {
+                            app.exporting.running = false;
+                            app.exporting.error = Some(e);
+                        }
+                    }
+                    if Btn::new(t("export.queueClear")).show(ui).clicked() {
+                        app.export_queue.clear();
+                    }
+                });
+            }
+            let ex = &app.exporting;
             if let Some((path, secs, enc)) = ex.report.clone() {
                 ui.label(
                     RichText::new(format!(
@@ -596,7 +628,11 @@ impl ExportDialog {
                     app.save_png();
                 }
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if primary(ui, t("export.start"), duration > 0.0).clicked() {
+                    let start = !self.adding && primary(ui, t("export.start"), duration > 0.0).clicked();
+                    let queue = pro
+                        && duration > 0.0
+                        && Btn::new(t("export.queue")).show(ui).on_hover_text(t("export.queueHint")).clicked();
+                    if start || queue {
                         let tpl = ExportSettings {
                             path: Default::default(),
                             container: self.container,
@@ -617,7 +653,8 @@ impl ExportDialog {
                                 && self.alpha
                                 && matches!((self.container, self.codec), (Container::Webm, VideoCodec::Vp9) | (Container::Mov, VideoCodec::ProRes)),
                         };
-                        app.start_export(tpl, ext(self.container));
+                        app.start_export(tpl, ext(self.container), queue);
+                        self.adding = false;
                     }
                 });
             });

@@ -24,14 +24,18 @@ struct ExportFailed {
 
 impl Host {
     pub fn export_start(self: &Arc<Self>, settings: ExportSettings) -> Result<(), String> {
+        // Momentaufnahme: Bearbeitungen während des Exports ändern das Ergebnis nicht
+        self.export_project(Arc::new(self.editor.project()), settings)
+    }
+
+    /// Wie [`Self::export_start`], aber mit einem festen Projektstand (Warteschlange).
+    pub fn export_project(self: &Arc<Self>, project: Arc<editor_core::project::Project>, settings: ExportSettings) -> Result<(), String> {
         let mut slot = self.exports.cancel.lock().unwrap();
         if slot.is_some() {
             return Err("Es läuft schon ein Export".into());
         }
         let cancel = Arc::new(AtomicBool::new(false));
         *slot = Some(cancel.clone());
-        // Momentaufnahme: Bearbeitungen während des Exports ändern das Ergebnis nicht
-        let project = Arc::new(self.editor.project());
         let registry = self.plugins.registry.clone();
         let host = self.clone();
         std::thread::Builder::new()

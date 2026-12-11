@@ -84,6 +84,7 @@ pub fn tools() -> Value {
         tool("set_transition", "Übergang vom vorherigen Clip (muss direkt anschließen).", json!({ "clip_id": s("Clip, an dessen Anfang"), "plugin_id": s("Übergangs-Plugin"), "duration": n("Dauer (s), Standard 1") }), &["clip_id", "plugin_id"]),
         tool("create_subtitles", "Untertitel aus der Sprache erstellen (lokal, braucht ein Untertitel-Modell). Ohne clip_ids aus der ganzen Timeline.", json!({ "language": s("z. B. de, en; Standard automatisch"), "model_id": s("Modell, optional"), "clip_ids": ids("nur diese Clips, optional") }), &[]),
         tool("export", "Video exportieren (wartet, bis fertig). Format aus der Dateiendung (mp4, mov, webm, mp3, wav).", json!({ "path": s("Zieldatei"), "short_side": n("kürzere Bildseite, Standard 1080"), "quality": s("low, medium, high"), "normalize": b("Lautstärke auf −14 LUFS angleichen (Standard ja)"), "from": n("Start (s), optional"), "to": n("Ende (s), optional"), "alpha": b("Durchsichtiger Hintergrund (nur .webm oder .mov, dann ProRes 4444)") }), &["path"]),
+        tool("export_batch", "Mehrere Exporte nacheinander (Warteschlange), z. B. verschiedene Formate. Jedes Element hat dieselben Felder wie export.", json!({ "items": { "type": "array", "items": { "type": "object" }, "description": "Liste von { path, short_side, quality, normalize, from, to, alpha }" } }), &["items"]),
         tool("scopes", "Farbkorrektur messen: ohne scope Kennzahlen des Bildes (Helligkeit, abgesoffene Tiefen, ausgefressene Lichter, mittlere Farbe, Sättigung); mit scope das Messbild als PNG (waveform, histogram, vectorscope).", json!({ "at": n("Zeit (s)"), "scope": s("waveform, histogram oder vectorscope, optional") }), &["at"]),
         tool("preview_frame", "Vorschaubild der Timeline zu einer Zeit (PNG), um das Ergebnis zu sehen.", json!({ "at": n("Zeit (s)"), "short_side": n("kürzere Bildseite, Standard 540") }), &["at"]),
         tool("undo", "Letzte Änderung rückgängig machen.", json!({}), &[]),
@@ -390,43 +391,12 @@ pub fn call(host: &Arc<Host>, name: &str, a: &Value) -> Result<Reply, String> {
             let (n, lang) = host.subtitles_blocking(a.get("model_id").and_then(|v| v.as_str()), a.get("language").and_then(|v| v.as_str()).map(String::from), ids, subtitle_style())?;
             Ok(text(json!({ "lines": n, "language": lang }), true))
         }
-        "export" => {
-            let path = PathBuf::from(arg_str(a, "path")?);
-            let ext = path.extension().and_then(|e| e.to_str()).unwrap_or("mp4").to_ascii_lowercase();
-            let alpha = a.get("alpha").and_then(|v| v.as_bool()) == Some(true);
-            let (container, codec) = match ext.as_str() {
-                "mov" if alpha => (Container::Mov, VideoCodec::ProRes),
-                "mov" => (Container::Mov, VideoCodec::H264),
-                "webm" => (Container::Webm, VideoCodec::Vp9),
-                "mp3" => (Container::Mp3, VideoCodec::H264),
-                "wav" => (Container::Wav, VideoCodec::H264),
-                _ => (Container::Mp4, VideoCodec::H264),
-            };
-            let quality = match a.get("quality").and_then(|v| v.as_str()) {
-                Some("low") => Quality::Low,
-                Some("medium") => Quality::Medium,
-                _ => Quality::High,
-            };
-            let (w, h) = editor_export::size_for(&p, arg_f64(a, "short_side").unwrap_or(1080.0) as u32);
-            let range = match (arg_f64(a, "from"), arg_f64(a, "to")) {
-                (None, None) => None,
-                (f, t) => Some((time(f.unwrap_or(0.0)), t.map_or(p.timeline.duration(), time))),
-            };
-            let s = ExportSettings {
-                path,
-                container,
-                video_codec: codec,
-                width: w,
-                height: h,
-                quality,
-                hardware: true,
-                range,
-                encoder_override: None,
-                loudness_target: (a.get("normalize").and_then(|v| v.as_bool()) != Some(false)).then_some(-14.0),
-                alpha,
-            };
-            let r = editor_export::export(Arc::new(p), host.plugins.registry.clone(), &s, &AtomicBool::new(false), |_| {}).map_err(|e| e.to_string())?;
-            Ok(text(json!({ "ok": true, "path": r.path, "seconds": r.seconds, "took": r.elapsed_secs, "encoder": r.video_encoder.or(r.audio_encoder) }), false))
+        "export" => Ok(text(export_one(host, p, a)?, false)),
+        "export_batch" => {
+            // Nacheinander, jeder mit demselben Projektstand; Fehler brechen nicht ab
+            let items = a.get("items").and_then(|v| v.as_array()).ok_or("„items“ fehlt")?;
+            let results: Vec<Value> = items.iter().map(|it| export_one(host, p.clone(), it).unwrap_or_else(|e| json!({ "ok": false, "path": it.get("path"), "error": e }))).collect();
+            Ok(text(json!(results), false))
         }
         "scopes" => {
             let (rgba, w, h) = host.frame_rgba(arg_f64(a, "at").unwrap_or(0.0), 360)?;
@@ -552,4 +522,44 @@ pub fn serve_live(host: &Arc<Host>) -> Result<(), String> {
 /// Live-Steuerung beenden (Anschluss nicht mehr bekannt geben).
 pub fn stop_live(host: &Host) {
     let _ = std::fs::remove_file(live_file(host));
+}
+
+/// Ein Export nach den MCP-Argumenten (`path`, `short_side`, `quality`, `normalize`, `from`, `to`, `alpha`).
+fn export_one(host: &Arc<Host>, p: Project, a: &Value) -> Result<Value, String> {
+        let path = PathBuf::from(arg_str(a, "path")?);
+        let ext = path.extension().and_then(|e| e.to_str()).unwrap_or("mp4").to_ascii_lowercase();
+        let alpha = a.get("alpha").and_then(|v| v.as_bool()) == Some(true);
+        let (container, codec) = match ext.as_str() {
+            "mov" if alpha => (Container::Mov, VideoCodec::ProRes),
+            "mov" => (Container::Mov, VideoCodec::H264),
+            "webm" => (Container::Webm, VideoCodec::Vp9),
+            "mp3" => (Container::Mp3, VideoCodec::H264),
+            "wav" => (Container::Wav, VideoCodec::H264),
+            _ => (Container::Mp4, VideoCodec::H264),
+        };
+        let quality = match a.get("quality").and_then(|v| v.as_str()) {
+            Some("low") => Quality::Low,
+            Some("medium") => Quality::Medium,
+            _ => Quality::High,
+        };
+        let (w, h) = editor_export::size_for(&p, arg_f64(a, "short_side").unwrap_or(1080.0) as u32);
+        let range = match (arg_f64(a, "from"), arg_f64(a, "to")) {
+            (None, None) => None,
+            (f, t) => Some((time(f.unwrap_or(0.0)), t.map_or(p.timeline.duration(), time))),
+        };
+        let s = ExportSettings {
+            path,
+            container,
+            video_codec: codec,
+            width: w,
+            height: h,
+            quality,
+            hardware: true,
+            range,
+            encoder_override: None,
+            loudness_target: (a.get("normalize").and_then(|v| v.as_bool()) != Some(false)).then_some(-14.0),
+            alpha,
+        };
+        let r = editor_export::export(Arc::new(p), host.plugins.registry.clone(), &s, &AtomicBool::new(false), |_| {}).map_err(|e| e.to_string())?;
+        Ok(json!({ "ok": true, "path": r.path, "seconds": r.seconds, "took": r.elapsed_secs, "encoder": r.video_encoder.or(r.audio_encoder) }))
 }

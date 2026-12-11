@@ -78,7 +78,8 @@ pub enum DialogDone {
     Open(PathBuf),
     Save(PathBuf),
     Png(PathBuf),
-    Export(Box<editor_export::ExportSettings>),
+    /// Einstellungen, in die Warteschlange statt sofort
+    Export(Box<editor_export::ExportSettings>, bool),
     /// Wiederherstellen nach einem Absturz?
     Recover(bool),
     /// Ergebnis einer Hintergrundaufgabe: Bearbeitung (und Hinweis)
@@ -148,6 +149,8 @@ pub struct MeldoriApp {
     inspector: crate::inspector::Inspector,
     plugin_search: String,
     pub exporting: crate::dialogs::Exporting,
+    /// Wartende Exporte mit dem Projektstand beim Einreihen
+    pub export_queue: std::collections::VecDeque<(editor_export::ExportSettings, Arc<editor_core::project::Project>)>,
     export_dialog: crate::dialogs::ExportDialog,
     pub settings_open: bool,
     pub settings_about: bool,
@@ -234,6 +237,7 @@ impl MeldoriApp {
             inspector: crate::inspector::Inspector::default(),
             plugin_search: String::new(),
             exporting: Default::default(),
+            export_queue: Default::default(),
             export_dialog: Default::default(),
             settings_open: false,
             settings_about: false,
@@ -585,7 +589,7 @@ impl MeldoriApp {
     }
 
     /// Export starten: erst Dateiname wählen
-    pub fn start_export(&mut self, tpl: editor_export::ExportSettings, ext: &'static str) {
+    pub fn start_export(&mut self, tpl: editor_export::ExportSettings, ext: &'static str, queue: bool) {
         let name = self
             .view
             .file
@@ -598,9 +602,10 @@ impl MeldoriApp {
                 .add_filter(ext.to_uppercase(), &[ext])
                 .set_file_name(format!("{name}.{ext}"))
                 .save_file()?;
-            Some(DialogDone::Export(Box::new(
-                editor_export::ExportSettings { path, ..tpl },
-            )))
+            Some(DialogDone::Export(
+                Box::new(editor_export::ExportSettings { path, ..tpl }),
+                queue,
+            ))
         });
     }
 
@@ -789,7 +794,11 @@ impl MeldoriApp {
                 Some(DialogDone::New) => self.do_new(),
                 Some(DialogDone::Open(p)) => self.do_open(p),
                 Some(DialogDone::Save(p)) => self.do_save(Some(p)),
-                Some(DialogDone::Export(s)) => {
+                Some(DialogDone::Export(s, queue)) if queue || self.exporting.running => {
+                    self.export_queue.push_back((*s, Arc::new(self.host.editor.project())));
+                    self.toast_ok(format!("{} ({})", t("export.queued"), self.export_queue.len()));
+                }
+                Some(DialogDone::Export(s, _)) => {
                     self.exporting = crate::dialogs::Exporting {
                         open: true,
                         running: true,
@@ -969,7 +978,19 @@ impl MeldoriApp {
                 }
                 "update-progress" => self.updater.downloading = payload.as_f64().map(|f| f as f32),
                 "export-progress" | "export-done" | "export-error" => {
-                    self.exporting.event(&name, &payload)
+                    self.exporting.event(&name, &payload);
+                    if name == "export-error" && payload.get("cancelled").and_then(|v| v.as_bool()) == Some(true) {
+                        self.export_queue.clear();
+                    } else if name != "export-progress"
+                        && let Some((s, project)) = self.export_queue.pop_front()
+                    {
+                        let open = self.exporting.open;
+                        self.exporting = crate::dialogs::Exporting { open, running: true, ..Default::default() };
+                        if let Err(e) = self.host.export_project(project, s) {
+                            self.exporting.running = false;
+                            self.exporting.error = Some(e);
+                        }
+                    }
                 }
                 "subtitles-progress" | "subtitles-done" | "model-progress" | "model-done" => {
                     self.subtitles_event(&name, &payload)

@@ -412,5 +412,12 @@
   "scope.histogram": "Histogram",
   "scope.vectorscope": "Vectorscope",
   "export.alpha": "Transparent background",
-  "export.alphaHint": "Empty areas stay transparent, e.g. for overlays. Works with WebM (VP9) and MOV (ProRes 4444)."
+  "export.alphaHint": "Empty areas stay transparent, e.g. for overlays. Works with WebM (VP9) and MOV (ProRes 4444).",
+  "export.queue": "Add to queue",
+  "export.queueHint": "Export later, after the current export. Uses the project as it is now.",
+  "export.queued": "Queued",
+  "export.queueWaiting": "Waiting",
+  "export.queueMore": "Queue another export",
+  "export.queueStart": "Start queue",
+  "export.queueClear": "Clear"
 }
