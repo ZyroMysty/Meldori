@@ -46,6 +46,7 @@ fn settings(name: &str, container: Container, codec: VideoCodec) -> ExportSettin
         range: None,
         encoder_override: None,
         loudness_target: None,
+        alpha: false,
     }
 }
 
@@ -186,4 +187,29 @@ fn loudness_is_normalized_to_target() {
         peak = c.samples.iter().fold(peak, |m, s| m.max(s.abs()));
     }
     assert!(peak <= 0.9, "{peak}");
+}
+
+/// Nur ein Titel, sonst nichts: Mit Alphakanal bleibt der Rest durchsichtig.
+#[test]
+fn alpha_export_keeps_background_transparent() {
+    let mut p = Project::new();
+    let spec = TextSpec { text: "ALPHA".into(), size: 200.0, ..Default::default() };
+    p.apply(&Edit::AddGenerator { track_id: None, start: Time::ZERO, duration: secs(1.0), generator: Generator::Text(spec) }).unwrap();
+    let p = Arc::new(p);
+    for (name, c, codec, pix) in [("alpha.mov", Container::Mov, VideoCodec::ProRes, "yuva444p"), ("alpha.webm", Container::Webm, VideoCodec::Vp9, "yuva420p")] {
+        let mut s = settings(name, c, codec);
+        s.alpha = true;
+        export(p.clone(), plugins(), &s, &AtomicBool::new(false), |_| {}).unwrap();
+        let ictx = ffmpeg::format::input(&s.path).unwrap();
+        let st = ictx.streams().best(ffmpeg::media::Type::Video).unwrap();
+        let dec = ffmpeg::codec::context::Context::from_parameters(st.parameters()).unwrap().decoder().video().unwrap();
+        let fmt = format!("{:?}", dec.format()).to_lowercase();
+        // WebM speichert Alpha als Zusatzspur; der Kopf meldet dann „alpha_mode“
+        let ok = fmt.starts_with(pix) || (c == Container::Webm && st.metadata().get("alpha_mode") == Some("1"));
+        assert!(ok, "{name}: {fmt}, {:?}", st.metadata().iter().collect::<Vec<_>>());
+    }
+    // Alpha mit MP4 ist nicht möglich
+    let mut s = settings("alpha.mp4", Container::Mp4, VideoCodec::H264);
+    s.alpha = true;
+    assert!(matches!(export(p, plugins(), &s, &AtomicBool::new(false), |_| {}), Err(ExportError::Incompatible(..))));
 }

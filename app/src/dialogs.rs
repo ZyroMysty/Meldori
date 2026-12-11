@@ -222,13 +222,14 @@ fn codec_name(c: VideoCodec, long: bool) -> &'static str {
         VideoCodec::Hevc => "H.265",
         VideoCodec::Av1 => "AV1",
         VideoCodec::Vp9 => "VP9",
+        VideoCodec::ProRes => "ProRes",
     }
 }
 
 fn codecs_for(c: Container) -> Vec<VideoCodec> {
     match c {
         Container::Webm => vec![VideoCodec::Vp9, VideoCodec::Av1],
-        Container::Mov => vec![VideoCodec::H264, VideoCodec::Hevc],
+        Container::Mov => vec![VideoCodec::H264, VideoCodec::Hevc, VideoCodec::ProRes],
         _ => vec![VideoCodec::H264, VideoCodec::Hevc, VideoCodec::Av1],
     }
 }
@@ -242,6 +243,8 @@ pub struct ExportDialog {
     short: u32,
     quality: Quality,
     hardware: bool,
+    /// Durchsichtiger Hintergrund (WebM/VP9, MOV/ProRes)
+    alpha: bool,
     whole: bool,
     from: f64,
     to: f64,
@@ -258,6 +261,7 @@ impl Default for ExportDialog {
             short: 1080,
             quality: Quality::High,
             hardware: true,
+            alpha: false,
             whole: true,
             from: 0.0,
             to: 0.0,
@@ -522,6 +526,15 @@ impl ExportDialog {
                         &mut self.hardware,
                         RichText::new(t("export.hardware")).font(theme::font(13.0)),
                     );
+                    if matches!(self.container, Container::Webm | Container::Mov)
+                        && ui
+                            .checkbox(&mut self.alpha, RichText::new(t("export.alpha")).font(theme::font(13.0)))
+                            .on_hover_text(t("export.alphaHint"))
+                            .changed()
+                        && self.alpha
+                    {
+                        self.codec = if self.container == Container::Mov { VideoCodec::ProRes } else { VideoCodec::Vp9 };
+                    }
                 }
                 ui.horizontal(|ui| {
                     ui.radio_value(
@@ -600,6 +613,9 @@ impl ExportDialog {
                             }),
                             encoder_override: None,
                             loudness_target: self.normalize.then_some(self.target),
+                            alpha: pro
+                                && self.alpha
+                                && matches!((self.container, self.codec), (Container::Webm, VideoCodec::Vp9) | (Container::Mov, VideoCodec::ProRes)),
                         };
                         app.start_export(tpl, ext(self.container));
                     }

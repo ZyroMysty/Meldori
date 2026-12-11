@@ -83,7 +83,7 @@ pub fn tools() -> Value {
         tool("set_effect_param", "Parameter eines Effekts setzen.", json!({ "clip_id": s("Clip"), "effect_id": s("Effekt-ID aus get_project"), "name": s("Parameter"), "value": n("Wert"), "component": n("Komponente (Farbe/Punkt), Standard 0") }), &["clip_id", "effect_id", "name", "value"]),
         tool("set_transition", "Übergang vom vorherigen Clip (muss direkt anschließen).", json!({ "clip_id": s("Clip, an dessen Anfang"), "plugin_id": s("Übergangs-Plugin"), "duration": n("Dauer (s), Standard 1") }), &["clip_id", "plugin_id"]),
         tool("create_subtitles", "Untertitel aus der Sprache erstellen (lokal, braucht ein Untertitel-Modell). Ohne clip_ids aus der ganzen Timeline.", json!({ "language": s("z. B. de, en; Standard automatisch"), "model_id": s("Modell, optional"), "clip_ids": ids("nur diese Clips, optional") }), &[]),
-        tool("export", "Video exportieren (wartet, bis fertig). Format aus der Dateiendung (mp4, mov, webm, mp3, wav).", json!({ "path": s("Zieldatei"), "short_side": n("kürzere Bildseite, Standard 1080"), "quality": s("low, medium, high"), "normalize": b("Lautstärke auf −14 LUFS angleichen (Standard ja)"), "from": n("Start (s), optional"), "to": n("Ende (s), optional") }), &["path"]),
+        tool("export", "Video exportieren (wartet, bis fertig). Format aus der Dateiendung (mp4, mov, webm, mp3, wav).", json!({ "path": s("Zieldatei"), "short_side": n("kürzere Bildseite, Standard 1080"), "quality": s("low, medium, high"), "normalize": b("Lautstärke auf −14 LUFS angleichen (Standard ja)"), "from": n("Start (s), optional"), "to": n("Ende (s), optional"), "alpha": b("Durchsichtiger Hintergrund (nur .webm oder .mov, dann ProRes 4444)") }), &["path"]),
         tool("scopes", "Farbkorrektur messen: ohne scope Kennzahlen des Bildes (Helligkeit, abgesoffene Tiefen, ausgefressene Lichter, mittlere Farbe, Sättigung); mit scope das Messbild als PNG (waveform, histogram, vectorscope).", json!({ "at": n("Zeit (s)"), "scope": s("waveform, histogram oder vectorscope, optional") }), &["at"]),
         tool("preview_frame", "Vorschaubild der Timeline zu einer Zeit (PNG), um das Ergebnis zu sehen.", json!({ "at": n("Zeit (s)"), "short_side": n("kürzere Bildseite, Standard 540") }), &["at"]),
         tool("undo", "Letzte Änderung rückgängig machen.", json!({}), &[]),
@@ -393,7 +393,9 @@ pub fn call(host: &Arc<Host>, name: &str, a: &Value) -> Result<Reply, String> {
         "export" => {
             let path = PathBuf::from(arg_str(a, "path")?);
             let ext = path.extension().and_then(|e| e.to_str()).unwrap_or("mp4").to_ascii_lowercase();
+            let alpha = a.get("alpha").and_then(|v| v.as_bool()) == Some(true);
             let (container, codec) = match ext.as_str() {
+                "mov" if alpha => (Container::Mov, VideoCodec::ProRes),
                 "mov" => (Container::Mov, VideoCodec::H264),
                 "webm" => (Container::Webm, VideoCodec::Vp9),
                 "mp3" => (Container::Mp3, VideoCodec::H264),
@@ -421,6 +423,7 @@ pub fn call(host: &Arc<Host>, name: &str, a: &Value) -> Result<Reply, String> {
                 range,
                 encoder_override: None,
                 loudness_target: (a.get("normalize").and_then(|v| v.as_bool()) != Some(false)).then_some(-14.0),
+                alpha,
             };
             let r = editor_export::export(Arc::new(p), host.plugins.registry.clone(), &s, &AtomicBool::new(false), |_| {}).map_err(|e| e.to_string())?;
             Ok(text(json!({ "ok": true, "path": r.path, "seconds": r.seconds, "took": r.elapsed_secs, "encoder": r.video_encoder.or(r.audio_encoder) }), false))

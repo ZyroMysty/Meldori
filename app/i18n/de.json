@@ -410,5 +410,7 @@
   "scope.off": "Aus",
   "scope.waveform": "Waveform",
   "scope.histogram": "Histogramm",
-  "scope.vectorscope": "Vektorskop"
+  "scope.vectorscope": "Vektorskop",
+  "export.alpha": "Transparenter Hintergrund",
+  "export.alphaHint": "Leere Stellen bleiben durchsichtig, zum Beispiel für Overlays. Geht mit WebM (VP9) und MOV (ProRes 4444)."
 }

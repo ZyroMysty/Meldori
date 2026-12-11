@@ -179,6 +179,7 @@ pub struct TimelineVideo {
     aex_procs: HashMap<String, editor_plugins::aex::AexProcess>,
     aex_frames: HashMap<String, (Vec<u8>, u32, u32)>,
     wasm_frames: HashMap<String, Vec<u8>>,
+    transparent: bool,
 }
 
 /// Was auf einer Spur zu sehen ist: ein Clip oder ein Übergang zwischen zwei Clips.
@@ -284,7 +285,13 @@ impl TimelineVideo {
             aex_frames: HashMap::new(),
             wasm_frames: HashMap::new(),
             geometry: None,
+            transparent: false,
         }
+    }
+
+    /// Durchsichtiger Hintergrund statt Schwarz (Export mit Alphakanal).
+    pub fn set_transparent(&mut self, on: bool) {
+        self.transparent = on;
     }
 
     /// Quellzeit eines Clips für `t`, auf vorhandenes Material begrenzt (Übergänge reichen über
@@ -499,7 +506,10 @@ impl TimelineVideo {
         }
         let started = std::time::Instant::now();
         let composed = match self.compositor.as_mut().unwrap() {
-            Some(c) => Some(c.compose(w, h, &items, t.as_seconds_f64() as f32)),
+            Some(c) => {
+                c.transparent = self.transparent;
+                Some(c.compose(w, h, &items, t.as_seconds_f64() as f32))
+            }
             None => None,
         };
         let elapsed = started.elapsed();

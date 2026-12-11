@@ -188,6 +188,7 @@ pub fn reverse_proxy(job: &ReverseJob, cancel: &AtomicBool, mut progress: impl F
         range: None,
         encoder_override: None,
         loudness_target: None,
+        alpha: false,
     };
     let result = encode(video, audio, job.rate, &s, Time::ZERO, len, cancel, &mut progress, started);
     if result.is_err() {

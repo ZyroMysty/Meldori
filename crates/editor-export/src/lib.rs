@@ -64,6 +64,8 @@ pub enum VideoCodec {
     Hevc,
     Av1,
     Vp9,
+    /// Apple ProRes (nur MOV); mit Alphakanal als ProRes 4444.
+    ProRes,
 }
 
 impl VideoCodec {
@@ -74,6 +76,7 @@ impl VideoCodec {
             VideoCodec::Hevc => (&["hevc_nvenc", "hevc_qsv", "hevc_amf", "hevc_mf"], &["libkvazaar"]),
             VideoCodec::Av1 => (&["av1_nvenc", "av1_qsv", "av1_amf"], &["libsvtav1", "librav1e", "libaom-av1"]),
             VideoCodec::Vp9 => (&["vp9_qsv"], &["libvpx-vp9"]),
+            VideoCodec::ProRes => (&[], &["prores_ks"]),
         };
         if hardware { hw.iter().chain(sw).copied().collect() } else { sw.to_vec() }
     }
@@ -111,6 +114,9 @@ pub struct ExportSettings {
     /// Lautheit angleichen auf diesen Wert (LUFS), z. B. −14; `None` = unverändert
     #[serde(default)]
     pub loudness_target: Option<f64>,
+    /// Durchsichtiger Hintergrund (nur WebM/VP9 und MOV/ProRes).
+    #[serde(default)]
+    pub alpha: bool,
 }
 
 #[derive(Debug, Clone, Default, Serialize)]
@@ -212,7 +218,17 @@ fn open_video(octx: &mut ffmpeg::format::context::Output, s: &ExportSettings, fp
     for name in &names {
         let Some(codec) = ffmpeg::encoder::find_by_name(name) else { continue };
         let formats: Vec<Pixel> = codec.video().ok().and_then(|v| v.formats()).map(|f| f.collect()).unwrap_or_default();
-        let format = [Pixel::YUV420P, Pixel::NV12].into_iter().find(|f| formats.contains(f)).or(formats.first().copied()).unwrap_or(Pixel::YUV420P);
+        let format = if s.alpha {
+            // Nur Encoder mit Alphakanal
+            match [Pixel::YUVA420P, Pixel::YUVA444P10LE].into_iter().find(|f| formats.contains(f)) {
+                Some(f) => f,
+                None => continue,
+            }
+        } else if name == "prores_ks" {
+            Pixel::YUV422P10LE
+        } else {
+            [Pixel::YUV420P, Pixel::NV12].into_iter().find(|f| formats.contains(f)).or(formats.first().copied()).unwrap_or(Pixel::YUV420P)
+        };
         let ctx = ffmpeg::codec::context::Context::new_with_codec(codec);
         let Ok(mut enc) = ctx.encoder().video() else { continue };
         let tb = ffmpeg::Rational::new(fps.1, fps.0);
@@ -240,6 +256,7 @@ fn open_video(octx: &mut ffmpeg::format::context::Output, s: &ExportSettings, fp
                 opts.set("row-mt", "1");
             }
             "libkvazaar" => opts.set("kvazaar-params", "preset=fast"),
+            "prores_ks" => opts.set("profile", if s.alpha { "4444" } else { "hq" }),
             _ => {}
         }
         match enc.open_as_with(codec, opts) {
@@ -343,6 +360,12 @@ pub fn export(project: Arc<Project>, plugins: SharedPlugins, s: &ExportSettings,
     if s.container == Container::Webm && !matches!(s.video_codec, VideoCodec::Vp9 | VideoCodec::Av1) {
         return Err(ExportError::Incompatible(format!("{:?}", s.video_codec), "WebM".into()));
     }
+    if s.video_codec == VideoCodec::ProRes && s.container != Container::Mov {
+        return Err(ExportError::Incompatible("ProRes".into(), format!("{:?}", s.container)));
+    }
+    if s.alpha && !matches!((s.container, s.video_codec), (Container::Webm, VideoCodec::Vp9) | (Container::Mov, VideoCodec::ProRes)) {
+        return Err(ExportError::Incompatible("Alphakanal".into(), format!("{:?}/{:?}", s.container, s.video_codec)));
+    }
     if s.container == Container::Mov && s.video_codec == VideoCodec::Av1 {
         return Err(ExportError::Incompatible("AV1".into(), "MOV".into()));
     }
@@ -358,7 +381,11 @@ pub fn export(project: Arc<Project>, plugins: SharedPlugins, s: &ExportSettings,
         audio_src = Box::new(loudness::Normalized::new(audio_src, loudness::gain_db(measured, target)));
     }
     let video_src: Option<Box<dyn VideoSource>> =
-        s.container.has_video().then(|| Box::new(TimelineVideo::with_size(shared, plugins, s.width, s.height)) as Box<dyn VideoSource>);
+        s.container.has_video().then(|| {
+            let mut v = TimelineVideo::with_size(shared, plugins, s.width, s.height);
+            v.set_transparent(s.alpha);
+            Box::new(v) as Box<dyn VideoSource>
+        });
     let result = encode(video_src, audio_src, rate, s, from, to, cancel, &mut progress, started);
     if result.is_err() {
         let _ = std::fs::remove_file(&s.path);

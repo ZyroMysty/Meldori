@@ -189,6 +189,9 @@ pub struct Compositor {
     lost: Arc<AtomicBool>,
     /// Plugins, deren Shader die Grafikkarte abgelehnt hat (für Meldungen).
     pub rejected: Vec<(String, String)>,
+    /// Durchsichtiger statt schwarzer Hintergrund (Export mit Alphakanal). Das Ergebnis hat dann
+    /// gerade (nicht vormultiplizierte) Farben.
+    pub transparent: bool,
 }
 
 const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
@@ -357,6 +360,7 @@ impl Compositor {
             scratch_used: HashMap::new(),
             lost,
             rejected: vec![],
+            transparent: false,
         })
     }
 
@@ -584,7 +588,7 @@ impl Compositor {
                     view: &view,
                     depth_slice: None,
                     resolve_target: None,
-                    ops: wgpu::Operations { load: wgpu::LoadOp::Clear(wgpu::Color::BLACK), store: wgpu::StoreOp::Store },
+                    ops: wgpu::Operations { load: wgpu::LoadOp::Clear(if self.transparent { wgpu::Color::TRANSPARENT } else { wgpu::Color::BLACK }), store: wgpu::StoreOp::Store },
                 })],
                 ..Default::default()
             });
@@ -684,6 +688,17 @@ impl Compositor {
             }
         }
         readback.unmap();
+        if self.transparent {
+            // Die Ebenen wurden auf Durchsichtiges gemischt: Farben sind mit Alpha multipliziert
+            for px in out.chunks_exact_mut(4) {
+                let a = px[3] as u32;
+                if a > 0 && a < 255 {
+                    for c in &mut px[..3] {
+                        *c = ((*c as u32 * 255 + a / 2) / a).min(255) as u8;
+                    }
+                }
+            }
+        }
         Ok(out)
     }
 }
