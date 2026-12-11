@@ -39,6 +39,13 @@ enum Drag {
         source_in: i64,
         source_out: i64,
     },
+    /// Lautstärke-Linie im Clip ziehen (Profi, Tonspuren). `at` = Timeline-Zeit des Griffs.
+    Volume {
+        clip: Clip,
+        at: i64,
+        value: f64,
+        keyframe: bool,
+    },
     Fade {
         clip: Clip,
         fade_in_side: bool,
@@ -214,6 +221,22 @@ impl Timeline {
     }
 
     /// Clip unter dem Zeiger: (Clip, Spur, Kante links/rechts)
+    /// Höhe der Lautstärke-Linie (0–200 %) im Clip-Rechteck.
+    fn volume_y(top: f32, h: f32, v: f64) -> f32 {
+        top + h - 3.0 - (v / 2.0).clamp(0.0, 1.0) as f32 * (h - 6.0)
+    }
+
+    /// Liegt `p` auf der Lautstärke-Linie eines Clips einer Tonspur?
+    fn volume_hit(&self, tracks: &[Track], p: Pos2) -> Option<Clip> {
+        let ti = usize::try_from(self.track_at(p.y)).ok()?;
+        let tr = tracks.get(ti).filter(|t| t.kind == TrackKind::Audio)?;
+        let top = self.top() + RULER_H + ti as f32 * TRACK_H + 4.0;
+        let at = Time(self.ticks_at(p.x));
+        let c = tr.clips.iter().find(|c| at > c.start && at < c.end())?;
+        let ly = Self::volume_y(top, TRACK_H - 8.0, c.prop_at(ParamName::Volume, at));
+        ((p.y - ly).abs() <= 4.0).then(|| c.clone())
+    }
+
     fn hit(&self, tracks: &[Track], p: Pos2) -> Option<(Clip, usize, Option<bool>)> {
         let ti = usize::try_from(self.track_at(p.y)).ok()?;
         let tr = tracks.get(ti)?;
@@ -413,6 +436,19 @@ impl Timeline {
             });
             return;
         }
+        if app.settings.pro_mode
+            && let Some(c) = self.volume_hit(tracks, p)
+        {
+            app.selection = vec![c.id.clone()];
+            let at = self.ticks_at(p.x);
+            self.drag = Some(Drag::Volume {
+                value: c.prop_at(ParamName::Volume, Time(at)),
+                keyframe: mods.command || !c.props.volume.keyframes.is_empty(),
+                clip: c,
+                at,
+            });
+            return;
+        }
         let Some((c, ti, edge)) = self.hit(tracks, p) else {
             app.selection.clear();
             return;
@@ -459,6 +495,12 @@ impl Timeline {
         };
         match &mut d {
             Drag::Scrub => app.seek(at as f64 / T),
+            Drag::Volume { clip, value, .. } => {
+                let ti = tracks.iter().position(|t| t.clips.iter().any(|c| c.id == clip.id)).unwrap_or(0);
+                let top = self.top() + RULER_H + ti as f32 * TRACK_H + 4.0;
+                let h = TRACK_H - 8.0;
+                *value = (((top + h - 3.0 - p.y) / (h - 6.0)).clamp(0.0, 1.0) * 2.0) as f64;
+            }
             Drag::Fade {
                 clip,
                 fade_in_side,
@@ -536,6 +578,19 @@ impl Timeline {
         let Some(d) = self.drag.take() else { return };
         match d {
             Drag::Scrub => {}
+            Drag::Volume { clip, at, value, keyframe } => {
+                let (id, at) = (clip.id, Time(at));
+                if keyframe {
+                    app.edit(Edit::Batch {
+                        edits: vec![
+                            Edit::AddKeyframe { clip_id: id.clone(), param: ParamName::Volume, at },
+                            Edit::SetParam { clip_id: id, param: ParamName::Volume, value, at },
+                        ],
+                    });
+                } else {
+                    app.edit(Edit::SetParam { clip_id: id, param: ParamName::Volume, value, at });
+                }
+            }
             Drag::Fade {
                 clip,
                 fade_in,
@@ -949,6 +1004,11 @@ impl Timeline {
                 },
                 *nt,
             ),
+            Some(Drag::Volume { clip, value, keyframe: false, .. }) if clip.id == c.id => {
+                let mut v = c.clone();
+                v.props.volume.value = *value;
+                (v, ti)
+            }
             Some(Drag::Fade {
                 clip,
                 fade_in,
@@ -1285,6 +1345,30 @@ impl Timeline {
                 [pos2(x - tw / 2.0, y + h), pos2(x + tw / 2.0, y)],
                 Stroke::new(1.0, CREAM),
             );
+        }
+        // Lautstärke-Linie (Profi, Tonspuren)
+        if app.settings.pro_mode && tr.kind == TrackKind::Audio && w > 12.0 {
+            let lg = g.with_clip_rect(r.intersect(g.clip_rect()));
+            let x0 = x.max(self.canvas.left() + HEADER_W);
+            let x1 = (x + w).min(self.canvas.right());
+            let mut pts = vec![];
+            let mut px = x0;
+            while px <= x1 {
+                let at = Time(self.ticks_at(px)).max(c.start).min(c.end());
+                pts.push(pos2(px, Self::volume_y(y, h, c.prop_at(ParamName::Volume, at))));
+                px += 3.0;
+            }
+            lg.add(Shape::line(pts, Stroke::new(1.5, rgba(255, 229, 189, 0.85))));
+            for k in &c.props.volume.keyframes {
+                let kx = self.x_of(c.start.0 + ((k.time.0 - c.source_in.0) as f64 / c.speed) as i64);
+                lg.circle_filled(pos2(kx, Self::volume_y(y, h, k.value)), 3.5, CREAM);
+            }
+            if let Some(Drag::Volume { clip, value, at, .. }) = &self.drag
+                && clip.id == c.id
+            {
+                let db = if *value > 0.0 { format!("{:+.1} dB", 20.0 * value.log10()) } else { "−∞ dB".into() };
+                g.text(pos2(self.x_of(*at), Self::volume_y(y, h, *value) - 10.0), Align2::CENTER_BOTTOM, format!("{} % · {db}", (value * 100.0).round()), theme::font(11.0), CREAM);
+            }
         }
         // Keyframe-Rauten (alle Eigenschaften)
         let mut times: Vec<i64> = ParamName::ALL
