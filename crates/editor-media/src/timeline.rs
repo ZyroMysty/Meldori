@@ -733,6 +733,8 @@ struct ClipAudio {
     /// Quellzeit des nächsten Samples in `buf`/Decoder.
     next_src: Time,
     eof: bool,
+    /// Rampe: Bruchteil eines Samples über den Anfang von `buf` hinaus
+    frac: f64,
 }
 
 pub struct TimelineAudio {
@@ -822,6 +824,10 @@ impl TimelineAudio {
         let Some(media) = self.project.media(&clip.media_id).filter(|m| !m.missing && m.info.audio.is_some()) else {
             return Ok(());
         };
+        if !clip.ramp.is_empty() {
+            let path = media.path.clone();
+            return self.mix_ramp(clip, &path, out, block_end);
+        }
         let tick = self.tick();
         let from = clip.start.max(self.pos);
         let to = clip.end().min(block_end);
@@ -844,7 +850,7 @@ impl TimelineAudio {
                 _ => AudioDecoder::open(&media.path, (self.rate as f64 / clip.speed).round() as u32)?,
             };
             dec.seek(expected)?;
-            self.clips.insert(clip.id.clone(), ClipAudio { dec, speed: clip.speed, buf: VecDeque::new(), next_src: expected, eof: false });
+            self.clips.insert(clip.id.clone(), ClipAudio { dec, speed: clip.speed, buf: VecDeque::new(), next_src: expected, eof: false, frac: 0.0 });
         }
         let volume = clip.prop_at(ParamName::Volume, from) as f32;
         let ca = self.clips.get_mut(&clip.id).unwrap();
@@ -859,6 +865,69 @@ impl TimelineAudio {
         if clip.effects.iter().any(|f| f.enabled) {
             self.apply_effects(clip, &mut samples, from);
         }
+        let fades = !clip.fade_in.is_zero() || !clip.fade_out.is_zero();
+        for (i, (o, s)) in out[offset * 2..(offset + count) * 2].iter_mut().zip(samples).enumerate() {
+            let fade = if fades { clip.fade_at(from + Time((i / 2) as i64 * tick)) as f32 } else { 1.0 };
+            *o += s * volume * fade;
+        }
+        Ok(())
+    }
+}
+
+impl TimelineAudio {
+    /// Ton eines Clips mit Geschwindigkeitsrampe: Quelle in normaler Rate decodieren und mit
+    /// wechselnder Schrittweite abtasten (Tonhöhe folgt dem Tempo, wie bei einem Tonband).
+    fn mix_ramp(&mut self, clip: &Clip, path: &std::path::Path, out: &mut [f32], block_end: Time) -> Result<(), DecodeError> {
+        const RAMP: f64 = -1.0; // Kennung in `ClipAudio::speed`
+        let tick = self.tick();
+        let rate = self.rate as f64;
+        let from = clip.start.max(self.pos);
+        let to = clip.end().min(block_end);
+        let offset = ((from - self.pos).0 / tick) as usize;
+        let count = ((((to - from).0 + tick - 1) / tick) as usize).min(BLOCK - offset);
+        let expected = clip.source_time(from);
+        let tolerance = Time::from_seconds_f64(0.01);
+        let needs_seek = self.clips.get(&clip.id).is_none_or(|c| {
+            let at = c.next_src + Time::from_seconds_f64(c.frac / rate);
+            c.speed != RAMP || (at - expected).0.abs() > tolerance.0
+        });
+        if needs_seek {
+            let mut dec = match self.clips.remove(&clip.id) {
+                Some(c) if c.speed == RAMP => c.dec,
+                _ => AudioDecoder::open(path, self.rate)?,
+            };
+            dec.seek(expected)?;
+            self.clips.insert(clip.id.clone(), ClipAudio { dec, speed: RAMP, buf: VecDeque::new(), next_src: expected, eof: false, frac: 0.0 });
+        }
+        let mut samples = vec![0f32; count * 2];
+        {
+            let ca = self.clips.get_mut(&clip.id).unwrap();
+            for i in 0..count {
+                let f = ca.frac.floor() as usize;
+                while ca.buf.len() < (f + 2) * 2 && !ca.eof {
+                    match ca.dec.next_chunk()? {
+                        Some(c) => ca.buf.extend(c.samples),
+                        None => ca.eof = true,
+                    }
+                }
+                let k = (ca.frac - f as f64) as f32;
+                for ch in 0..2 {
+                    let a = ca.buf.get(f * 2 + ch).copied().unwrap_or(0.0);
+                    let b = ca.buf.get((f + 1) * 2 + ch).copied().unwrap_or(a);
+                    samples[i * 2 + ch] = a + (b - a) * k;
+                }
+                let src = ca.next_src.as_seconds_f64() + ca.frac / rate;
+                ca.frac += clip.speed_at_source(src);
+                let drop = (ca.frac.floor() as usize).min(ca.buf.len() / 2);
+                ca.buf.drain(..drop * 2);
+                ca.frac -= drop as f64;
+                ca.next_src = ca.next_src + Time((drop as f64 * TICKS_PER_SECOND as f64 / rate).round() as i64);
+            }
+        }
+        if clip.effects.iter().any(|f| f.enabled) {
+            self.apply_effects(clip, &mut samples, from);
+        }
+        let volume = clip.prop_at(ParamName::Volume, from) as f32;
         let fades = !clip.fade_in.is_zero() || !clip.fade_out.is_zero();
         for (i, (o, s)) in out[offset * 2..(offset + count) * 2].iter_mut().zip(samples).enumerate() {
             let fade = if fades { clip.fade_at(from + Time((i / 2) as i64 * tick)) as f32 } else { 1.0 };
@@ -1175,6 +1244,29 @@ mod tests {
         p.apply(&Edit::SetTrackMix { track_id: at, volume: Some(0.0), pan: None, solo: None }).unwrap();
         let all = render_audio(&mut TimelineAudio::new(shared(p), plugins(), 48_000));
         assert!(chan(&all, 2.5, 0) < 0.001);
+    }
+
+    #[test]
+    fn speed_ramp_changes_pitch_smoothly() {
+        use editor_core::project::RampPoint;
+        let mut p = Project::new();
+        let tone = p.add_media(test_media("tone_48k_mono.wav"), probe(&test_media("tone_48k_mono.wav")).unwrap()).id.clone();
+        let at = p.timeline.tracks[1].id.clone();
+        p.apply(&Edit::AddClip { track_id: at.clone(), media_id: tone, start: Time::ZERO, source_in: None, source_out: None }).unwrap();
+        let id = p.timeline.tracks[1].clips[0].id.clone();
+        p.apply(&Edit::SetRamp { clip_id: id, points: vec![RampPoint { src: 0.0, speed: 1.0 }, RampPoint { src: 3.0, speed: 0.5 }] }).unwrap();
+        let dur = p.timeline.duration().as_seconds_f64();
+        assert!((dur - 2f64.ln() * 6.0).abs() < 0.01, "{dur}");
+        let all = render_audio(&mut TimelineAudio::new(shared(p), plugins(), 48_000));
+        assert!(((all.len() / 2) as f64 / 48_000.0 - dur).abs() < 0.03);
+        // Nulldurchgänge je Sekunde ≈ 2 × Frequenz
+        let freq = |s: f64| {
+            let i = (s * 48_000.0) as usize * 2;
+            let w: Vec<f32> = all[i..i + 9600].iter().step_by(2).copied().collect();
+            w.windows(2).filter(|x| (x[0] < 0.0) != (x[1] < 0.0)).count() as f64 / 0.1 / 2.0
+        };
+        let (a, b) = (freq(0.05), freq(dur - 0.2));
+        assert!((a - 880.0).abs() < 40.0 && (b - 450.0).abs() < 40.0, "{a} {b}");
     }
 
     #[test]

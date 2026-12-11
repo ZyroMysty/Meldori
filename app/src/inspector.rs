@@ -516,6 +516,9 @@ impl Inspector {
                         }
                     }
                 });
+                if pro && c.generator.is_none() && !c.hold && media.is_some() && !still {
+                    ramp_ui(ui, app, c);
+                }
             });
         }
 
@@ -1454,4 +1457,67 @@ fn fx_menu(
         .danger(),
     ));
     crate::menu::clean(items)
+}
+
+/// Geschwindigkeitsrampe (Profi): Vorlagen und Stützpunkte mit Tempo.
+fn ramp_ui(ui: &mut Ui, app: &mut MeldoriApp, c: &Clip) {
+    use editor_core::project::RampPoint;
+    let rp = |src: f64, speed: f64| RampPoint { src, speed };
+    ui.add_space(4.0);
+    ui.label(RichText::new(t("ramp.title")).font(theme::font(13.0)));
+    let (a, b) = (c.source_in.as_seconds_f64(), c.source_out.as_seconds_f64());
+    let len = b - a;
+    let presets: [(String, Vec<RampPoint>); 4] = [
+        (t("ramp.speedUp"), vec![rp(a, 0.5), rp(b, 2.0)]),
+        (t("ramp.slowDown"), vec![rp(a, 2.0), rp(b, 0.5)]),
+        (t("ramp.slowMo"), vec![rp(a + 0.3 * len, 1.0), rp(a + 0.4 * len, 0.3), rp(a + 0.6 * len, 0.3), rp(a + 0.7 * len, 1.0)]),
+        (t("ramp.off"), vec![]),
+    ];
+    ui.horizontal_wrapped(|ui| {
+        ui.spacing_mut().item_spacing = egui::vec2(4.0, 4.0);
+        for (label, pts) in presets {
+            let off = pts.is_empty();
+            if off && c.ramp.is_empty() {
+                continue;
+            }
+            if Btn::new(label).font(theme::font(12.0)).pad(6.0, 2.0).show(ui).clicked() {
+                app.edit(Edit::SetRamp { clip_id: c.id.clone(), points: pts });
+            }
+        }
+    });
+    let mut change: Option<Vec<RampPoint>> = None;
+    for (i, p) in c.ramp.iter().enumerate() {
+        ui.horizontal(|ui| {
+            ui.add_space(20.0);
+            let tl = c.timeline_time(editor_core::time::Time::from_seconds_f64(p.src)).as_seconds_f64();
+            ui.label(RichText::new(crate::widgets::format_time(tl)).font(theme::mono(11.0)).color(MUTED));
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                if Btn::small("✕").show(ui).on_hover_text(t("ramp.remove")).clicked() {
+                    let mut v = c.ramp.clone();
+                    v.remove(i);
+                    change = Some(v);
+                }
+                ui.label(RichText::new("×").font(theme::font(12.0)).color(MUTED));
+                if let Some(v) = number(ui, p.speed, 0.05, 56.0) {
+                    let mut pts = c.ramp.clone();
+                    pts[i].speed = ((v * 100.0).round() / 100.0).clamp(editor_core::project::MIN_SPEED, editor_core::project::MAX_SPEED);
+                    change = Some(pts);
+                }
+            });
+        });
+    }
+    let here = editor_core::time::Time::from_seconds_f64(app.playhead);
+    let inside = here >= c.start && here < c.end();
+    if Btn::new(format!("+ {}", t("ramp.addPoint"))).font(theme::font(12.0)).pad(6.0, 2.0).enabled(inside).show(ui).on_hover_text(t("ramp.addHint")).clicked() {
+        let src = c.source_time(here).as_seconds_f64();
+        let mut pts = c.ramp.clone();
+        if pts.is_empty() {
+            pts.push(rp(a, c.speed));
+        }
+        pts.push(rp(src, c.speed_at_source(src)));
+        change = Some(pts);
+    }
+    if let Some(points) = change {
+        app.edit(Edit::SetRamp { clip_id: c.id.clone(), points });
+    }
 }

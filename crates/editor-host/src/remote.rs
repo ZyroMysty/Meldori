@@ -68,6 +68,8 @@ pub fn tools() -> Value {
         tool("set_blend", "Füllmethode eines Clips: normal, multiply, screen, overlay, softLight, add, darken, lighten, difference.", json!({ "clip_id": s("Clip"), "mode": s("Füllmethode") }), &["clip_id", "mode"]),
         tool("ripple_trim", "Quellausschnitt eines Clips ändern (Sekunden); der Anfang bleibt, spätere Clips der Spur rücken mit.", json!({ "clip_id": s("Clip"), "source_in": n("Quell-Anfang"), "source_out": n("Quell-Ende") }), &["clip_id", "source_in", "source_out"]),
         tool("roll_edit", "Schnitt zwischen einem Clip und dem direkt folgenden auf eine neue Zeit (s) verschieben.", json!({ "clip_id": s("Linker Clip"), "at": n("Neue Schnittzeit") }), &["clip_id", "at"]),
+        tool("set_speed_ramp", "Geschwindigkeitsrampe eines Clips: points = [{source: Quellsekunde, speed}] (dazwischen gleichmäßiger Übergang) oder preset: speed_up, slow_down, slow_mo, off. Die Clip-Länge ändert sich mit.", json!({ "clip_id": s("Clip"), "points": { "type": "array", "items": { "type": "object", "properties": { "source": n("Stelle im Material (s)"), "speed": n("Tempo 0.1–10") } }, "description": "Stützpunkte" }, "preset": s("speed_up | slow_down | slow_mo | off") }), &["clip_id"]),
+        tool("slide", "Clip zwischen seinen direkten Nachbarn verschieben: der vordere wird länger/kürzer, der hintere beginnt später/früher. offset in Sekunden Timeline-Zeit.", json!({ "clip_id": s("Clip"), "offset": n("Sekunden, + nach hinten") }), &["clip_id", "offset"]),
         tool("slip", "Inhalt eines Clips verschieben, Lage und Länge bleiben (Sekunden Quellzeit, negativ = früher).", json!({ "clip_id": s("Clip"), "offset": n("Verschiebung") }), &["clip_id", "offset"]),
         tool("add_adjustment_layer", "Einstellungsebene auf neuer oberster Spur: Effekte daran (add_effect) wirken auf alles darunter. Gibt die Clip-ID zurück.", json!({ "start": n("Start (s), Standard 0"), "duration": n("Dauer (s), Standard: bis zum Ende") }), &[]),
         tool("set_fades", "Ein-/Ausblenden (Bild und Ton) in Sekunden.", json!({ "clip_id": s("Clip"), "fade_in": n("Einblenden"), "fade_out": n("Ausblenden") }), &["clip_id"]),
@@ -130,6 +132,9 @@ pub fn project_summary(host: &Host) -> Value {
                         "effects": c.effects.iter().map(|e| json!({ "id": e.id, "plugin": e.plugin_id, "enabled": e.enabled })).collect::<Vec<_>>(),
                         "transition_in": c.transition_in.as_ref().map(|t| json!({ "plugin": t.plugin_id, "duration": secs(t.duration) })),
                         "x": c.props.x.value, "y": c.props.y.value, "scale": c.props.scale.value, "opacity": c.props.opacity.value, "volume": c.props.volume.value, "blend": c.blend.key() });
+                    if !c.ramp.is_empty() {
+                        o["ramp"] = json!(c.ramp.iter().map(|r| json!({ "source": r.src, "speed": r.speed })).collect::<Vec<_>>());
+                    }
                     if let (Value::Object(o), Value::Object(extra)) = (&mut o, content) {
                         o.extend(extra);
                     }
@@ -299,6 +304,23 @@ pub fn call(host: &Arc<Host>, name: &str, a: &Value) -> Result<Reply, String> {
             source_out: time(arg_f64(a, "source_out").ok_or("„source_out“ fehlt")?),
         }),
         "roll_edit" => edit(Edit::RollEdit { clip_id: arg_str(a, "clip_id")?.into(), at: time(arg_f64(a, "at").ok_or("„at“ fehlt")?) }),
+        "set_speed_ramp" => {
+            use editor_core::project::RampPoint;
+            let id = arg_str(a, "clip_id")?;
+            let c = p.timeline.clip(id).ok_or("Unbekannter Clip")?;
+            let (s0, s1) = (c.source_in.as_seconds_f64(), c.source_out.as_seconds_f64());
+            let rp = |src: f64, speed: f64| RampPoint { src, speed };
+            let points = match a.get("preset").and_then(|v| v.as_str()) {
+                Some("speed_up") => vec![rp(s0, 0.5), rp(s1, 2.0)],
+                Some("slow_down") => vec![rp(s0, 2.0), rp(s1, 0.5)],
+                Some("slow_mo") => { let l = s1 - s0; vec![rp(s0 + 0.3 * l, 1.0), rp(s0 + 0.4 * l, 0.3), rp(s0 + 0.6 * l, 0.3), rp(s0 + 0.7 * l, 1.0)] }
+                Some("off") => vec![],
+                Some(_) => return Err("Unbekannte Vorlage".into()),
+                None => a.get("points").and_then(|v| v.as_array()).ok_or("„points“ oder „preset“ fehlt")?.iter().map(|v| Ok(rp(arg_f64(v, "source").ok_or("„source“ fehlt")?, arg_f64(v, "speed").ok_or("„speed“ fehlt")?))).collect::<Result<Vec<_>, String>>()?,
+            };
+            edit(Edit::SetRamp { clip_id: id.into(), points })
+        }
+        "slide" => edit(Edit::Slide { clip_id: arg_str(a, "clip_id")?.into(), offset: Time::from_seconds_f64(arg_f64(a, "offset").ok_or("„offset“ fehlt")?) }),
         "slip" => edit(Edit::Slip { clip_id: arg_str(a, "clip_id")?.into(), offset: Time::from_seconds_f64(arg_f64(a, "offset").ok_or("„offset“ fehlt")?) }),
         "set_fades" => {
             let id = arg_str(a, "clip_id")?;

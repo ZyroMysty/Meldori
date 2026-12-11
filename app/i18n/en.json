@@ -433,5 +433,14 @@
   "auto.beatsSet": "{bpm} BPM – {n} beat markers set (clips snap to them)",
   "auto.sync": "Sync by audio",
   "auto.synced": "{n} clip(s) synced by audio",
-  "beats.clear": "Remove beat markers"
+  "beats.clear": "Remove beat markers",
+  "ramp.title": "Speed ramp",
+  "ramp.speedUp": "Slow → fast",
+  "ramp.slowDown": "Fast → slow",
+  "ramp.slowMo": "Slow motion in the middle",
+  "ramp.off": "Off",
+  "ramp.remove": "Remove point",
+  "ramp.addPoint": "Point at playhead",
+  "ramp.addHint": "Adds a point at the current position; speed changes smoothly in between",
+  "ramp.badge": "Ramp"
 }

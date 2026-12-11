@@ -614,7 +614,10 @@ impl Timeline {
             } => {
                 let track = &tracks[ti];
                 let same_track = track.clips.iter().any(|c| c.id == clip.id);
-                if moved && mods.alt && same_track && start != clip.start.0 {
+                if moved && mods.alt && mods.shift && same_track && start != clip.start.0 {
+                    // Slide: zwischen den Nachbarn schieben, die passen ihre Länge an
+                    app.edit(Edit::Slide { clip_id: clip.id, offset: Time(start - clip.start.0) });
+                } else if moved && mods.alt && same_track && start != clip.start.0 {
                     // Slip: nach rechts ziehen zeigt früheres Material
                     let offset = -(((start - clip.start.0) as f64) * clip.speed) as i64;
                     app.edit(Edit::Slip { clip_id: clip.id, offset: Time(offset) });
@@ -639,7 +642,7 @@ impl Timeline {
                 if changed && mods.alt {
                     app.edit(Edit::RippleTrim { clip_id: clip.id, source_in: Time(source_in), source_out: Time(source_out) });
                 } else if changed && mods.command && !left {
-                    let at = clip.start.0 + ((source_out - clip.source_in.0) as f64 / clip.speed) as i64;
+                    let at = clip.timeline_time(Time(source_out)).0;
                     app.edit(Edit::RollEdit { clip_id: clip.id, at: Time(at) });
                 } else if start != clip.start.0
                     || source_in != clip.source_in.0
@@ -1332,7 +1335,9 @@ impl Timeline {
             theme::font(12.0),
             CLIP_TEXT.gamma_multiply(alpha),
         );
-        let speed = if c.speed != 1.0 {
+        let speed = if !c.ramp.is_empty() {
+            format!("  ↝ {}", t("ramp.badge"))
+        } else if c.speed != 1.0 {
             format!("  {}×", c.speed)
         } else {
             String::new()
@@ -1379,7 +1384,7 @@ impl Timeline {
             }
             lg.add(Shape::line(pts, Stroke::new(1.5, rgba(255, 229, 189, 0.85))));
             for k in &c.props.volume.keyframes {
-                let kx = self.x_of(c.start.0 + ((k.time.0 - c.source_in.0) as f64 / c.speed) as i64);
+                let kx = self.x_of(c.timeline_time(k.time).0);
                 lg.circle_filled(pos2(kx, Self::volume_y(y, h, k.value)), 3.5, CREAM);
             }
             if let Some(Drag::Volume { clip, value, at, .. }) = &self.drag
@@ -1397,7 +1402,7 @@ impl Timeline {
         times.sort_unstable();
         times.dedup();
         for kt in times {
-            let kx = self.x_of(c.start.0 + ((kt - c.source_in.0) as f64 / c.speed) as i64);
+            let kx = self.x_of(c.timeline_time(Time(kt)).0);
             if kx < x - 1.0 || kx > x + w + 1.0 {
                 continue;
             }
@@ -1436,7 +1441,7 @@ impl Timeline {
             if c.hold {
                 c.source_in.0 as f64 / T
             } else {
-                (c.source_in.0 as f64 + ((px - x) / self.px_per_sec) as f64 * T * c.speed) / T
+                c.source_time(Time(c.start.0 + (((px - x) / self.px_per_sec) as f64 * T) as i64)).0 as f64 / T
             }
         };
         let gc = g.with_clip_rect(r.intersect(g.clip_rect()));

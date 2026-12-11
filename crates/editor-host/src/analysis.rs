@@ -19,7 +19,7 @@ fn clip_media<'a>(p: &'a Project, clip_id: &str) -> Result<(&'a Clip, &'a editor
 
 /// Quellzeit → Timeline-Zeit eines Clips.
 fn to_timeline(c: &Clip, src: Time) -> Time {
-    c.start + Time::from_seconds_f64((src - c.source_in).as_seconds_f64() / c.speed)
+    c.timeline_time(src)
 }
 
 // ------------------------------------------------------------------ Szenen
@@ -314,7 +314,7 @@ fn audio_lag(a: &[f32], b: &[f32], rate: f64) -> (f64, f64) {
 pub fn sync_edit(p: &Project, reference: &str, others: &[String]) -> Result<(Edit, Vec<(String, f64)>), String> {
     const RATE: u32 = 100;
     let (rc, rm) = clip_media(p, reference)?;
-    if rc.speed != 1.0 {
+    if rc.speed != 1.0 || !rc.ramp.is_empty() {
         return Err("Ton-Sync geht nur mit normaler Geschwindigkeit".into());
     }
     let ra = envelope(rc, rm, RATE)?;
@@ -322,7 +322,7 @@ pub fn sync_edit(p: &Project, reference: &str, others: &[String]) -> Result<(Edi
     let mut moved = vec![];
     for id in others.iter().filter(|id| *id != reference) {
         let (c, m) = clip_media(p, id)?;
-        if c.speed != 1.0 {
+        if c.speed != 1.0 || !c.ramp.is_empty() {
             return Err("Ton-Sync geht nur mit normaler Geschwindigkeit".into());
         }
         let env = envelope(c, m, RATE)?;

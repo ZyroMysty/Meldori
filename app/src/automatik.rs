@@ -283,7 +283,7 @@ pub fn duck_music(app: &mut MeldoriApp, music_ids: Vec<String>, o: DuckOptions) 
                     let Some(Some(w)) = waves.get(&c.media_id) else {
                         return false;
                     };
-                    let src = (c.source_in.0 as f64 + (tt * T - c.start.0 as f64) * c.speed) / T;
+                    let src = c.source_time(Time((tt * T) as i64)).0 as f64 / T;
                     let i = (src * pps).floor() as usize;
                     let end = (i + (STEP * pps) as usize).min(w.len());
                     w.get(i..end)
@@ -316,10 +316,7 @@ pub fn duck_music(app: &mut MeldoriApp, music_ids: Vec<String>, o: DuckOptions) 
             let base = mc.props.volume.value;
             let low = base * 10f64.powf(-o.amount / 20.0);
             let to_src = |sec: f64| {
-                Time(
-                    (mc.source_in.0 as f64 + (sec * T - mc.start.0 as f64) * mc.speed).round()
-                        as i64,
-                )
+                mc.source_time(Time((sec * T).round() as i64))
             };
             let mut kfs: Vec<Keyframe> = vec![];
             let mut add = |sec: f64, value: f64| {

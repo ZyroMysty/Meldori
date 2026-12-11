@@ -96,6 +96,20 @@ pub struct Clip {
     /// Wie der Clip mit den Spuren darunter verrechnet wird.
     #[serde(default, skip_serializing_if = "BlendMode::is_normal")]
     pub blend: BlendMode,
+    /// Geschwindigkeitsrampe: Stützpunkte in Quellzeit, dazwischen ändert sich das Tempo
+    /// gleichmäßig. Leer = feste Geschwindigkeit `speed`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub ramp: Vec<RampPoint>,
+}
+
+/// Stützpunkt einer Geschwindigkeitsrampe.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RampPoint {
+    /// Stelle im Quellmaterial (Sekunden)
+    pub src: f64,
+    /// Tempo an dieser Stelle (1 = normal)
+    pub speed: f64,
 }
 
 /// Füllmethode eines Clips.
@@ -416,17 +430,90 @@ pub const MAX_SPEED: f64 = 10.0;
 impl Clip {
     /// Länge auf der Timeline (Quellausschnitt geteilt durch Geschwindigkeit).
     pub fn duration(&self) -> Time {
-        Time(((self.source_out - self.source_in).0 as f64 / self.speed).round() as i64)
+        if self.ramp.is_empty() {
+            return Time(((self.source_out - self.source_in).0 as f64 / self.speed).round() as i64);
+        }
+        Time::from_seconds_f64(self.ramp_time(self.source_in.as_seconds_f64(), self.source_out.as_seconds_f64()))
     }
     pub fn end(&self) -> Time {
         self.start + self.duration()
     }
-    /// Quellzeit für einen Timeline-Zeitpunkt.
+    /// Quellzeit für einen Timeline-Zeitpunkt (auch außerhalb des Clips, dann weitergerechnet).
     pub fn source_time(&self, t: Time) -> Time {
         if self.hold {
             return self.source_in;
         }
-        self.source_in + Time(((t - self.start).0 as f64 * self.speed).round() as i64)
+        if self.ramp.is_empty() {
+            return self.source_in + Time(((t - self.start).0 as f64 * self.speed).round() as i64);
+        }
+        Time::from_seconds_f64(self.ramp_source(self.source_in.as_seconds_f64(), (t - self.start).as_seconds_f64()))
+    }
+    /// Timeline-Zeitpunkt, an dem die Quellzeit `src` gezeigt wird (Umkehrung von [`Self::source_time`]).
+    pub fn timeline_time(&self, src: Time) -> Time {
+        if self.ramp.is_empty() {
+            return self.start + Time(((src - self.source_in).0 as f64 / self.speed).round() as i64);
+        }
+        let (a, b) = (self.source_in.as_seconds_f64(), src.as_seconds_f64());
+        let d = if b >= a { self.ramp_time(a, b) } else { -self.ramp_time(b, a) };
+        self.start + Time::from_seconds_f64(d)
+    }
+    /// Tempo an der Quellstelle `src` (Sekunden).
+    pub fn speed_at_source(&self, src: f64) -> f64 {
+        let r = &self.ramp;
+        let Some(first) = r.first() else { return self.speed };
+        if src <= first.src {
+            return first.speed;
+        }
+        for w in r.windows(2) {
+            if src <= w[1].src {
+                let k = (src - w[0].src) / (w[1].src - w[0].src).max(1e-9);
+                return w[0].speed + (w[1].speed - w[0].speed) * k;
+            }
+        }
+        r.last().unwrap().speed
+    }
+    /// Abschnitte der Rampe zwischen `a` und `b` (Quellsekunden): (von, bis, Tempo von, Tempo bis).
+    fn ramp_segments(&self, a: f64, b: f64) -> Vec<(f64, f64, f64, f64)> {
+        let mut cuts = vec![a];
+        cuts.extend(self.ramp.iter().map(|p| p.src).filter(|x| *x > a && *x < b));
+        cuts.push(b);
+        cuts.windows(2).map(|w| (w[0], w[1], self.speed_at_source(w[0]), self.speed_at_source(w[1]))).collect()
+    }
+    /// Timeline-Sekunden, um die Quelle von `a` bis `b` abzuspielen (a ≤ b): ∫ dx / v(x).
+    fn ramp_time(&self, a: f64, b: f64) -> f64 {
+        self.ramp_segments(a, b)
+            .into_iter()
+            .map(|(p, q, vp, vq)| {
+                let k = (vq - vp) / (q - p).max(1e-12);
+                if k.abs() < 1e-9 { (q - p) / vp } else { (vq / vp).ln() / k }
+            })
+            .sum()
+    }
+    /// Quellstelle nach `dt` Timeline-Sekunden ab der Quellstelle `a` (dt darf negativ sein).
+    fn ramp_source(&self, a: f64, dt: f64) -> f64 {
+        if dt < 0.0 {
+            // vor dem Anfang: mit dem Anfangstempo weiter
+            return a + dt * self.speed_at_source(a);
+        }
+        let mut x = a;
+        let mut left = dt;
+        let mut bounds: Vec<f64> = self.ramp.iter().map(|p| p.src).filter(|s| *s > a).collect();
+        bounds.push(f64::INFINITY);
+        for q in bounds {
+            let vp = self.speed_at_source(x);
+            if q.is_infinite() {
+                return x + left * vp;
+            }
+            let vq = self.speed_at_source(q);
+            let k = (vq - vp) / (q - x).max(1e-12);
+            let seg = if k.abs() < 1e-9 { (q - x) / vp } else { (vq / vp).ln() / k };
+            if left <= seg {
+                return if k.abs() < 1e-9 { x + left * vp } else { x + vp * ((k * left).exp() - 1.0) / k };
+            }
+            left -= seg;
+            x = q;
+        }
+        x
     }
 
     /// Wert einer Eigenschaft zum Timeline-Zeitpunkt `t`.
@@ -645,6 +732,11 @@ pub enum Edit {
     RollEdit { clip_id: String, at: Time },
     /// Inhalt im Clip verschieben (Lage und Länge bleiben), `offset` in Quellzeit.
     Slip { clip_id: String, offset: Time },
+    /// Clip zwischen seinen Nachbarn verschieben: der vordere wird länger/kürzer, der hintere
+    /// beginnt entsprechend später/früher (`offset` in Timeline-Zeit).
+    Slide { clip_id: String, offset: Time },
+    /// Geschwindigkeitsrampe setzen (leer = wieder feste Geschwindigkeit).
+    SetRamp { clip_id: String, points: Vec<RampPoint> },
     /// Spur stummschalten (Audio) bzw. ausblenden (Video).
     SetTrackMuted { track_id: String, muted: bool },
     /// Mischpult einer Spur; nur angegebene Werte ändern sich.
@@ -711,6 +803,8 @@ impl Edit {
             Edit::SetTrackMuted { muted: true, .. } => "Spur stummschalten",
             Edit::SetTrackMuted { .. } => "Spur einschalten",
             Edit::SetTrackMix { .. } => "Mischpult",
+            Edit::Slide { .. } => "Clip zwischen Nachbarn schieben",
+            Edit::SetRamp { .. } => "Geschwindigkeitsrampe",
             Edit::PasteClips { .. } => "Einfügen",
             Edit::SetFades { .. } => "Blende ändern",
             Edit::SetBlend { .. } => "Füllmethode ändern",
@@ -963,6 +1057,7 @@ impl Project {
                     hold: false,
                     reversed_from: None,
                     blend: BlendMode::Normal,
+                    ramp: vec![],
                 });
                 track.sort();
             }
@@ -1195,6 +1290,7 @@ impl Project {
                 let (ti, ci) = self.timeline.find_clip(clip_id).ok_or_else(|| EditError::UnknownClip(clip_id.clone()))?;
                 let mut c = self.timeline.tracks[ti].clips[ci].clone();
                 c.speed = *speed;
+                c.ramp.clear();
                 if c.duration() < self.min_len() {
                     return Err(EditError::InvalidRange);
                 }
@@ -1249,6 +1345,7 @@ impl Project {
                         hold: false,
                         reversed_from: None,
                         blend: BlendMode::Normal,
+                    ramp: vec![],
                     });
                 }
             }
@@ -1306,6 +1403,7 @@ impl Project {
                     hold: true,
                     reversed_from: None,
                     blend: c.blend,
+                    ramp: c.ramp.clone(),
                 });
                 track.sort();
             }
@@ -1316,6 +1414,8 @@ impl Project {
                 let c = &mut self.timeline.tracks[ti].clips[ci];
                 let len = c.duration();
                 (c.media_id, c.source_in, c.source_out, c.reversed_from) = (media_id.clone(), *source_in, *source_out, reversed_from.clone());
+                // Rampen beziehen sich auf Stellen der alten Quelle
+                c.ramp.clear();
                 // Länge bleibt; Rundungen beim Umkodieren ausgleichen
                 c.source_out = c.source_in + Time((len.0 as f64 * c.speed).round() as i64).min(*source_out - *source_in);
             }
@@ -1334,7 +1434,7 @@ impl Project {
                 if source_out <= source_in {
                     return Err(EditError::InvalidRange);
                 }
-                let len = Time(((*source_out - *source_in).0 as f64 / c.speed).round() as i64);
+                let len = Clip { source_in: *source_in, source_out: *source_out, ..c.clone() }.duration();
                 let delta = c.start + len - c.end();
                 let mut moves: Vec<Edit> = track
                     .clips
@@ -1361,8 +1461,7 @@ impl Project {
                 if *at <= a.start || *at >= b.end() {
                     return Err(EditError::InvalidRange);
                 }
-                let a_out = a.source_in + Time(((*at - a.start).0 as f64 * a.speed).round() as i64);
-                let b_in = b.source_in + Time(((*at - b.start).0 as f64 * b.speed).round() as i64);
+                let (a_out, b_in) = (a.source_time(*at), b.source_time(*at));
                 let ta = Edit::TrimClip { clip_id: a.id.clone(), start: a.start, source_in: a.source_in, source_out: a_out };
                 let tb = Edit::TrimClip { clip_id: b.id.clone(), start: *at, source_in: b_in, source_out: b.source_out };
                 let order = if *at > a.end() { [tb, ta] } else { [ta, tb] };
@@ -1377,6 +1476,46 @@ impl Project {
                 }
                 let e = Edit::TrimClip { clip_id: clip_id.clone(), start: c.start, source_in: c.source_in + *offset, source_out: c.source_out + *offset };
                 self.apply_inner(&e)?;
+            }
+            Edit::SetRamp { clip_id, points } => {
+                if points.iter().any(|p| !p.src.is_finite() || !(MIN_SPEED..=MAX_SPEED).contains(&p.speed)) {
+                    return Err(EditError::InvalidValue);
+                }
+                let (ti, ci) = self.timeline.find_clip(clip_id).ok_or_else(|| EditError::UnknownClip(clip_id.clone()))?;
+                let mut c = self.timeline.tracks[ti].clips[ci].clone();
+                if c.hold || c.generator.is_some() {
+                    return Err(EditError::InvalidValue);
+                }
+                let mut pts = points.clone();
+                pts.sort_by(|a, b| a.src.total_cmp(&b.src));
+                pts.dedup_by(|a, b| (a.src - b.src).abs() < 1e-4);
+                c.ramp = pts;
+                if c.duration() < self.min_len() {
+                    return Err(EditError::InvalidRange);
+                }
+                if self.timeline.tracks[ti].overlaps(c.start, c.end(), Some(clip_id)) {
+                    return Err(EditError::Overlap);
+                }
+                self.timeline.tracks[ti].clips[ci] = c;
+            }
+            Edit::Slide { clip_id, offset } => {
+                let (ti, ci) = self.timeline.find_clip(clip_id).ok_or_else(|| EditError::UnknownClip(clip_id.clone()))?;
+                let track = &self.timeline.tracks[ti];
+                let c = track.clips[ci].clone();
+                let d = *offset;
+                let prev = track.clips.iter().find(|x| x.id != c.id && (x.end() - c.start).0.abs() <= 1).cloned();
+                let next = track.clips.iter().find(|x| x.id != c.id && (x.start - c.end()).0.abs() <= 1).cloned();
+                if prev.is_none() && next.is_none() {
+                    return Err(EditError::InvalidRange);
+                }
+                let tp = prev.map(|x| Edit::TrimClip { clip_id: x.id.clone(), start: x.start, source_in: x.source_in, source_out: x.source_time(x.end() + d) });
+                let tn = next.map(|x| Edit::TrimClip { clip_id: x.id.clone(), start: x.start + d, source_in: x.source_time(x.start + d), source_out: x.source_out });
+                let mv = Edit::MoveClip { clip_id: c.id.clone(), track_id: track.id.clone(), start: c.start + d };
+                // Erst Platz schaffen, dann schieben, dann die Lücke füllen
+                let order = if d.0 > 0 { [tn, Some(mv), tp] } else { [tp, Some(mv), tn] };
+                for e in order.iter().flatten() {
+                    self.apply_inner(e)?;
+                }
             }
             Edit::SetTrackMuted { track_id, muted } => {
                 let ti = self.timeline.track_index(track_id)?;
@@ -1567,6 +1706,7 @@ impl Project {
                     hold: false,
                     reversed_from: None,
                     blend: BlendMode::Normal,
+                    ramp: vec![],
                 });
                 track.sort();
             }
@@ -1759,6 +1899,48 @@ mod tests {
         let cb = p.timeline.clip(&b).unwrap();
         assert_eq!((cb.start, cb.source_in, cb.source_out), (secs(1.5), secs(3.5), secs(9.0)));
         assert!(p.apply(&Edit::Slip { clip_id: b.clone(), offset: secs(5.0) }).is_err());
+        // Slide: b rutscht zwischen a und d nach hinten; a wird länger, d beginnt später
+        let d = add(&mut p, &v, "m3", 7.0).unwrap();
+        p.apply(&Edit::Slide { clip_id: b.clone(), offset: secs(0.5) }).unwrap();
+        let (ca, cb, cd) = (p.timeline.clip(&a).unwrap().clone(), p.timeline.clip(&b).unwrap().clone(), p.timeline.clip(&d).unwrap().clone());
+        assert_eq!((ca.end(), cb.start, cb.end(), cd.start, cd.source_in), (secs(2.0), secs(2.0), secs(7.5), secs(7.5), secs(0.5)));
+        // und zurück nach vorn
+        p.apply(&Edit::Slide { clip_id: b.clone(), offset: secs(-0.4) }).unwrap();
+        assert_eq!((p.timeline.clip(&a).unwrap().end(), p.timeline.clip(&d).unwrap().start), (secs(1.6), secs(7.1)));
+        // nicht weiter, als das Material von d reicht (Anfang der Quelle)
+        assert_eq!(p.apply(&Edit::Slide { clip_id: b.clone(), offset: secs(-0.5) }), Err(EditError::InvalidRange));
+        assert!(p.apply(&Edit::Slide { clip_id: c.clone(), offset: secs(1.0) }).is_err());
+    }
+
+    #[test]
+    fn speed_ramp_maps_time_and_survives_split() {
+        let (mut p, v, _) = setup();
+        let c = add(&mut p, &v, "m3", 1.0).unwrap();
+        let rp = |src: f64, speed: f64| RampPoint { src, speed };
+        // fest 2× als Rampe = wie speed 2
+        p.apply(&Edit::SetRamp { clip_id: c.clone(), points: vec![rp(3.0, 2.0)] }).unwrap();
+        assert_eq!(p.timeline.clip(&c).unwrap().duration(), secs(5.0));
+        // 1× → 0,5× über die ersten 4 s, danach 0,5×
+        p.apply(&Edit::SetRamp { clip_id: c.clone(), points: vec![rp(4.0, 0.5), rp(0.0, 1.0)] }).unwrap();
+        let cl = p.timeline.clip(&c).unwrap().clone();
+        let want = (0.5f64).ln() / -0.125 + 12.0;
+        assert!((cl.duration().as_seconds_f64() - want).abs() < 1e-3, "{:?}", cl.duration());
+        for x in [0.5, 3.9, 4.0, 7.25] {
+            let t = cl.timeline_time(Time::from_seconds_f64(x));
+            assert!((cl.source_time(t).as_seconds_f64() - x).abs() < 1e-4, "{x}");
+        }
+        assert!((cl.speed_at_source(2.0) - 0.75).abs() < 1e-9);
+        // Teilen: beide Hälften zusammen so lang wie vorher, Bild an der Schnittstelle gleich
+        let end = cl.end();
+        p.apply(&Edit::SplitClip { clip_id: c.clone(), at: secs(6.0) }).unwrap();
+        let tr = &p.timeline.tracks[0].clips;
+        assert_eq!(tr.len(), 2);
+        assert!((tr[1].end() - end).0.abs() <= 2 && (tr[0].end() - tr[1].start).0.abs() <= 2);
+        assert_eq!(tr[1].ramp, tr[0].ramp);
+        // feste Geschwindigkeit hebt die Rampe auf; ungültige Werte werden abgelehnt
+        p.apply(&Edit::SetSpeed { clip_id: c.clone(), speed: 1.0 }).unwrap();
+        assert!(p.timeline.clip(&c).unwrap().ramp.is_empty());
+        assert_eq!(p.apply(&Edit::SetRamp { clip_id: c, points: vec![rp(1.0, 0.0)] }), Err(EditError::InvalidValue));
     }
 
     #[test]
@@ -1767,6 +1949,12 @@ mod tests {
         p.apply(&Edit::AddMarker { time: secs(75.0), label: "Teil zwei".into() }).unwrap();
         p.apply(&Edit::AddMarker { time: secs(12.5), label: String::new() }).unwrap();
         assert_eq!(p.timeline.youtube_chapters(), "0:00 Intro\n0:12 Kapitel 1\n1:15 Teil zwei");
+        // Taktmarker zählen nicht als Kapitel
+        p.apply(&Edit::SetBeatMarkers { times: vec![secs(0.5), secs(30.0)] }).unwrap();
+        assert_eq!(p.timeline.youtube_chapters(), "0:00 Intro\n0:12 Kapitel 1\n1:15 Teil zwei");
+        assert_eq!(p.timeline.markers.len(), 4);
+        p.apply(&Edit::SetBeatMarkers { times: vec![] }).unwrap();
+        assert_eq!(p.timeline.markers.len(), 2);
         let id = p.timeline.markers[0].id.clone();
         p.apply(&Edit::SetMarker { id: id.clone(), time: Time::ZERO, label: "Start".into() }).unwrap();
         assert_eq!(p.timeline.youtube_chapters(), "0:00 Start\n1:15 Teil zwei");

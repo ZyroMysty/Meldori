@@ -433,5 +433,14 @@
   "auto.beatsSet": "{bpm} BPM – {n} Taktmarker gesetzt (Clips rasten daran ein)",
   "auto.sync": "Am Ton ausrichten",
   "auto.synced": "{n} Clip(s) am Ton ausgerichtet",
-  "beats.clear": "Taktmarker entfernen"
+  "beats.clear": "Taktmarker entfernen",
+  "ramp.title": "Geschwindigkeitsrampe",
+  "ramp.speedUp": "Langsam → schnell",
+  "ramp.slowDown": "Schnell → langsam",
+  "ramp.slowMo": "Zeitlupe in der Mitte",
+  "ramp.off": "Aus",
+  "ramp.remove": "Punkt entfernen",
+  "ramp.addPoint": "Punkt am Abspielkopf",
+  "ramp.addHint": "Fügt an der aktuellen Stelle einen Stützpunkt ein; dazwischen ändert sich das Tempo gleichmäßig",
+  "ramp.badge": "Rampe"
 }

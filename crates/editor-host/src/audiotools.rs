@@ -113,7 +113,7 @@ pub fn find_silence(host: &Host, clip_ids: &[String], o: SilenceOptions) -> Vec<
                     let (sa, sb) = (sa + pa, sb - pb);
                     if sb > sa {
                         // Quellzeit → Timeline (Geschwindigkeit beachten)
-                        let tl = |s: f64| c.start + Time::from_seconds_f64(s / c.speed);
+                        let tl = |s: f64| c.timeline_time(c.source_in + Time::from_seconds_f64(s));
                         ranges.push((tl(sa), tl(sb)));
                     }
                 }
