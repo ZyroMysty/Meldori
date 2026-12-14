@@ -5,6 +5,8 @@ Neue Punkte zuerst unter „Unveröffentlicht“ sammeln. Beim Versionssprung in
 
 ## Unveröffentlicht
 
+## 2.3.0 – 2026-12-14
+
 - Neu: Maske (Rechteck oder Ellipse, weiche Kante, umkehrbar, animierbar)
 - Neu: Farbräder (Tiefen, Mitten, Lichter) und Kurven je Farbkanal
 - Neu (Profi): Füllmethoden für Clips, zum Beispiel Multiplizieren, Negativ multiplizieren, Ineinanderkopieren
