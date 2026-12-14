@@ -5,6 +5,16 @@ Neue Punkte zuerst unter „Unveröffentlicht“ sammeln. Beim Versionssprung in
 
 ## Unveröffentlicht
 
+## 2.3.1 – 2026-12-14
+
+- Verbessert: Kleine Fenster: Format-Auswahl in der Kopfzeile verdeckt keine Knöpfe mehr, Messbilder schrumpfen mit der Vorschau
+- Verbessert: Höhe der Timeline an der Oberkante ziehbar (Doppelklick setzt zurück)
+- Verbessert: Clip-Beschriftungen bleiben auf Tonwellen lesbar
+- Verbessert: Export-Dialog und Einstellungen mit einheitlichem rechten Rand; Lautheits-Ziel in eigener Zeile
+- Verbessert: Mischpult mit Spaltenköpfen, Kurveneditor im Stil der übrigen Dialoge, Seitenleisten-Reiter gleichmäßig verteilt
+- Verbessert: Tooltips zeigen den vollen Effektnamen, Automatik-Menü nach Ton und Bild getrennt
+- Behoben: Ein Klick auf die Lautstärke-Linie markierte das Projekt als geändert (und setzte mit Keyframes einen Keyframe)
+
 ## 2.3.0 – 2026-12-14
 
 - Neu: Maske (Rechteck oder Ellipse, weiche Kante, umkehrbar, animierbar)
