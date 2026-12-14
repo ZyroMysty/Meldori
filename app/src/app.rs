@@ -1634,12 +1634,18 @@ impl MeldoriApp {
                         (SideTab::Transitions, t("plugins.transitions")),
                         (SideTab::Audio, t("plugins.audio")),
                     ];
-                    let w = (ui.available_width() - 4.0 * 4.0) / 5.0;
-                    for (tab, label) in tabs {
+                    // Jeder Reiter: Textbreite plus gleicher Anteil am Rest, damit die Reihe
+                    // links und rechts genau am Rand endet (lange Wörter wie „Übergänge“)
+                    let text_w: Vec<f32> = tabs
+                        .iter()
+                        .map(|(_, l)| ui.painter().layout_no_wrap(l.clone(), theme::font(12.0), TEXT).size().x + 2.0)
+                        .collect();
+                    let extra = ((ui.available_width() - 4.0 * 4.0 - text_w.iter().sum::<f32>()) / 5.0).max(0.0);
+                    for ((tab, label), tw) in tabs.into_iter().zip(text_w) {
                         if Btn::new(label)
                             .font(theme::font(12.0))
                             .pad(0.0, 5.0)
-                            .min_width(w)
+                            .min_width(tw + extra)
                             .look(Look::Tab {
                                 active: self.side_tab == tab,
                             })
