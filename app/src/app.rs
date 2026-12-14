@@ -1540,8 +1540,10 @@ impl MeldoriApp {
             _ => "",
         };
         ui.spacing_mut().item_spacing.x = 4.0;
+        // Schmales Fenster: kürzere Beschriftung, damit nichts die Knöpfe links überdeckt
+        let compact = ui.available_width() < 80.0 + 126.0 + 4.0 + 16.0;
         let fr = s.frame_rate;
-        if select_like(ui, &fps_label, 80.0).clicked() {
+        if select_like(ui, &fps_label, if compact { 70.0 } else { 80.0 }).clicked() {
             let rates: [(&str, u32, u32); 6] = [
                 ("24", 24, 1),
                 ("25", 25, 1),
@@ -1561,12 +1563,14 @@ impl MeldoriApp {
                 .collect();
             self.menu_below(ui, items);
         }
-        let label = if ratio.is_empty() {
-            format!("{w}×{h}")
-        } else {
-            format!("{ratio} · {w}×{h}")
+        let label = match (ratio.is_empty(), compact) {
+            (true, _) => format!("{w}×{h}"),
+            (false, true) => ratio.to_string(),
+            (false, false) => format!("{ratio} · {w}×{h}"),
         };
-        if select_like(ui, &label, 126.0).clicked() {
+        let resp = select_like(ui, &label, if compact { 70.0 } else { 126.0 });
+        let resp = if compact { resp.on_hover_text(format!("{w}×{h}")) } else { resp };
+        if resp.clicked() {
             let formats: [(&str, u32, u32); 6] = [
                 ("16:9", 1920, 1080),
                 ("9:16", 1080, 1920),
@@ -1797,7 +1801,8 @@ impl MeldoriApp {
                             MUTED,
                         );
                     }
-                    let resp = resp.on_hover_text(format!("{} {}", p.id, p.version));
+                    // Voller Name zuerst: in der schmalen Kachel wird er oft abgekürzt
+                    let resp = resp.on_hover_text(format!("{name}\n{} {}", p.id, p.version));
                     if resp.double_clicked() {
                         crate::library::apply_plugin(self, p, None);
                     }

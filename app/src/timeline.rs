@@ -69,6 +69,8 @@ pub struct Timeline {
     pub drop_hint: Option<DropHint>,
     /// Zeichenfläche (Bildschirm) und Höhe des Inhalts
     canvas: Rect,
+    /// Größter Anteil der Fensterhöhe für die Spuren (an der Oberkante ziehbar)
+    height_frac: f32,
 }
 
 impl Default for Timeline {
@@ -80,6 +82,7 @@ impl Default for Timeline {
             drag: None,
             drop_hint: None,
             canvas: Rect::NOTHING,
+            height_frac: 0.4,
         }
     }
 }
@@ -262,6 +265,19 @@ impl Timeline {
     // -------------------------------------------------------- Anzeige
 
     pub fn show(&mut self, ui: &mut Ui, app: &mut MeldoriApp, win_h: f32) {
+        // Trennkante zur Vorschau: nach oben ziehen = mehr Platz für Spuren
+        let top = ui.max_rect().top();
+        let edge = Rect::from_min_max(pos2(ui.max_rect().left(), top - 3.0), pos2(ui.max_rect().right(), top + 3.0));
+        let er = ui.interact(edge, egui::Id::unique("timeline-split"), Sense::drag());
+        if er.hovered() || er.dragged() {
+            ui.ctx().set_cursor_icon(egui::CursorIcon::ResizeVertical);
+        }
+        if er.dragged() {
+            self.height_frac = (self.height_frac - er.drag_delta().y / win_h.max(1.0)).clamp(0.2, 0.7);
+        }
+        if er.double_clicked() {
+            self.height_frac = 0.4;
+        }
         // Leiste
         egui::Frame::new()
             .inner_margin(egui::Margin::symmetric(10, 6))
@@ -308,7 +324,7 @@ impl Timeline {
             });
         let tracks = app.view.project.timeline.tracks.clone();
         let content_h = RULER_H + tracks.len() as f32 * TRACK_H + 8.0;
-        let view_h = content_h.min((win_h * 0.4).floor());
+        let view_h = content_h.min((win_h * self.height_frac).floor());
         let width = ui.available_width();
         let (rect, resp) =
             ui.allocate_exact_size(vec2(width, view_h + 1.0), Sense::click_and_drag());
@@ -579,6 +595,10 @@ impl Timeline {
         match d {
             Drag::Scrub => {}
             Drag::Volume { clip, at, value, keyframe } => {
+                // Nur angeklickt, nicht gezogen: nichts ändern (sonst wäre das Projekt „geändert“)
+                if (clip.prop_at(ParamName::Volume, Time(at)) - value).abs() < 1e-6 {
+                    return;
+                }
                 let (id, at) = (clip.id, Time(at));
                 if keyframe {
                     app.edit(Edit::Batch {
@@ -859,6 +879,9 @@ impl Timeline {
                 }
             }
             if video {
+                if !sub.is_empty() {
+                    sub.push(Item::Sep);
+                }
                 let (v1, v2) = (ids.clone(), ids.clone());
                 sub.push(Item::act(t("auto.fill"), move |a| {
                     crate::automatik::fill_frame(a, Some(v1))
@@ -1330,13 +1353,14 @@ impl Timeline {
                 .intersect(g.clip_rect()),
         );
         let name = clip_name(app, c);
-        tg.text(
-            pos2(x + 8.0, y + 14.0),
-            Align2::LEFT_CENTER,
-            format!("{}{name}", if missing { "⚠ " } else { "" }),
-            theme::font(12.0),
-            CLIP_TEXT.gamma_multiply(alpha),
-        );
+        // Text mit dunklem Hintergrund, damit er auf Tonwellen und Filmstreifen lesbar bleibt
+        let label = |pos: Pos2, text: String, color: Color32| {
+            let galley = tg.layout_no_wrap(text, theme::font(12.0), color);
+            let r = Rect::from_min_size(pos2(pos.x, pos.y - galley.size().y / 2.0), galley.size()).expand2(vec2(3.0, 1.0));
+            tg.rect_filled(r, 3.0, rgba(14, 11, 24, 0.55 * alpha));
+            tg.galley(pos2(pos.x, pos.y - galley.size().y / 2.0), galley, color);
+        };
+        label(pos2(x + 8.0, y + 14.0), format!("{}{name}", if missing { "⚠ " } else { "" }), CLIP_TEXT.gamma_multiply(alpha));
         let speed = if !c.ramp.is_empty() {
             format!("  ↝ {}", t("ramp.badge"))
         } else if c.speed != 1.0 {
@@ -1344,13 +1368,7 @@ impl Timeline {
         } else {
             String::new()
         };
-        tg.text(
-            pos2(x + 8.0, y + 31.0),
-            Align2::LEFT_CENTER,
-            format!("{}{speed}", format_time(c.duration().as_seconds_f64())),
-            theme::font(12.0),
-            rgba(244, 240, 255, 0.6 * alpha),
-        );
+        label(pos2(x + 8.0, y + 31.0), format!("{}{speed}", format_time(c.duration().as_seconds_f64())), rgba(244, 240, 255, 0.75 * alpha));
         if !c.effects.is_empty() {
             g.text(
                 pos2(x + w - 24.0, y + 10.0),

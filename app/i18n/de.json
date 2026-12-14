@@ -456,5 +456,7 @@
   "settings.proxiesHint": "Kleine Kopien großer Videos machen Abspielen und Scrubben flüssiger. Der Export nimmt immer das Original.",
   "auto.stabilize": "Stabilisieren",
   "auto.stabilizing": "Bewegung wird gemessen …",
-  "auto.stabilized": "{n} Clip(s) stabilisiert – Stärke und Zoom im Effekt anpassbar"
+  "auto.stabilized": "{n} Clip(s) stabilisiert – Stärke und Zoom im Effekt anpassbar",
+  "mixer.volumeShort": "Pegel",
+  "mixer.panShort": "Links ↔ Rechts"
 }

@@ -456,5 +456,7 @@
   "settings.proxiesHint": "Small copies of large videos make playback and scrubbing smoother. Export always uses the original.",
   "auto.stabilize": "Stabilize",
   "auto.stabilizing": "Measuring camera motion …",
-  "auto.stabilized": "{n} clip(s) stabilized – adjust zoom in the effect"
+  "auto.stabilized": "{n} clip(s) stabilized – adjust zoom in the effect",
+  "mixer.volumeShort": "Level",
+  "mixer.panShort": "Left ↔ Right"
 }

@@ -443,7 +443,7 @@ impl ExportDialog {
                     .map(|p| t(&format!("export.p.{}", p.id)))
                     .collect();
                 if let Some(i) =
-                    select(ui, "preset", self.preset, &opts, ui.available_width() - 8.0)
+                    select(ui, "preset", self.preset, &opts, ui.available_width())
                 {
                     self.apply_preset(i);
                 }
@@ -494,8 +494,10 @@ impl ExportDialog {
                     12.0,
                 );
             } else {
-                let half = (ui.available_width() - 10.0) / 2.0;
+                // Zwei Spalten mit 10 px Abstand, rechts bündig mit den breiten Feldern
+                let half = (ui.available_width() - 10.0) / 2.0 + 8.0;
                 ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = 10.0;
                     field(ui, &t("export.container"), |ui| {
                         let opts: Vec<String> =
                             CONTAINERS.iter().map(|c| ext(*c).to_uppercase()).collect();
@@ -523,6 +525,7 @@ impl ExportDialog {
                 });
                 if has_video {
                     ui.horizontal(|ui| {
+                        ui.spacing_mut().item_spacing.x = 10.0;
                         field(ui, &t("export.resolution"), |ui| {
                             let opts: Vec<String> =
                                 SHORTS.iter().map(|r| format!("{r}p")).collect();
@@ -596,12 +599,14 @@ impl ExportDialog {
                     }
                 });
             }
+            ui.checkbox(
+                &mut self.normalize,
+                RichText::new(t("export.normalize")).font(theme::font(13.0)),
+            );
+            // Zielwert in eigener Zeile: neben dem langen Text ragte er über den Rand
             ui.horizontal(|ui| {
-                ui.checkbox(
-                    &mut self.normalize,
-                    RichText::new(t("export.normalize")).font(theme::font(13.0)),
-                );
                 if pro && self.normalize {
+                    ui.add_space(24.0);
                     let opts: Vec<String> = TARGETS
                         .iter()
                         .map(|v| {
@@ -618,7 +623,7 @@ impl ExportDialog {
                         })
                         .collect();
                     let cur = TARGETS.iter().position(|v| *v == self.target).unwrap_or(0);
-                    if let Some(i) = select(ui, "lufs", cur, &opts, 170.0) {
+                    if let Some(i) = select(ui, "lufs", cur, &opts, ui.available_width()) {
                         self.target = TARGETS[i];
                     }
                 }
@@ -709,7 +714,7 @@ pub fn settings_dialog(ctx: &egui::Context, app: &mut MeldoriApp) {
             field(ui, &t("settings.language"), |ui| {
                 let opts = vec!["Deutsch".to_string(), "English".to_string()];
                 if let Some(i) =
-                    select(ui, "lang", lang as usize, &opts, ui.available_width() - 8.0)
+                    select(ui, "lang", lang as usize, &opts, ui.available_width())
                 {
                     lang = i == 1;
                 }
@@ -725,7 +730,7 @@ pub fn settings_dialog(ctx: &egui::Context, app: &mut MeldoriApp) {
                     .map(|k| t(&format!("settings.preview.{k}")))
                     .collect();
                 let cur = qs.iter().position(|q| *q == s.preview_quality).unwrap_or(1);
-                if let Some(i) = select(ui, "pq", cur, &opts, ui.available_width() - 8.0) {
+                if let Some(i) = select(ui, "pq", cur, &opts, ui.available_width()) {
                     s.preview_quality = qs[i];
                 }
                 muted(ui, t("settings.previewHint"), 12.0);
@@ -758,7 +763,7 @@ pub fn settings_dialog(ctx: &egui::Context, app: &mut MeldoriApp) {
                     .iter()
                     .position(|v| *v == s.autosave_seconds)
                     .unwrap_or(2);
-                if let Some(i) = select(ui, "as", cur, &opts, ui.available_width() - 8.0) {
+                if let Some(i) = select(ui, "as", cur, &opts, ui.available_width()) {
                     s.autosave_seconds = vals[i];
                 }
             });

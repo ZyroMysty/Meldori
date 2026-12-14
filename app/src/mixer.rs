@@ -70,6 +70,15 @@ pub fn show(ui: &mut Ui, app: &mut MeldoriApp) {
     ui.add_space(4.0);
     let tracks = app.view.project.timeline.tracks.clone();
     let w = ui.available_width();
+    // Spaltenköpfe über den beiden Reglern je Spur
+    {
+        let (r, _) = ui.allocate_exact_size(vec2(w, 14.0), Sense::hover());
+        let half = (w - 8.0) / 2.0;
+        for (i, key) in ["mixer.volumeShort", "mixer.panShort"].iter().enumerate() {
+            let x = r.left() + i as f32 * (half + 8.0) + half / 2.0;
+            ui.painter().text(egui::pos2(x, r.center().y), egui::Align2::CENTER_CENTER, t(key), theme::font(11.0), MUTED);
+        }
+    }
     for (ti, tr) in tracks.iter().enumerate() {
         // nur Spuren mit Ton
         let has_audio = tr.clips.iter().any(|c| crate::automatik::has_audio(&app.view.project, c));
@@ -90,6 +99,7 @@ pub fn show(ui: &mut Ui, app: &mut MeldoriApp) {
         });
         meter(ui, peaks.get(&tr.id).copied().unwrap_or_default(), w);
         ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = 8.0;
             let half = (w - 8.0) / 2.0;
             let (resp, v) = slider(ui, tr.volume, 0.0, 2.0, half);
             let resp = resp.on_hover_text(t("mixer.volume"));

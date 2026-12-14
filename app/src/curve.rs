@@ -4,7 +4,8 @@
 use crate::app::MeldoriApp;
 use crate::i18n::t;
 use crate::inspector::{EASINGS, easing_label};
-use crate::theme::{self, ACCENT, BAD, BORDER, CREAM, INPUT, MUTED, TEXT};
+use crate::theme::{self, ACCENT, BAD, BORDER, CREAM, INPUT, MUTED, PANEL, TEXT};
+use crate::widgets::{Btn, Look};
 use crate::widgets::select;
 use editor_core::anim::Keyframe;
 use editor_core::project::{Clip, Edit, ParamName};
@@ -42,22 +43,32 @@ pub fn window(ctx: &egui::Context, app: &mut MeldoriApp) {
         return;
     };
     let mut open = true;
+    let screen = ctx.content_rect();
     egui::Window::new(t("curve.title"))
         .id(egui::Id::unique("curve-editor"))
-        .open(&mut open)
-        .default_size([640.0, 280.0])
-        .min_size([360.0, 200.0])
+        .title_bar(false)
+        .frame(egui::Frame::new().fill(PANEL).stroke(Stroke::new(1.0, BORDER)).corner_radius(14).inner_margin(egui::Margin::symmetric(16, 12)))
+        .default_pos(pos2(screen.center().x - 330.0, screen.center().y - 200.0))
+        .default_size([660.0, 300.0])
+        .min_size([380.0, 220.0])
         .resizable(true)
         .collapsible(false)
         .show(ctx, |ui| {
             ui.horizontal(|ui| {
+                ui.label(egui::RichText::new(t("curve.title")).font(theme::semibold(15.0)).color(TEXT));
+                ui.add_space(8.0);
                 let opts: Vec<String> = ParamName::ALL.iter().map(|p| label(*p)).collect();
                 let cur = ParamName::ALL.iter().position(|p| *p == param).unwrap_or(0);
-                if let Some(i) = select(ui, ("curve-param", &clip_id), cur, &opts, 140.0) {
+                if let Some(i) = select(ui, ("curve-param", &clip_id), cur, &opts, 130.0) {
                     app.curve = Some((clip_id.clone(), ParamName::ALL[i]));
                 }
-                ui.label(egui::RichText::new(t("curve.hint")).font(theme::font(11.0)).color(MUTED));
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    if Btn::new("✕").look(Look::Tab { active: false }).show(ui).on_hover_text(t("common.close")).clicked() {
+                        open = false;
+                    }
+                });
             });
+            ui.add(egui::Label::new(egui::RichText::new(t("curve.hint")).font(theme::font(11.0)).color(MUTED)).wrap());
             graph(ui, app, &c, param);
         });
     if !open {
